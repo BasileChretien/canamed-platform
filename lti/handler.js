@@ -26,7 +26,9 @@ function toHeaders(raw) {
   const h = new Headers();
   for (const [k, v] of Object.entries(raw || {})) {
     if (v === undefined || v === null) continue;
-    h.set(k, Array.isArray(v) ? v.join(", ") : String(v));
+    // Repeated cookie headers (HTTP/2 sends them apart) join with "; ", not ", ".
+    const sep = k.toLowerCase() === "cookie" ? "; " : ", ";
+    h.set(k, Array.isArray(v) ? v.join(sep) : String(v));
   }
   return h;
 }

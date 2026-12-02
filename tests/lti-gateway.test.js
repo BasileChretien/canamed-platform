@@ -557,3 +557,85 @@ test("a platform key rotation is picked up by one refetch", async () => {
     jose._resetJwksCache();
   }
 });
+
+/* ── pre-merge review ─────────────────────────────────────────────────── */
+
+test("the key set is not READ past its size cap", async () => {
+  jose._resetJwksCache();
+  let pulled = 0;
+  const chunk = new Uint8Array(16 * 1024).fill(32);
+  const body = new ReadableStream({
+    pull(c) {
+      pulled += chunk.length;
+      if (pulled > 4 * 1024 * 1024) c.close(); else c.enqueue(chunk);
+    }
+  });
+  const d = { now: () => NOW, fetch: async () => new Response(body, { status: 200 }) };
+  const token = await signRS256(claims(), platformKeys);
+  await assert.rejects(() => jose.verifyRS256(token, REG.jwksUrl, d), /too large/);
+  assert.ok(pulled <= 256 * 1024, "read " + pulled + " bytes of a body that should have been cut off");
+  jose._resetJwksCache();
+});
+
+test("a failing key endpoint is not retried on every request, warm cache", async () => {
+  jose._resetJwksCache();
+  let n = 0;
+  const d = {
+    now: () => NOW,
+    fetch: async () => (++n === 1
+      ? new Response(JSON.stringify(platformJwks), { status: 200 })
+      : new Response("down", { status: 500 }))
+  };
+  const stranger = await makeKeys("gone");
+  for (let i = 0; i < 4; i++) {
+    const token = await signRS256(claims(), stranger, { kid: "gone-" + i });
+    await assert.rejects(() => jose.verifyRS256(token, REG.jwksUrl, d));
+  }
+  assert.strictEqual(n, 2, "one normal fetch and one forced refetch");
+  jose._resetJwksCache();
+});
+
+test("a failing key endpoint is not retried on every request, cold cache, and is retried later", async () => {
+  jose._resetJwksCache();
+  let n = 0;
+  let now = NOW;
+  const d = { now: () => now, fetch: async () => { n++; return new Response("down", { status: 500 }); } };
+  const token = await signRS256(claims(), platformKeys);
+  for (let i = 0; i < 3; i++) await assert.rejects(() => jose.verifyRS256(token, REG.jwksUrl, d));
+  assert.strictEqual(n, 1);
+  now = NOW + 61 * 1000;   // the allow leg: the pause ends
+  await assert.rejects(() => jose.verifyRS256(token, REG.jwksUrl, d));
+  assert.strictEqual(n, 2);
+  jose._resetJwksCache();
+});
+
+test("a long first name is cut at a whole character, within the platform's limit", async () => {
+  const e = env({ LTI_REGISTRATIONS: JSON.stringify([Object.assign({}, REG, { shareName: true })]) });
+  const given = "a".repeat(39) + "\u{2000B}";      // the 40th UTF-16 unit is half a character
+  const { payload } = await ticketOf((await launch({ env: e, claims: { given_name: given } })).res);
+  assert.strictEqual(payload.name, "a".repeat(39));
+  const short = await ticketOf((await launch({ env: e, claims: { given_name: "\u{2000B}子" } })).res);
+  assert.strictEqual(short.payload.name, "\u{2000B}子");
+});
+
+const MEMBERSHIP = "http://purl.imsglobal.org/vocab/lis/v2/membership";
+for (const [label, roles, expected] of [
+  ["a learner who is faculty elsewhere", [MEMBERSHIP + "#Learner", "http://purl.imsglobal.org/vocab/lis/v2/institution/person#Instructor"], "student"],
+  ["a system administrator enrolled as a learner", [MEMBERSHIP + "#Learner", "http://purl.imsglobal.org/vocab/lis/v2/system/person#Administrator"], "student"],
+  ["a teaching assistant of the course", [MEMBERSHIP + "/Instructor#TeachingAssistant"], "facilitator"],
+  ["the short form of the course instructor role", ["Instructor"], "facilitator"],
+  ["a course administrator", [MEMBERSHIP + "#Administrator"], "facilitator"]
+]) {
+  test("role from COURSE membership only: " + label, async () => {
+    const { payload } = await ticketOf((await launch({ claims: { [CLAIM + "roles"]: roles } })).res);
+    assert.strictEqual(payload.role, expected);
+  });
+}
+
+test("the Scaleway adapter joins repeated cookie headers the way cookies are joined", async () => {
+  const { _toRequest } = require("../lti/handler.js");
+  const req = _toRequest({ httpMethod: "POST", path: "/launch",
+    headers: { host: "h.example.test", cookie: ["a=b", "__Host-lti_XXXXXXXX=val"], accept: ["x", "y"] }, body: "state=x" });
+  assert.strictEqual(req.headers.get("cookie"), "a=b; __Host-lti_XXXXXXXX=val");
+  assert.strictEqual(req.headers.get("accept"), "x, y");
+});

@@ -21,9 +21,12 @@ const JWKS_TTL_MS = 10 * 60 * 1000;
  * a key id is attacker-chosen: without a floor between forced refetches,
  * anyone could make the gateway hit the university's LMS once per request. */
 const JWKS_FORCE_MIN_MS = 60 * 1000;
+/* The same floor after a FAILED fetch: while the LMS key endpoint is down,
+ * the gateway must not knock on it once per request either. */
+const JWKS_FAIL_MIN_MS = 60 * 1000;
 const JWKS_TIMEOUT_MS = 5000;
-const JWKS_MAX_CHARS = 64 * 1024;
-const _jwksCache = new Map();   // url -> { keys, expiresAt, forcedAt }
+const JWKS_MAX_BYTES = 64 * 1024;
+const _jwksCache = new Map();   // url -> { keys, expiresAt, forcedAt, failedAt }
 
 export function b64urlEncode(bytes) {
   let bin = "";
@@ -91,25 +94,68 @@ export async function verifyHS256(token, secret, nowMs, expectedTyp) {
   return t.payload;
 }
 
-async function fetchJwks(url, deps, force) {
-  const now = deps.now ? deps.now() : Date.now();
-  const hit = _jwksCache.get(url);
-  if (!force && hit && now < hit.expiresAt) return hit.keys;
-  // Throttled: answer from what we have, so an unknown kid fails fast.
-  if (force && hit && now - hit.forcedAt < JWKS_FORCE_MIN_MS) return hit.keys;
+/* Reads at most `max` bytes and then stops the transfer. Checking the length
+ * after res.text() would have buffered the whole body first. */
+async function readCapped(res, max) {
+  if (!res.body || !res.body.getReader) {
+    const text = await res.text();
+    if (enc.encode(text).length > max) throw new Error("platform key set is too large");
+    return text;
+  }
+  const reader = res.body.getReader();
+  const chunks = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.length;
+    if (total > max) {
+      await reader.cancel();
+      throw new Error("platform key set is too large");
+    }
+    chunks.push(value);
+  }
+  const all = new Uint8Array(total);
+  let at = 0;
+  for (const c of chunks) { all.set(c, at); at += c.length; }
+  return dec.decode(all);
+}
+
+async function downloadJwks(url, deps) {
   /* The URL is from configuration, but the response is not ours: no
    * redirects, a deadline, and a size cap, so a slow or hostile answer cannot
    * hold the function open or fill its memory. */
   const res = await (deps.fetch || fetch)(url, { redirect: "error", signal: AbortSignal.timeout(JWKS_TIMEOUT_MS) });
   if (!res.ok) throw new Error("could not fetch platform keys: HTTP " + res.status);
-  const text = await res.text();
-  if (text.length > JWKS_MAX_CHARS) throw new Error("platform key set is too large");
   let body;
+  const text = await readCapped(res, JWKS_MAX_BYTES);
   try { body = JSON.parse(text); } catch (_e) { throw new Error("platform key set is malformed"); }
   if (!body || !Array.isArray(body.keys)) throw new Error("platform key set is malformed");
-  const forcedAt = force ? now : (hit ? hit.forcedAt : -Infinity);
-  _jwksCache.set(url, { keys: body.keys, expiresAt: now + JWKS_TTL_MS, forcedAt });
   return body.keys;
+}
+
+async function fetchJwks(url, deps, force) {
+  const now = deps.now ? deps.now() : Date.now();
+  const hit = _jwksCache.get(url);
+  if (!force && hit && now < hit.expiresAt) return hit.keys;
+  const entry = hit || { keys: null, expiresAt: 0, forcedAt: -Infinity, failedAt: -Infinity };
+  // Throttled: answer from what we have, so an unknown kid fails fast.
+  if (force && entry.keys && now - entry.forcedAt < JWKS_FORCE_MIN_MS) return entry.keys;
+  if (now - entry.failedAt < JWKS_FAIL_MIN_MS) {
+    if (entry.keys) return entry.keys;
+    throw new Error("platform keys unavailable");
+  }
+  // Recorded BEFORE the attempt, so a refetch that fails is throttled too.
+  if (force) entry.forcedAt = now;
+  _jwksCache.set(url, entry);
+  try {
+    entry.keys = await downloadJwks(url, deps);
+  } catch (e) {
+    entry.failedAt = now;
+    throw e;
+  }
+  entry.expiresAt = now + JWKS_TTL_MS;
+  return entry.keys;
 }
 
 function pickKey(keys, kid) {

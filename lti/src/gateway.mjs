@@ -57,7 +57,15 @@ const cookieName = (nonce) => COOKIE_PREFIX + String(nonce).slice(0, COOKIE_ID_C
  * redirect URL, so anything that is not already a clean code is refused
  * rather than repaired. */
 const SESSION_CODE_RE = /^[a-z0-9-]{1,20}$/;
-const INSTRUCTOR_ROLE_RE = /#(Instructor|Administrator)$/;
+/* COURSE membership only. `institution/person#Instructor` says someone is
+ * faculty somewhere, and `system/person#Administrator` that they administer
+ * the LMS; neither says they teach THIS course. The bare names are the short
+ * form LTI still allows for context roles. */
+const MEMBERSHIP = "http://purl.imsglobal.org/vocab/lis/v2/membership";
+const FACILITATOR_ROLES = new Set([
+  "Instructor", "Administrator", MEMBERSHIP + "#Instructor", MEMBERSHIP + "#Administrator"
+]);
+const INSTRUCTOR_SUBROLE_PREFIX = MEMBERSHIP + "/Instructor#";
 
 class HttpError extends Error {
   constructor(status, publicMessage, detail) {
@@ -204,9 +212,22 @@ function sessionCodeOf(c) {
   return raw;
 }
 
+/* Cuts at a whole character. The limit is in UTF-16 units because that is
+ * what the platform's own rule counts; a plain slice() could leave half a
+ * surrogate pair, which becomes U+FFFD once the ticket is encoded. */
+function clipName(raw) {
+  let out = "";
+  for (const ch of raw.trim()) {
+    if (out.length + ch.length > LIMITS.MAX_NAME_CHARS) break;
+    out += ch;
+  }
+  return out;
+}
+
 function roleOf(c) {
   const roles = Array.isArray(c[CLAIM + "roles"]) ? c[CLAIM + "roles"] : [];
-  return roles.some((r) => typeof r === "string" && INSTRUCTOR_ROLE_RE.test(r)) ? "facilitator" : "student";
+  const teaches = (r) => typeof r === "string" && (FACILITATOR_ROLES.has(r) || r.startsWith(INSTRUCTOR_SUBROLE_PREFIX));
+  return roles.some(teaches) ? "facilitator" : "student";
 }
 
 /* Where to report completion later. Only kept when the LMS offered a score
@@ -235,7 +256,7 @@ async function buildTickets(c, reg, cfg, nowS) {
   // Data minimisation: a first name, and only where the registration opted in.
   // It is the student's own LMS profile text: the platform must render it as text.
   if (reg.shareName && typeof c.given_name === "string" && c.given_name.trim()) {
-    launch.name = c.given_name.trim().slice(0, LIMITS.MAX_NAME_CHARS);
+    launch.name = clipName(c.given_name);
   }
   const fragment = new URLSearchParams({ lti: await signHS256(launch, cfg.secret) });
 
