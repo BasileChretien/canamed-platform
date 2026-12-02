@@ -18,6 +18,72 @@
  * 'storage' event, syncing across tabs of one browser). Vanilla JS, no build step.
  */
 
+/* ===================== LTI LAUNCH HAND-OFF ===================== */
+/* An LMS launch through the LTI gateway (lti/) arrives as
+     /?s=<code>#lti=<ticket>[&ltig=<grant>]
+   This runs FIRST, before any other code in this file can read or report the
+   address: the fragment is read once, then removed from the address bar (the
+   ?s= part stays for tryConsumeDeepLink()).
+
+   Neither token can be verified in a browser (see readLtiHandoff() in lib.js),
+   so what is kept is a HINT, held in memory only: a role and a first name to
+   pre-fill the join form with, exactly as if the user had typed them. It
+   grants nothing: the admin dashboard still needs the session password. The
+   grant is an opaque string kept for reporting completion to the LMS later;
+   it goes to sessionStorage once its session is entered, never to
+   localStorage and never to the database. */
+let _ltiHandoff = null;        // { code, hint, grant } until the session is entered
+(function captureLtiHandoff() {
+  try {
+    const fragment = String(window.location.hash || "");
+    if (!/(^#?|&)ltig?=/.test(fragment)) return;
+    let read = null;
+    try {
+      const code = sanitizeCode(new URLSearchParams(window.location.search).get("s"));
+      read = readLtiHandoff(fragment, code);
+      if (read && code && (read.hint || read.grant)) {
+        _ltiHandoff = { code: code, hint: read.hint, grant: read.grant };
+      }
+    } catch (e) { _ltiHandoff = null; }
+    window.history.replaceState(window.history.state, document.title,
+      window.location.pathname + window.location.search);
+  } catch (e) { /* no history API: nothing more can be done */ }
+})();
+
+/* Forget every LTI grant this tab holds. Called when the participant leaves
+   or switches session, and before the grant of another session is stored. */
+function clearLtiGrants() {
+  try {
+    for (let i = sessionStorage.length - 1; i >= 0; i--) {
+      const k = sessionStorage.key(i);
+      if (k && k.indexOf(LTI_GRANT_PREFIX) === 0) sessionStorage.removeItem(k);
+    }
+  } catch (e) { /* sessionStorage blocked: there is nothing stored */ }
+}
+
+/* Use the hand-off once the lobby of ITS session is on screen. The name goes
+   into an EMPTY name field only (.value, never markup); a facilitator hint
+   opens the admin-password panel, which is one click the user could make. */
+function applyLtiHandoff(code) {
+  const h = _ltiHandoff;
+  _ltiHandoff = null;
+  if (!h || h.code !== sanitizeCode(code)) return;
+  if (h.grant) {
+    clearLtiGrants();
+    try { sessionStorage.setItem(ltiGrantKey(h.code), h.grant); } catch (e) {}
+  }
+  if (!h.hint) return;
+  const nameInput = el("name-input");
+  if (nameInput && !nameInput.value && h.hint.name) {
+    nameInput.value = h.hint.name.slice(0, 40);
+  }
+  if (h.hint.role === "facilitator") {
+    const body = el("admin-lobby-body"), toggle = el("admin-toggle");
+    if (body) body.classList.remove("hidden");
+    if (toggle) toggle.setAttribute("aria-expanded", "true");
+  }
+}
+
 /* ===================== LOCAL TEST BACKEND ===================== */
 /* The LocalDB + LocalRef classes (a localStorage-backed Firebase
    Realtime Database mock used in MODE === "local") were extracted to
@@ -9971,6 +10037,7 @@ function leaveAndReload() {
     localStorage.removeItem("canamed_name");
     localStorage.removeItem("canamed_session");
     localStorage.removeItem("canamed_client");
+    clearLtiGrants();
     // R2-24/25: also clear the localStorage-backed stableId on leave so a
     // shared lab machine doesn't carry the previous student's persistent
     // id into the next student. The next page load will mint a fresh one.
@@ -10281,6 +10348,7 @@ function enterUnlockedSession(code) {
   return loadSessionScenario(code).then(() => {
     initLobby();
     lobbyShowLockedSession();
+    applyLtiHandoff(code);       // LMS launch: name / role hints, completion grant
     subscribeClosedListener();   // react to admin "End session" from any view
     autoResume();
   });
@@ -11111,6 +11179,7 @@ function switchSession() {
     localStorage.removeItem("canamed_name");
     localStorage.removeItem("canamed_session");
     localStorage.removeItem("canamed_client");
+    clearLtiGrants();
     if (typeof STABLE_ID_KEY === "string") localStorage.removeItem(STABLE_ID_KEY);
   } catch (e) { /* ignore */ }
   location.reload();
@@ -11301,6 +11370,7 @@ function forgetSavedSession() {
     localStorage.removeItem("canamed_name");
     localStorage.removeItem("canamed_session");
     localStorage.removeItem("canamed_client");
+    clearLtiGrants();
     // Match leaveAndReload(): drop the persistent stableId too so a shared
     // lab machine doesn't carry the previous student's identity forward.
     if (typeof STABLE_ID_KEY === "string") localStorage.removeItem(STABLE_ID_KEY);

@@ -980,7 +980,7 @@ async function boot(stored) {
       sessionStatus: () => Promise.resolve({ exists: true, closed: false }),
       loadSessionScenario: () => Promise.resolve(true),
       initLobby() { entered.push("initLobby"); },
-      lobbyShowLockedSession() {}, subscribeClosedListener() {}, autoResume() {},
+      lobbyShowLockedSession() {}, applyLtiHandoff() {}, subscribeClosedListener() {}, autoResume() {},
       tryConsumeDeepLink() {}, paintSavedSessionBanner() {}, paintMySessionsLink() {},
       loadLastWorkshop: () => null,
       initObserverChecklist() {}, wireReferenceToolbars() {}, wireBackToTop() {}
