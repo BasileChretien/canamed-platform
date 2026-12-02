@@ -788,6 +788,86 @@
   function serverNow() { return Date.now() + serverOffset; }
 
   // ---------------------------------------------------------------
+  // readLtiHandoff
+  // ---------------------------------------------------------------
+  // After an LMS launch the LTI gateway (lti/) sends the browser to
+  //   /?s=<code>#lti=<ticket>[&ltig=<grant>]
+  // Both are JWTs signed with a secret only the gateway holds: nothing here
+  // can verify them, so every field is a HINT, worth what the same text typed
+  // by the user would be worth. A ticket or grant is read only when its type,
+  // version and expiry are right and its code is the one in ?s=.
+  //
+  // Returns { present, hint, grant }:
+  //   present  the fragment carries lti= or ltig= (the caller then removes it
+  //            from the address bar, whether or not anything was accepted)
+  //   hint     { role: "student" | "facilitator", name } or null
+  //   grant    the grant token, verbatim and opaque, or ""
+  // Never throws.
+  const LTI_FRAGMENT_MAX = 16384;
+  const LTI_TOKEN_MAX = 4096;
+  const LTI_NAME_MAX = 40;
+  const LTI_GRANT_PREFIX = "canamed_lti_grant:";
+  const LTI_JWT_RE = /^[A-Za-z0-9_-]+\.([A-Za-z0-9_-]+)\.[A-Za-z0-9_-]+$/;
+
+  function ltiPayload(token) {
+    if (typeof token !== "string" || token.length > LTI_TOKEN_MAX) return null;
+    const m = LTI_JWT_RE.exec(token);
+    if (!m) return null;
+    try {
+      const bin = atob(m[1].replace(/-/g, "+").replace(/_/g, "/"));
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      // UTF-8, and strictly: atob alone would turn a Japanese name into noise.
+      const obj = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+      return (obj && typeof obj === "object" && !Array.isArray(obj)) ? obj : null;
+    } catch (e) { return null; }
+  }
+
+  function ltiPayloadFor(token, typ, code, nowMs) {
+    const p = ltiPayload(token);
+    if (!p || p.typ !== typ || p.v !== 1) return null;
+    if (typeof p.exp !== "number" || !isFinite(p.exp) || p.exp * 1000 <= nowMs) return null;
+    if (typeof p.code !== "string" || sanitizeCode(p.code) !== code) return null;
+    return p;
+  }
+
+  function readLtiHandoff(fragment, linkCode, nowMs) {
+    const out = { present: false, hint: null, grant: "" };
+    try {
+      if (typeof fragment !== "string") return out;
+      const parts = fragment.replace(/^#/, "").split("&");
+      const found = {};
+      parts.forEach(part => {
+        const eq = part.indexOf("=");
+        const key = eq < 0 ? "" : part.slice(0, eq);
+        if ((key === "lti" || key === "ltig") && !(key in found)) found[key] = part.slice(eq + 1);
+      });
+      out.present = ("lti" in found) || ("ltig" in found);
+      if (!out.present || fragment.length > LTI_FRAGMENT_MAX) return out;
+      const code = (typeof linkCode === "string") ? sanitizeCode(linkCode) : "";
+      if (!code) return out;
+      const now = (typeof nowMs === "number" && isFinite(nowMs)) ? nowMs : serverNow();
+      const t = ltiPayloadFor(found.lti, "lti-launch", code, now);
+      if (t) {
+        out.hint = {
+          role: t.role === "facilitator" ? "facilitator" : "student",
+          name: (typeof t.name === "string")
+            ? t.name.replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, LTI_NAME_MAX)
+            : ""
+        };
+      }
+      if (ltiPayloadFor(found.ltig, "lti-grant", code, now)) out.grant = found.ltig;
+    } catch (e) { out.hint = null; out.grant = ""; }
+    return out;
+  }
+
+  // The sessionStorage key that holds the grant of ONE session, "" for no code.
+  function ltiGrantKey(code) {
+    const c = sanitizeCode(code);
+    return c ? LTI_GRANT_PREFIX + c : "";
+  }
+
+  // ---------------------------------------------------------------
   // exports
   // ---------------------------------------------------------------
   return {
@@ -808,6 +888,9 @@
     generateRecoveryCode: generateRecoveryCode,
     serverNow: serverNow,
     setServerOffset: setServerOffset,
+    readLtiHandoff: readLtiHandoff,
+    ltiGrantKey: ltiGrantKey,
+    LTI_GRANT_PREFIX: LTI_GRANT_PREFIX,
     computeCohortCounts: computeCohortCounts,
     localCountryName: localCountryName,
     buildCohortPair: buildCohortPair,
