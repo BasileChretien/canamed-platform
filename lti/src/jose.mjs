@@ -17,7 +17,13 @@ const enc = new TextEncoder();
 const dec = new TextDecoder();
 
 const JWKS_TTL_MS = 10 * 60 * 1000;
-const _jwksCache = new Map();   // url -> { keys, expiresAt }
+/* An unknown key id forces a refetch (that is what a rotation looks like), and
+ * a key id is attacker-chosen: without a floor between forced refetches,
+ * anyone could make the gateway hit the university's LMS once per request. */
+const JWKS_FORCE_MIN_MS = 60 * 1000;
+const JWKS_TIMEOUT_MS = 5000;
+const JWKS_MAX_CHARS = 64 * 1024;
+const _jwksCache = new Map();   // url -> { keys, expiresAt, forcedAt }
 
 export function b64urlEncode(bytes) {
   let bin = "";
@@ -67,13 +73,19 @@ export async function signHS256(payload, secret) {
 }
 
 /* Returns the payload or throws. A token with no `exp` is refused: every
- * token the gateway issues has one, so its absence means it is not ours. */
-export async function verifyHS256(token, secret, nowMs) {
+ * token the gateway issues has one, so its absence means it is not ours.
+ *
+ * `expectedTyp` is REQUIRED. One secret signs the state, the launch ticket
+ * and the completion grant, and a state can be had by anyone from /login; the
+ * type is what stops one being accepted where another is expected. */
+export async function verifyHS256(token, secret, nowMs, expectedTyp) {
+  if (typeof expectedTyp !== "string" || !expectedTyp) throw new Error("no token type requested");
   const t = splitJwt(token);
   if (t.header.alg !== "HS256") throw new Error("unexpected token alg");
   // crypto.subtle.verify compares in constant time.
   const ok = await crypto.subtle.verify("HMAC", await hmacKey(secret, "verify"), t.signature, t.signingInput);
   if (!ok) throw new Error("bad token signature");
+  if (t.payload.typ !== expectedTyp) throw new Error("unexpected token type");
   if (typeof t.payload.exp !== "number") throw new Error("token has no expiry");
   if (t.payload.exp * 1000 < nowMs) throw new Error("token expired");
   return t.payload;
@@ -83,11 +95,20 @@ async function fetchJwks(url, deps, force) {
   const now = deps.now ? deps.now() : Date.now();
   const hit = _jwksCache.get(url);
   if (!force && hit && now < hit.expiresAt) return hit.keys;
-  const res = await (deps.fetch || fetch)(url);
+  // Throttled: answer from what we have, so an unknown kid fails fast.
+  if (force && hit && now - hit.forcedAt < JWKS_FORCE_MIN_MS) return hit.keys;
+  /* The URL is from configuration, but the response is not ours: no
+   * redirects, a deadline, and a size cap, so a slow or hostile answer cannot
+   * hold the function open or fill its memory. */
+  const res = await (deps.fetch || fetch)(url, { redirect: "error", signal: AbortSignal.timeout(JWKS_TIMEOUT_MS) });
   if (!res.ok) throw new Error("could not fetch platform keys: HTTP " + res.status);
-  const body = await res.json();
+  const text = await res.text();
+  if (text.length > JWKS_MAX_CHARS) throw new Error("platform key set is too large");
+  let body;
+  try { body = JSON.parse(text); } catch (_e) { throw new Error("platform key set is malformed"); }
   if (!body || !Array.isArray(body.keys)) throw new Error("platform key set is malformed");
-  _jwksCache.set(url, { keys: body.keys, expiresAt: now + JWKS_TTL_MS });
+  const forcedAt = force ? now : (hit ? hit.forcedAt : -Infinity);
+  _jwksCache.set(url, { keys: body.keys, expiresAt: now + JWKS_TTL_MS, forcedAt });
   return body.keys;
 }
 

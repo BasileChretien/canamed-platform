@@ -24,7 +24,11 @@ A launch ends at `https://<app>/?s=<code>#lti=<ticket>&ltig=<grant>` (under
 - `lti`: valid 5 minutes. Session code, `student` or `facilitator`, and a first
   name only if the registration sets `shareName`.
 - `ltig`: valid 12 hours. Issuer, client id, LMS user id and the line item to
-  report completion to. Present only when the LMS offered a score service.
+  report completion to. Present only when the LMS offered a score service on
+  its own host (the issuer's or the token URL's origin).
+
+Whatever reads these must check the type (`typ`: `lti-launch` or `lti-grant`):
+the state, the ticket and the grant are signed with the same secret.
 
 Both are in the URL fragment, which browsers do not send to servers.
 
@@ -40,8 +44,9 @@ Both are in the URL fragment, which browsers do not send to servers.
 
 ## The tool must open in a new window
 
-The OIDC state is bound to the browser by a `SameSite=None` cookie (there is no
-free key/value store on Scaleway to hold it server-side). Inside an iframe that
+The OIDC state is bound to the browser by a `SameSite=None` cookie holding a
+random value whose hash is inside the signed state (there is no free key/value
+store on Scaleway to hold it server-side). Inside an iframe that
 is a third-party cookie and browsers drop it, and the platform also refuses to
 be framed (`frame-ancestors 'self'`). In Moodle set **Launch container: New
 window**; in TACT choose to open the tool in a new window.

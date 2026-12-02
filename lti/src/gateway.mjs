@@ -21,8 +21,12 @@
  * ── STATE WITHOUT A STORE ────────────────────────────────────────────────
  * Scaleway's free tier has no key/value service, so the OIDC state is a
  * signed token rather than a stored row. It is bound to the browser by a
- * cookie holding its hash: a state lifted from one browser is useless in
- * another. The cookie is SameSite=None because the launch is a cross-site
+ * cookie holding a random value whose HASH is inside the state. The state
+ * travels through the LMS in a query string and may end up in its logs; the
+ * cookie value cannot be worked out from it, so a state lifted from one
+ * browser is useless in another. Each login gets its own cookie name, so two
+ * activities opened in two tabs do not cancel each other.
+ * The cookie is SameSite=None because the launch is a cross-site
  * POST from the LMS, so the tool must be opened in a NEW WINDOW; in an iframe
  * the cookie is a third-party cookie and browsers drop it.
  * What this does not give is single use: within its 10 minutes the same
@@ -41,11 +45,14 @@ export const LIMITS = {
   TICKET_TTL_S: 300,            // long enough to load the page, no longer
   GRANT_TTL_S: 12 * 3600,       // must outlive a workshop, to report completion
   CLOCK_SKEW_S: 300,
+  MAX_TOKEN_AGE_S: 600,         // an id_token is used at once; an old one is a replay
   MAX_BODY_BYTES: 64 * 1024,
   MAX_NAME_CHARS: 40            // the platform's own limit on a display name
 };
 
-const COOKIE = "__Host-lti_state";
+const COOKIE_PREFIX = "__Host-lti_";
+const COOKIE_ID_CHARS = 8;
+const cookieName = (nonce) => COOKIE_PREFIX + String(nonce).slice(0, COOKIE_ID_CHARS);
 /* Stricter than the platform's sanitizeCode on purpose: the code goes into a
  * redirect URL, so anything that is not already a clean code is refused
  * rather than repaired. */
@@ -90,8 +97,8 @@ function redirect(location, cookie) {
   return new Response(null, { status: 302, headers });
 }
 
-function stateCookie(value, maxAge) {
-  return COOKIE + "=" + value + "; Path=/; Secure; HttpOnly; SameSite=None; Max-Age=" + maxAge;
+function stateCookie(name, value, maxAge) {
+  return name + "=" + value + "; Path=/; Secure; HttpOnly; SameSite=None; Max-Age=" + maxAge;
 }
 
 function readCookie(request, name) {
@@ -112,8 +119,14 @@ function sameString(a, b) {
 /* OIDC parameters arrive in the query string (GET) or a form body (POST). */
 async function readParams(request) {
   if (request.method === "GET") return new URL(request.url).searchParams;
+  // Refuse on the declared size first, before buffering anything.
+  if (Number(request.headers.get("content-length")) > LIMITS.MAX_BODY_BYTES) {
+    throw new HttpError(413, "The request was too large.");
+  }
   const text = await request.text();
-  if (text.length > LIMITS.MAX_BODY_BYTES) throw new HttpError(413, "The request was too large.");
+  if (new TextEncoder().encode(text).length > LIMITS.MAX_BODY_BYTES) {
+    throw new HttpError(413, "The request was too large.");
+  }
   return new URLSearchParams(text);
 }
 
@@ -127,8 +140,11 @@ async function handleLogin(request, cfg, nowS) {
   if (!loginHint) throw new HttpError(400, "The launch request was incomplete.", "no login_hint");
 
   const nonce = b64urlEncode(crypto.getRandomValues(new Uint8Array(24)));
-  const state = await signHS256(
-    { n: nonce, iss: reg.issuer, cid: reg.clientId, exp: nowS + LIMITS.STATE_TTL_S }, cfg.secret);
+  const binding = b64urlEncode(crypto.getRandomValues(new Uint8Array(24)));
+  const state = await signHS256({
+    typ: "lti-state", n: nonce, cb: await sha256b64url(binding),
+    iss: reg.issuer, cid: reg.clientId, exp: nowS + LIMITS.STATE_TTL_S
+  }, cfg.secret);
 
   // The destination is the REGISTERED login URL; nothing in the request can move it.
   const to = new URL(reg.authLoginUrl);
@@ -139,7 +155,7 @@ async function handleLogin(request, cfg, nowS) {
   for (const [k, v] of Object.entries(q)) to.searchParams.set(k, v);
   if (p.get("lti_message_hint")) to.searchParams.set("lti_message_hint", p.get("lti_message_hint"));
 
-  return redirect(to.href, stateCookie(await sha256b64url(state), LIMITS.STATE_TTL_S));
+  return redirect(to.href, stateCookie(cookieName(nonce), binding, LIMITS.STATE_TTL_S));
 }
 
 /* ── /launch ──────────────────────────────────────────────────────────── */
@@ -148,12 +164,12 @@ async function readState(request, form, cfg, nowMs) {
   const state = form.get("state") || "";
   let st;
   try {
-    st = await verifyHS256(state, cfg.secret, nowMs);
+    st = await verifyHS256(state, cfg.secret, nowMs, "lti-state");
   } catch (e) {
     throw new HttpError(401, "This launch has expired.", "state: " + e.message);
   }
-  const cookie = readCookie(request, COOKIE);
-  if (!cookie || !sameString(cookie, await sha256b64url(state))) {
+  const cookie = readCookie(request, cookieName(st.n));
+  if (!cookie || typeof st.cb !== "string" || !sameString(await sha256b64url(cookie), st.cb)) {
     throw new HttpError(401, "Your browser did not keep the launch cookie.", "state cookie missing or foreign");
   }
   return st;
@@ -165,8 +181,11 @@ function checkClaims(c, reg, st, nowS) {
   const aud = Array.isArray(c.aud) ? c.aud : [c.aud];
   if (!aud.includes(reg.clientId)) fail("audience mismatch");
   if (aud.length > 1 && c.azp !== reg.clientId) fail("several audiences without azp");
+  if (c.azp !== undefined && c.azp !== reg.clientId) fail("azp names another client");
   if (typeof c.exp !== "number" || c.exp + LIMITS.CLOCK_SKEW_S < nowS) fail("token expired");
-  if (typeof c.iat === "number" && c.iat - LIMITS.CLOCK_SKEW_S > nowS) fail("token issued in the future");
+  if (typeof c.iat !== "number") fail("no iat");
+  if (c.iat - LIMITS.CLOCK_SKEW_S > nowS) fail("token issued in the future");
+  if (nowS - c.iat > LIMITS.MAX_TOKEN_AGE_S) fail("token too old");
   if (typeof c.nonce !== "string" || c.nonce !== st.n) fail("nonce mismatch");
   if (typeof c.sub !== "string" || !c.sub) fail("no subject");
   if (c[CLAIM + "message_type"] !== "LtiResourceLinkRequest") fail("not a resource link launch");
@@ -193,12 +212,17 @@ function roleOf(c) {
 /* Where to report completion later. Only kept when the LMS offered a score
  * service on https; without it the launch still works, there is simply
  * nothing to report to. */
-function lineItemOf(c) {
+function lineItemOf(c, reg) {
   const ags = c[AGS_CLAIM];
   if (!ags || typeof ags.lineitem !== "string") return null;
   if (!Array.isArray(ags.scope) || !ags.scope.includes(AGS_SCORE_SCOPE)) return null;
+  /* The completion report will be sent here with a bearer token, so the host
+   * must be one the REGISTRATION already names, not merely one the launch
+   * mentions. */
+  const owned = [new URL(reg.issuer).origin, new URL(reg.tokenUrl).origin];
   try {
-    return new URL(ags.lineitem).protocol === "https:" ? ags.lineitem : null;
+    const u = new URL(ags.lineitem);
+    return u.protocol === "https:" && owned.includes(u.origin) ? ags.lineitem : null;
   } catch (_e) {
     return null;
   }
@@ -209,12 +233,13 @@ async function buildTickets(c, reg, cfg, nowS) {
   const launch = { v: 1, typ: "lti-launch", code, role: roleOf(c), exp: nowS + LIMITS.TICKET_TTL_S };
   if (reg.org) launch.org = reg.org;
   // Data minimisation: a first name, and only where the registration opted in.
+  // It is the student's own LMS profile text: the platform must render it as text.
   if (reg.shareName && typeof c.given_name === "string" && c.given_name.trim()) {
     launch.name = c.given_name.trim().slice(0, LIMITS.MAX_NAME_CHARS);
   }
   const fragment = new URLSearchParams({ lti: await signHS256(launch, cfg.secret) });
 
-  const lineitem = lineItemOf(c);
+  const lineitem = lineItemOf(c, reg);
   if (lineitem) {
     const grant = {
       v: 1, typ: "lti-grant", iss: reg.issuer, cid: reg.clientId, sub: c.sub,
@@ -246,7 +271,7 @@ async function handleLaunch(request, cfg, deps, nowMs) {
    * existing ?s= deep link already expects it. */
   const path = t.org ? "/o/" + t.org + "/" : "/";
   const to = cfg.appOrigin + path + "?s=" + encodeURIComponent(t.code) + "#" + t.fragment;
-  return redirect(to, stateCookie("", 0));
+  return redirect(to, stateCookie(cookieName(st.n), "", 0));
 }
 
 /* ── entry point ──────────────────────────────────────────────────────── */

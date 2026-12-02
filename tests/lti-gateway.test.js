@@ -83,12 +83,15 @@ function env(over) {
 
 function deps() {
   const calls = [];
+  const inits = [];
   return {
     calls,
     log: () => {},              // refusals are expected here; keep the run quiet
     now: () => NOW,
-    fetch: async (url) => {
+    inits,
+    fetch: async (url, init) => {
       calls.push(String(url));
+      inits.push(init);
       if (String(url) !== REG.jwksUrl) return new Response("no", { status: 404 });
       return new Response(JSON.stringify(platformJwks), { status: 200, headers: { "content-type": "application/json" } });
     }
@@ -136,7 +139,7 @@ async function launch(opts) {
   const form = new URLSearchParams({ id_token: idToken, state: l.state });
   if (o.mutate) o.mutate(form, l);
   const headers = { "content-type": "application/x-www-form-urlencoded" };
-  const cookie = o.cookie === undefined ? l.cookie : o.cookie;
+  const cookie = o.cookie === undefined ? l.cookie : (typeof o.cookie === "function" ? o.cookie(l) : o.cookie);
   if (cookie) headers.cookie = cookie;
   const res = await gw.handleRequest(
     new Request(BASE + "/launch", { method: "POST", headers, body: form.toString() }), e, d);
@@ -146,7 +149,8 @@ async function launch(opts) {
 async function ticketOf(res, name) {
   const loc = new URL(res.headers.get("location"));
   const frag = new URLSearchParams(loc.hash.slice(1));
-  return { loc, payload: await jose.verifyHS256(frag.get(name || "lti"), SECRET, NOW) };
+  const typ = name === "ltig" ? "lti-grant" : "lti-launch";
+  return { loc, payload: await jose.verifyHS256(frag.get(name || "lti"), SECRET, NOW, typ) };
 }
 
 async function assertRejected(opts, label) {
@@ -204,13 +208,13 @@ test("/login redirects to the registered platform with the OIDC parameters", asy
   assert.strictEqual(q.get("login_hint"), "42");
   assert.strictEqual(q.get("lti_message_hint"), "hint-9");
   assert.ok(l.nonce && l.nonce.length >= 16);
-  const st = await jose.verifyHS256(l.state, SECRET, NOW);
+  const st = await jose.verifyHS256(l.state, SECRET, NOW, "lti-state");
   assert.strictEqual(st.n, l.nonce);
 });
 
 test("/login sets a host-bound, cross-site, http-only state cookie", async () => {
   const l = await login(env(), deps());
-  assert.match(l.setCookie, /^__Host-lti_state=[A-Za-z0-9_-]+;/);
+  assert.match(l.setCookie, /^__Host-lti_[A-Za-z0-9_-]{8}=[A-Za-z0-9_-]{32,};/);
   for (const attr of ["Path=/", "Secure", "HttpOnly", "SameSite=None", "Max-Age=600"]) {
     assert.ok(l.setCookie.includes(attr), "cookie lacks " + attr);
   }
@@ -308,12 +312,20 @@ test("a launch without a grade service still works, with no completion grant", a
 
 test("a successful launch clears the state cookie and is never cached", async () => {
   const { res } = await launch();
-  assert.match(res.headers.get("set-cookie"), /^__Host-lti_state=;.*Max-Age=0/);
+  assert.match(res.headers.get("set-cookie"), /^__Host-lti_[A-Za-z0-9_-]{8}=;.*Max-Age=0/);
   assert.strictEqual(res.headers.get("cache-control"), "no-store");
   assert.strictEqual(res.headers.get("referrer-policy"), "no-referrer");
 });
 
 /* ── /launch: each rejection is the accepted launch with ONE change ───── */
+
+/* Built inside the test that needs it: root-level before() hooks are not
+ * guaranteed to run in declaration order, and this one needs the other two. */
+const SWAP = {};
+async function prepareSwap() {
+  const { res } = await launch();
+  SWAP.ticket = new URLSearchParams(new URL(res.headers.get("location")).hash.slice(1)).get("lti");
+}
 
 const REJECTIONS = [
   ["signed by a different key", { keysFrom: () => otherKeys }],
@@ -332,13 +344,19 @@ const REJECTIONS = [
   ["a session code that is not a code", { claims: { [CLAIM + "custom"]: { session: "../admin?x=1" } } }],
   ["an over-long session code", { claims: { [CLAIM + "custom"]: { session: "a".repeat(21) } } }],
   ["no state cookie", { cookie: "" }],
-  ["another browser's state cookie", { cookie: "__Host-lti_state=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" }],
+  ["another browser's state cookie", { cookie: (l) => l.cookie.split("=")[0] + "=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" }],
+  ["a cookie computed from a leaked state", { cookie: (l) => l.cookie.split("=")[0] + "=" + require("node:crypto").createHash("sha256").update(l.state).digest("base64url") }],
+  ["an azp naming another client", { claims: { azp: "another-client" } }],
+  ["no iat", { claims: { iat: undefined } }],
+  ["a token issued long ago, whatever its expiry", { claims: { iat: NOW_S - 3600, exp: NOW_S + 3600 } }],
+  ["a launch ticket presented as the state", { prepare: prepareSwap, mutate: (f) => f.set("state", SWAP.ticket) }],
   ["a tampered state", { mutate: (f) => f.set("state", f.get("state").slice(0, -3) + "AAA") }],
   ["no id_token", { mutate: (f) => f.delete("id_token") }]
 ];
 
 for (const [label, spec] of REJECTIONS) {
   test("launch refused: " + label, async () => {
+    if (spec.prepare) await spec.prepare();
     const opts = { claims: spec.claims, cookie: spec.cookie, mutate: spec.mutate };
     if (spec.keysFrom) opts.keys = spec.keysFrom();
     if (spec.raw) {
@@ -402,10 +420,74 @@ test("error pages are inert HTML that says how to recover", async () => {
 /* ── jose helpers ─────────────────────────────────────────────────────── */
 
 test("verifyHS256 accepts its own signature and refuses another secret", async () => {
-  const t = await jose.signHS256({ a: 1, exp: NOW_S + 60 }, SECRET);
-  assert.strictEqual((await jose.verifyHS256(t, SECRET, NOW)).a, 1);
-  await assert.rejects(() => jose.verifyHS256(t, "x".repeat(48), NOW));
-  await assert.rejects(() => jose.verifyHS256(t, SECRET, NOW + 120000), /expired/);
+  const t = await jose.signHS256({ a: 1, typ: "one", exp: NOW_S + 60 }, SECRET);
+  assert.strictEqual((await jose.verifyHS256(t, SECRET, NOW, "one")).a, 1);
+  await assert.rejects(() => jose.verifyHS256(t, "x".repeat(48), NOW, "one"));
+  await assert.rejects(() => jose.verifyHS256(t, SECRET, NOW + 120000, "one"), /expired/);
+});
+
+test("verifyHS256 refuses a token of another type, or when no type is asked for", async () => {
+  // One secret signs the state, the launch ticket and the grant; the type is
+  // what stops one being accepted where another is expected.
+  const t = await jose.signHS256({ typ: "lti-state", exp: NOW_S + 60 }, SECRET);
+  await assert.rejects(() => jose.verifyHS256(t, SECRET, NOW, "lti-launch"), /type/);
+  await assert.rejects(() => jose.verifyHS256(t, SECRET, NOW), /type/);
+  assert.ok(await jose.verifyHS256(t, SECRET, NOW, "lti-state"));
+});
+
+test("two launches started in two tabs both complete", async () => {
+  const e = env(); const d = deps();
+  const a = await login(e, d); const b = await login(e, d);
+  assert.notStrictEqual(a.cookie.split("=")[0], b.cookie.split("=")[0], "each login has its own cookie");
+  for (const l of [a, b]) {
+    const idToken = await signRS256(claims({ nonce: l.nonce }), platformKeys);
+    const res = await gw.handleRequest(new Request(BASE + "/launch", {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded", cookie: a.cookie + "; " + b.cookie },
+      body: new URLSearchParams({ id_token: idToken, state: l.state }).toString()
+    }), e, d);
+    assert.strictEqual(res.status, 302);
+  }
+});
+
+test("a grade service on a host the platform does not own yields no grant", async () => {
+  const ags = { scope: ["https://purl.imsglobal.org/spec/lti-ags/scope/score"], lineitem: "https://elsewhere.example.test/lineitem" };
+  const { res } = await launch({ claims: { [AGS]: ags } });
+  assert.strictEqual(res.status, 302);
+  assert.strictEqual(new URLSearchParams(new URL(res.headers.get("location")).hash.slice(1)).get("ltig"), null);
+});
+
+test("unknown key ids cannot make the gateway refetch the platform's keys at will", async () => {
+  jose._resetJwksCache();
+  const d = deps();
+  const stranger = await makeKeys("nobody");
+  for (let i = 0; i < 4; i++) {
+    const idToken = await signRS256(claims(), stranger, { kid: "nobody-" + i });
+    await assert.rejects(() => jose.verifyRS256(idToken, REG.jwksUrl, d), /unknown token signing key/);
+  }
+  assert.strictEqual(d.calls.length, 2, "one normal fetch and ONE forced refetch, not one per request");
+  jose._resetJwksCache();
+});
+
+test("the key fetch is bounded: no redirects, a timeout, and a size cap", async () => {
+  jose._resetJwksCache();
+  const d = deps();
+  await jose.verifyRS256(await signRS256(claims(), platformKeys), REG.jwksUrl, d);
+  assert.strictEqual(d.inits[0].redirect, "error");
+  assert.ok(d.inits[0].signal, "a timeout signal is passed");
+  jose._resetJwksCache();
+  const big = { now: () => NOW, fetch: async () => new Response(JSON.stringify({ keys: [], pad: "x".repeat(200000) }), { status: 200 }) };
+  const token = await signRS256(claims(), platformKeys);
+  await assert.rejects(() => jose.verifyRS256(token, REG.jwksUrl, big), /too large/);
+  jose._resetJwksCache();
+});
+
+test("a declared oversized body is refused on its Content-Length alone", async () => {
+  const res = await gw.handleRequest(new Request(BASE + "/launch", {
+    method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", "content-length": "999999" },
+    body: "state=x"
+  }), env(), deps());
+  assert.strictEqual(res.status, 413);
 });
 
 test("verifyRS256 refuses a non-RS256 token on its alg, before fetching any key", async () => {
@@ -444,7 +526,7 @@ test("the Scaleway adapter returns the redirect and the cookie", async () => {
       queryStringParameters: { iss: ISS, client_id: CLIENT, login_hint: "42" } });
     assert.strictEqual(out.statusCode, 302);
     assert.ok(out.headers.location.startsWith(REG.authLoginUrl));
-    assert.match(out.headers["set-cookie"], /^__Host-lti_state=/);
+    assert.match(out.headers["set-cookie"], /^__Host-lti_/);
   } finally {
     for (const k of Object.keys(e)) {
       if (saved[k] === undefined) delete process.env[k]; else process.env[k] = saved[k];
@@ -453,6 +535,7 @@ test("the Scaleway adapter returns the redirect and the cookie", async () => {
 });
 
 test("a platform key rotation is picked up by one refetch", async () => {
+  jose._resetJwksCache();
   const rotated = await makeKeys("k2");
   const e = env();
   const d = deps();
