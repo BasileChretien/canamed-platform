@@ -99,6 +99,19 @@ const PLATFORM_SOURCES = [
   "https://www.recaptcha.net/recaptcha/"
 ];
 
+/* Does a connect-src source allow `origin`, by CSP host-source rules? The
+   exact origin, or an https wildcard whose suffix follows one or more leading
+   labels: "https://*.run.app" allows https://x.run.app and https://a.b.run.app,
+   not https://run.app and not https://evilrun.app (the dot is kept). */
+function sourceAllows(source, origin) {
+  if (source === origin) return true;
+  if (!source.startsWith("https://*.")) return false;
+  const u = new URL(origin);
+  const suffix = source.slice("https://*".length);          // ".run.app"
+  return u.protocol === "https:" && u.port === "" &&
+    u.hostname.length > suffix.length && u.hostname.endsWith(suffix);
+}
+
 /* Every way the three places can disagree, as a list of messages. */
 function lockstepProblems(configSrc, surfaces) {
   const problems = [];
@@ -120,7 +133,7 @@ function lockstepProblems(configSrc, surfaces) {
   if (proxy) owned.add(proxy);
   if (origin) owned.add(origin);
   for (const [label, sources] of Object.entries(surfaces)) {
-    if (origin && !sources.includes(origin)) {
+    if (origin && !sources.some((s) => sourceAllows(s, origin))) {
       problems.push("CANAMED_LTI_GATEWAY points at " + origin + ", which connect-src in " +
         label + " does not name: the browser would block every completion report");
     }
@@ -175,6 +188,25 @@ test("the lockstep check fails on every half-enabled state", () => {
   assert.match(problems(config, index, allow(hosting)).join("\n"), /firebase\.json \(header\) names/);
   /* CSP opened for one origin, URL set to another. */
   assert.strictEqual(problems(on("https://other.canamed.test"), allow(index), allow(hosting)).length, 4);
+  /* A gateway on a host a wildcard source already allows needs no new source,
+     and naming its exact origin as well is not an error. */
+  const CLOUD_RUN = "https://canamed-lti-abc123.run.app";
+  assert.ok(connectSrc(index, "index.html").includes("https://*.run.app"));
+  assert.deepStrictEqual(problems(on(CLOUD_RUN), index, hosting), []);
+  assert.deepStrictEqual(problems(on("https://a.b.run.app"), index, hosting), []);
+  const allowExact = (text) => text.replace(/connect-src /, "connect-src " + CLOUD_RUN + " ");
+  assert.deepStrictEqual(problems(on(CLOUD_RUN), allowExact(index), allowExact(hosting)), []);
+  /* The wildcard stops at the label boundary, the bare domain and the scheme. */
+  for (const outside of ["https://evilrun.app", "https://run.app", "https://x.run.app:8443",
+    "https://canamed.functions.fnc.fr-par.scw.cloud"]) {
+    assert.strictEqual(problems(on(outside), index, hosting).length, 2, "allowed " + outside);
+  }
+  assert.strictEqual(sourceAllows("https://*.run.app", "http://x.run.app"), false);
+  assert.strictEqual(sourceAllows("wss://*.firebaseio.com", "https://x.firebaseio.com"), false);
+  /* Off stays strict: an exact origin under a wildcard is still nobody's. */
+  assert.match(problems(config, allowExact(index), allowExact(hosting)).join("\n"),
+    /nothing in firebase-config\.js owns/);
+
   /* Shapes the reporter would refuse to use, or must never be sent a token. */
   for (const bad of ["http://lti.canamed.test", GATEWAY + "/", GATEWAY + "/x?y=1",
     "https://lti.example.org", ""]) {
@@ -326,7 +358,7 @@ test("nothing is sent unless every condition holds", async () => {
     "post-test not started": { post: null },
     "post-test started, not finished": { post: { startedAt: 1 } },
     "post-test skipped": { post: { startedAt: 1, skipped: true } },
-    "post-test skipped, then finished": { post: { startedAt: 1, skipped: true, completedAt: 2 } },
+    "post-test finished without a numeric completedAt": { post: { startedAt: 1, completedAt: "2", score: 3 } },
     "no Firebase user": { user: null },
     "LOCAL mode": { mode: "local" },
     "LOCAL mode, even with a user object": { mode: "local", user: { getIdToken: async () => "x" } }
@@ -338,6 +370,15 @@ test("nothing is sent unless every condition holds", async () => {
     assert.notStrictEqual(p.state(), "reported", name);
     if (o.grant !== "") assert.strictEqual(p.store[GRANT_KEY], "the-grant", name + ": the grant is kept");
   }
+});
+
+test("a post-test skipped and then taken is reported: completedAt alone decides", async () => {
+  /* Skipping writes `skipped: true` and no completedAt; finishing afterwards
+     writes completedAt and never clears the flag. */
+  const p = page({ post: { startedAt: 1, skipped: true, completedAt: 2, score: 4 } });
+  await p.run();
+  assert.strictEqual(p.requests.length, 1);
+  assert.strictEqual(p.state(), "reported");
 });
 
 test("already reported from this tab: a new grant for the session is dropped unsent", async () => {
@@ -374,9 +415,63 @@ test("anything else is tried three times, then left for the next load", async ()
     assert.strictEqual(p.store[GRANT_KEY], "the-grant", name + ": the grant stays");
     assert.ok(!(DONE_KEY in p.store), name);
     assert.strictEqual(p.state(), "failed", name);
-    /* The next load starts again from the grant. */
+    /* The same page asks again (a language change redraws the score panel
+       and saves the completion again; script.js marks it pending first):
+       this load's three attempts are spent. */
+    p.sandbox.document.body.dataset.ltiCompletion = "pending";
     await p.run();
-    assert.strictEqual(p.requests.length, 6, name);
+    await p.run();
+    assert.strictEqual(p.requests.length, 3, name + ": no fourth attempt in the same load");
+    assert.strictEqual(p.state(), "failed", name);
+    /* The next load starts again from the grant it finds. */
+    const next = page({ grant: p.store[GRANT_KEY], answers: [answer(200, "reported")] });
+    await next.run();
+    assert.strictEqual(next.requests.length, 1, name);
+    assert.strictEqual(next.state(), "reported", name);
+  }
+});
+
+test("the attempt budget is per session: another session in the same load has its own", async () => {
+  const a = answer(503, "unavailable");
+  const p = page({ answers: [a, a, a, answer(200, "reported")] });
+  await p.run();
+  assert.strictEqual(p.requests.length, 3);
+  /* The tab switches to another session that has its own grant. */
+  p.sandbox.sessionNum = "xyz-123";
+  p.store[lib.ltiGrantKey("xyz-123")] = "other-grant";
+  await p.run();
+  assert.strictEqual(p.requests.length, 4);
+  assert.strictEqual(JSON.parse(p.requests[3].init.body).grant, "other-grant");
+  assert.strictEqual(p.state(), "reported");
+  assert.strictEqual(p.store[GRANT_KEY], "the-grant", "the first session's grant is untouched");
+});
+
+test("an answer that arrives after the participant left writes nothing", async () => {
+  /* Leaving runs clearLtiGrants(): the grant and the state are gone, and the
+     page reloads or enters another session. Each answer below lands after. */
+  for (const a of [answer(200, "reported"), answer(403, "refused"), answer(503, "unavailable")]) {
+    for (const now of ["", "xyz-123"]) {
+      const p = page({ answers: [a, a, a] });
+      const send = p.sandbox.fetch;
+      p.sandbox.fetch = (url, init) => send(url, init).then((res) => {
+        delete p.store[GRANT_KEY];
+        delete p.sandbox.document.body.dataset.ltiCompletion;
+        p.sandbox.sessionNum = now;
+        return res;
+      });
+      await p.run();
+      const what = "HTTP " + a.http + ", now in " + JSON.stringify(now);
+      assert.strictEqual(p.requests.length, 1, what);
+      assert.strictEqual(p.state(), undefined, what + ": a state was written back");
+      assert.deepStrictEqual(Object.keys(p.store), [], what + ": something was stored");
+      /* Back in the session with a new grant, the same load can still report. */
+      p.sandbox.fetch = send;
+      p.sandbox.sessionNum = CODE;
+      p.store[GRANT_KEY] = "new-grant";
+      await p.run();
+      assert.ok(p.requests.length >= 2, what + ": the load was left unable to report");
+      assert.strictEqual(JSON.parse(p.requests[1].init.body).grant, "new-grant", what);
+    }
   }
 });
 

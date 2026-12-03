@@ -232,7 +232,7 @@ test.describe("LTI completion report", () => {
     expect(s.completion).toBe("pending");
   });
 
-  test("a skipped post-test is not reported", async ({ page }) => {
+  test("a skip alone sends nothing; skipped and then taken is reported once", async ({ page }) => {
     await configure(page, {});
     const posts = await stubGateway(page, [{ http: 200, status: "reported" }]);
     const code = await createSession(page);
@@ -249,6 +249,16 @@ test.describe("LTI completion report", () => {
     const s = await stateOf(page);
     expect(s.grant).toHaveLength(1);
     expect(s.completion).toBe("pending");
+
+    /* "Take it now": the record keeps skipped: true and gains completedAt,
+       which alone means taken and finished. */
+    await finishPostTest(page);
+    await expect.poll(() => posts.length).toBe(1);
+    await expect.poll(async () => (await stateOf(page)).completion).toBe("reported");
+    expect(await page.evaluate(() => window._loadTestStatus("post").then((rec) =>
+      [rec.skipped, typeof rec.completedAt]))).toEqual([true, "number"]);
+    await runReporter(page);
+    expect(posts).toHaveLength(1);
   });
 
   test("a refusal drops the grant and is not retried", async ({ page }) => {
@@ -268,7 +278,7 @@ test.describe("LTI completion report", () => {
     expect(posts).toHaveLength(1);
   });
 
-  test("an unavailable LMS is retried three times, the grant is kept, and the next entry reports", async ({ page }) => {
+  test("an unavailable LMS is retried three times, the grant is kept, and the next load reports", async ({ page }) => {
     await configure(page, {});
     const unavailable = { http: 502, status: "lms-unavailable" };
     const posts = await stubGateway(page,
@@ -286,8 +296,27 @@ test.describe("LTI completion report", () => {
     /* The post-test flow itself was not disturbed. */
     await expect(page.locator("#posttest-body .test-result")).toBeVisible();
 
-    /* The room is entered again with the post-test already complete. */
+    /* Three attempts are all this load gets. A language change redraws the
+       score panel, which saves the completion and asks for the report again;
+       so does entering the room again. Nothing more is sent. */
+    await page.evaluate(() => window.setLang("fr"));
+    await expect(page.locator("html")).toHaveAttribute("lang", "fr");
+    await page.evaluate(() => window.setLang("en"));
     await page.evaluate(() => window.ltiReportCompletion());
+    await runReporter(page);
+    expect(posts).toHaveLength(3);
+    expect((await stateOf(page)).completion).toBe("failed");
+
+    /* The next load: the page is reloaded, the saved join resumes, and the
+       room is entered with the post-test already complete. */
+    await page.reload();
+    await expect(page.locator("#waiting")).toBeVisible({ timeout: 15_000 });
+    expect((await stateOf(page)).completion).toBe("pending");
+    expect(posts).toHaveLength(3);
+    await page.evaluate(() => {
+      window._test_setMyRoom("Room 1");
+      window.ltiReportCompletion();           // as enterRoom() does
+    });
     await expect.poll(async () => (await stateOf(page)).completion).toBe("reported");
     expect(posts).toHaveLength(4);
     expect(posts[3].body.grant).toBe(kept.grant[0]);

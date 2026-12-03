@@ -2,9 +2,8 @@
  *
  * A participant who arrived through an LMS launch holds a completion grant in
  * sessionStorage (see keepLtiGrant() in script.js). Once THEIR post-test is
- * complete and not skipped, this tells the gateway, which checks it in the
- * database with the participant's own token and passes the completion on to
- * the LMS:
+ * finished, this tells the gateway, which checks it in the database with the
+ * participant's own token and passes the completion on to the LMS:
  *
  *   POST <CANAMED_LTI_GATEWAY.url>/complete      Content-Type: application/json
  *   { "grant": <the ltig token>, "idToken": <Firebase ID token>, "cid": <client id> }
@@ -12,6 +11,10 @@
  * Answers are JSON { ok, status }; ltiCompletionStep() in lib.js says what each
  * one means. In short: `reported` ends it; `refused` drops the grant; anything
  * else is tried again, three attempts in all, and then left for the next load.
+ * Those three attempts are all a page load gets for a session: once they are
+ * spent, or the report is in, later triggers in the same load send nothing
+ * (the score panel is redrawn, and its completion saved again, on every
+ * language change).
  *
  * DORMANT BY DEFAULT. Nothing is sent unless all of these hold:
  *   - window.CANAMED_LTI_GATEWAY names an https URL (firebase-config.js; null
@@ -19,7 +22,9 @@
  *     tests/lti-completion.test.js pins the three to each other)
  *   - this tab holds a grant for the session it is in
  *   - the participant is in a room and the database shows their post-test with
- *     a numeric completedAt and skipped !== true
+ *     a numeric completedAt. That alone means "taken and finished": a skip
+ *     writes `skipped: true` and no completedAt, and finishing later writes
+ *     completedAt without clearing the flag, so `skipped` is not consulted
  *   - there is a real Firebase user to mint an ID token (never in LOCAL mode)
  *
  * It never blocks the page, never throws into the post-test flow and never
@@ -28,6 +33,10 @@
  *   pending   a grant is held and nothing has been reported yet
  *   reported  the gateway confirmed
  *   failed    the gateway refused, or three attempts did not get through
+ * The attribute is absent until a grant is held. It then stays, also after
+ * `reported` or a refusal has removed the grant, until the participant leaves
+ * or switches session (clearLtiGrants() in script.js removes it). An answer
+ * that arrives after that writes nothing.
  *
  * Loaded via CanamedLoader.ensureLtiComplete() from ltiReportCompletion() in
  * script.js, and only when a grant exists: a participant who did not come
@@ -42,6 +51,7 @@ const LTI_RETRY_MS = [2000, 6000];             // before the 2nd and the 3rd att
 const LTI_RETRY_CAP_MS = 15000;
 
 let _ltiBusy = false;                          // one report at a time
+const _ltiSettled = Object.create(null);       // session code -> final state, this page load
 
 /* The configured gateway, or "": https only, no query, no trailing slash. */
 function _ltiGatewayUrl() {
@@ -102,22 +112,32 @@ function _ltiPost(url, grant) {
   }).catch(() => "retry");
 }
 
+/* The report for `code` is over for this page load: say so, and remember it. */
+function _ltiSettle(code, state) {
+  _ltiSettled[code] = state;
+  _ltiState(state);
+}
+
 function _ltiAttempt(url, code, key, grant, i) {
   return _ltiPost(url, grant).then((step) => {
+    // The participant left or switched session while the request was out:
+    // clearLtiGrants() has already forgotten the grant and the state, and
+    // nothing about the session they left is written back.
+    if (sessionNum !== code) return;
     if (step === "none") return;
     if (step === "reported") {
       _ltiSet(LTI_DONE_PREFIX + code, "1");
       _ltiDrop(key);
-      _ltiState("reported");
+      _ltiSettle(code, "reported");
       return;
     }
     if (step === "refused") {
       _ltiDrop(key);
-      _ltiState("failed");
+      _ltiSettle(code, "failed");
       return;
     }
     if (i + 1 >= LTI_ATTEMPTS) {
-      _ltiState("failed");                     // the grant stays for the next load
+      _ltiSettle(code, "failed");              // the grant stays for the next load
       return;
     }
     return new Promise((resolve) => setTimeout(resolve, _ltiRetryMs(i))).then(() => {
@@ -138,14 +158,18 @@ function ltiCompleteRun() {
     const grant = key ? _ltiGet(key) : null;
     const url = _ltiGatewayUrl();
     if (!grant || !url || !myRoom) return Promise.resolve();
+    if (_ltiSettled[code]) {                   // this load's attempts are spent
+      _ltiState(_ltiSettled[code]);            // (the caller had marked it pending)
+      return Promise.resolve();
+    }
     if (_ltiGet(LTI_DONE_PREFIX + code)) {     // already reported from this tab
       _ltiDrop(key);
-      _ltiState("reported");
+      _ltiSettle(code, "reported");
       return Promise.resolve();
     }
     _ltiBusy = true;
     return Promise.resolve().then(() => _loadTestStatus("post")).then((rec) => {
-      if (!rec || typeof rec.completedAt !== "number" || rec.skipped === true) return;
+      if (!rec || typeof rec.completedAt !== "number") return;
       return _ltiAttempt(url, code, key, grant, 0);
     }).catch(() => {}).then(() => { _ltiBusy = false; });
   } catch (e) {
