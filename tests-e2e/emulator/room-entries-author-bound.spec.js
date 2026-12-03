@@ -522,7 +522,7 @@ test("RESIDUAL: a facilitator's client id is bound to nobody, so a participant c
   await page.locator("#splash-go-create").click();
   await page.locator("#splash-create-name").fill("Emu Fac");
   await page.locator("#splash-create-label").fill("author-bound");
-  await page.locator("#splash-create-pass").fill("emu-room-pw");
+  await page.locator("#splash-create-pass").fill("emu-room-password");
   await page.locator("#splash-create-submit").click();
   const codeNode = page.locator("#splash-shown-code");
   await expect(codeNode).toHaveText(/^[A-Z0-9]{3}-[A-Z0-9]{3}$/i, { timeout: 20_000 });
