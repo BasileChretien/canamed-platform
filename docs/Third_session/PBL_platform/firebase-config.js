@@ -128,6 +128,8 @@ window.CANAMED_LLM_PROXY = {
   acknowledgeUnsafe: true
 };
 
-/* LTI gateway, null = off. To enable: { url: "https://…" } and its origin in
- * both CSPs; see lti-complete.js. */
-window.CANAMED_LTI_GATEWAY = null;
+/* LTI gateway (Scaleway fr-par, deployed 2026-12-03); null = off. Its origin
+ * is in both CSPs; see lti-complete.js. */
+window.CANAMED_LTI_GATEWAY = {
+  url: "https://canameddmpevud1-ltigateway.functions.fnc.fr-par.scw.cloud"
+};

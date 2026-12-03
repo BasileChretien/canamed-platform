@@ -639,3 +639,23 @@ test("the Scaleway adapter joins repeated cookie headers the way cookies are joi
   assert.strictEqual(req.headers.get("cookie"), "a=b; __Host-lti_XXXXXXXX=val");
   assert.strictEqual(req.headers.get("accept"), "x, y");
 });
+
+test("the deploy package marks the adapter as CommonJS, and the zip command carries that file", async () => {
+  /* Scaleway imports the handler as an ES module unless the nearest
+     package.json says otherwise; without lti/package.json the deployed
+     function fails on `module is not defined` (seen on the first deploy). */
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const root = path.join(__dirname, "..");
+  const pkg = JSON.parse(fs.readFileSync(path.join(root, "lti", "package.json"), "utf8"));
+  assert.strictEqual(pkg.type, "commonjs");
+  const zip = /^zip -r lti-gateway\.zip (.*)$/m.exec(fs.readFileSync(path.join(root, "lti", "README.md"), "utf8"));
+  assert.ok(zip, "lti/README.md no longer gives the zip command");
+  const parts = zip[1].trim().split(/\s+/);
+  for (const need of ["lti/handler.js", "lti/package.json", "lti/src", "proxy/src/firebase-jwt.js", "proxy/package.json"]) {
+    assert.ok(parts.includes(need), "the zip command leaves out " + need);
+  }
+  /* An ES-module host can still reach the handler by name. */
+  const mod = await import(require("node:url").pathToFileURL(path.join(root, "lti", "handler.js")).href);
+  assert.strictEqual(typeof mod.handle, "function");
+});

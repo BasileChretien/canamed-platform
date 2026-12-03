@@ -7,8 +7,8 @@
  *   1. what each gateway answer leads to;
  *   2. that turning the feature on is done in three places at once: the URL in
  *      firebase-config.js and its origin in connect-src in BOTH index.html's
- *      meta CSP and firebase.json's header. Off (null) is the shipped state,
- *      and then neither CSP may carry a source nobody owns;
+ *      meta CSP and firebase.json's header. When it is off (null),
+ *      neither CSP may carry a source nobody owns;
  *   3. what the reporter sends, when it sends nothing, and what it keeps.
  */
 
@@ -163,14 +163,26 @@ test("the gateway URL and both CSPs agree, as committed", () => {
 test("the lockstep check fails on every half-enabled state", () => {
   /* The check above is only worth something if it can fail. Each case edits
      copies of today's files into a state someone could commit by mistake. */
-  const config = read("firebase-config.js");
-  const index = read("index.html");
-  const hosting = read("firebase.json");
+  /* The cases start from OFF. Where the shipped files have the gateway on,
+     the off state is today's files with the setting back at null and its
+     origin taken out of both CSPs. */
+  const shippedConfig = read("firebase-config.js");
+  const shipped = configuredGateway(shippedConfig);
+  const without = (text) => (shipped ? text.split(new URL(shipped.url).origin + " ").join("") : text);
+  const config = shippedConfig.replace(/^window\.CANAMED_LTI_GATEWAY\s*=\s*[\s\S]*?;\s*$/m,
+    "window.CANAMED_LTI_GATEWAY = null;");
+  const index = without(read("index.html"));
+  const hosting = without(read("firebase.json"));
+  assert.strictEqual(configuredGateway(config), null);
+  if (shipped) {
+    assert.notStrictEqual(index, read("index.html"), "index.html does not name the shipped gateway");
+    assert.notStrictEqual(hosting, read("firebase.json"), "firebase.json does not name the shipped gateway");
+  }
   const GATEWAY = "https://lti.canamed.test";
   const on = (url) => config.replace(/^window\.CANAMED_LTI_GATEWAY\s*=\s*null;/m,
     "window.CANAMED_LTI_GATEWAY = { url: " + JSON.stringify(url) + " };");
   const allow = (text) => text.replace(/connect-src /, "connect-src " + GATEWAY + " ");
-  assert.notStrictEqual(on(GATEWAY), config, "the shipped setting is no longer null");
+  assert.notStrictEqual(on(GATEWAY), config);
   assert.notStrictEqual(allow(index), index);
   assert.notStrictEqual(allow(hosting), hosting);
   const problems = (c, i, h) => lockstepProblems(c, surfacesOf(i, h));

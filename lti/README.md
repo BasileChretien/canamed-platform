@@ -5,9 +5,11 @@ LTI 1.3 "external tool". The platform is a static site and cannot receive the
 launch POST, so this small function does, then sends the browser on to the
 platform with the session code and a signed ticket.
 
-**Status: not deployed.** The platform reads the launch ticket as an untrusted
-hint (name, role) and keeps the completion grant for the tab. Until this
-function is deployed and registered in an LMS, nothing reaches it.
+**Status: deployed 2026-12-03** as the Scaleway function `ltigateway`
+(`fr-par`), with a placeholder registration: no LMS can launch through it until
+a real one replaces the placeholder in `LTI_REGISTRATIONS`. The platform reads
+the launch ticket as an untrusted hint (name, role) and keeps the completion
+grant for the tab.
 
 ## Endpoints
 
@@ -134,12 +136,19 @@ gateway imports one file from the proxy (the Firebase token verifier, shared so
 the two cannot drift):
 
 ```bash
-zip -r lti-gateway.zip lti/handler.js lti/src proxy/src/firebase-jwt.js proxy/package.json
+zip -r lti-gateway.zip lti/handler.js lti/package.json lti/src proxy/src/firebase-jwt.js proxy/package.json
 ```
 
 Create a function in the same `fr-par` namespace as the LLM proxy: runtime
 `node22`, handler `lti/handler.handle`, the variables above, `LTI_STATE_SECRET`
 and `LTI_PRIVATE_JWK` as secrets. Remember Scaleway's settings page has a second confirmation dialog.
+
+`lti/package.json` must be in the zip. Scaleway loads the handler as an ES
+module unless the nearest `package.json` says otherwise, and `handler.js` is
+CommonJS: without that file the function answers "handler could not be
+imported: ReferenceError: module is not defined". In the console, the zip and
+the handler are set on the function's **Code** tab after creation; the
+creation form deploys its sample code whatever was uploaded there.
 
 ## Register the tool in the LMS
 
