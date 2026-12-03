@@ -1,0 +1,34 @@
+{
+  "_about": [
+    "SHA-256 of the third-party libraries vendored under docs/Third_session/PBL_platform/.",
+    "They are served first-party, so no Subresource Integrity attribute covers them; this manifest is their pin.",
+    "tests/vendored-integrity.test.js fails when a file no longer matches.",
+    "The hashes were recorded on 2026-12-03 from the files as they stood in the repository.",
+    "They were NOT compared with the upstream releases on that day: they detect a change from then on, not an earlier one.",
+    "Each hash is of the file as git stores it (LF line endings).",
+    "To update: download the release from upstream, verify it there (release checksum or the registry's integrity value), replace the file, then run: node tests/vendored-integrity.test.js --print"
+  ],
+  "directory": "docs/Third_session/PBL_platform",
+  "files": {
+    "purify.min.js": {
+      "sha256": "10d5177ae761d2095c7f5225e46803471a46e52a51b238299722791490911eb4",
+      "banner": "DOMPurify 3.4.5",
+      "upstream": "https://github.com/cure53/DOMPurify"
+    },
+    "pdfmake.min.js": {
+      "sha256": "c2fd3a5e24db096c9139bb7d266765de433b0b866d03ba356c2ef4d9ae1a53b7",
+      "banner": "pdfmake v0.2.20",
+      "upstream": "http://pdfmake.org"
+    },
+    "vfs_fonts.js": {
+      "sha256": "21646969035bcfb24c63c4fb41a1bc8b0802d28609d8da1c1e688dfe71327e0b",
+      "banner": null,
+      "upstream": "the pdfmake font bundle, vendored together with pdfmake 0.2.20 (PR #113); the file itself names no version"
+    },
+    "qrcode.js": {
+      "sha256": "3ee72de9f69c668f9567363a9358df955960bae9000d9ebd66414670f88e8735",
+      "banner": null,
+      "upstream": "QRCode for JavaScript (file header: author davidshimjs, core by Kazuhiko Arase); the file names no version"
+    }
+  }
+}
