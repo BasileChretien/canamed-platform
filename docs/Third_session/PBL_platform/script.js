@@ -433,21 +433,18 @@ function applyDefaultScenario() {
    Resolution priority: scenarioCustomJson (legacy pasted JSON) →
    scenarioRef (authored, fetched from scenarios/$ownerUid or
    sharedScenarios/$shareId) → scenarioId (built-in registry). */
-function loadSessionScenario(code) {
+function loadSessionScenario(code, purpose) {
   if (!code) return Promise.resolve(false);
   try { dbInit(); } catch (e) {}
   if (!db) return Promise.resolve(false);
-  // case-content.js is lazy-loaded by script-loader.js (out of the splash
-  // bundle to keep first-contentful-paint cheap). Make sure SCENARIOS +
-  // CASE are populated before we try to applyScenario(). The loader
-  // de-duplicates in-flight loads so concurrent callers share one fetch.
+  // case-content.js is lazy: SCENARIOS + CASE must be in place before
+  // applyScenario(). The loader shares one fetch between concurrent callers.
   const ensureContent = (window.CanamedLoader && window.CanamedLoader.ensureCaseContent)
     ? window.CanamedLoader.ensureCaseContent()
     : Promise.resolve();
   // session subtree .read requires auth != null under Round-2 rules
   return ensureContent.then(() => {
-    // Re-derive ITEM_IDS now that CASE is in place; rebuildCaseDerived()
-    // on first script.js parse ran when CASE was still undefined.
+    // ITEM_IDS again, now that CASE is in place.
     try { rebuildCaseDerived(); } catch (_) {}
     return ensureSignedIn();
   }).then(() => Promise.all([
@@ -456,27 +453,22 @@ function loadSessionScenario(code) {
     db.ref(oPath(code, "scenarioRef")).once("value"),
     db.ref(oPath(code, "modules")).once("value"),
     db.ref(oPath(code, "sections")).once("value"),
-    db.ref(oPath(code, "sectionBodies")).once("value")
+    db.ref(oPath(code, "sectionBodies")).once("value"),
+    // Read once per entry: the caller's read, when it has made one.
+    purpose === undefined ? readSessionPurpose(code, 2) : purpose
   ])).then(res => {
+    setSessionPurpose(res[6]);
     const id = res[0] && res[0].val();
     const customJson = res[1] && res[1].val();
     const ref = res[2] && res[2].val();
-    // M2 — the facilitator's per-session narrowing, written write-once at create.
-    // Publish it BEFORE any applyScenario() below: applyScenario calls
-    // refreshModuleStages(), which must already see the narrowing or the first
-    // stageFlow() of the session would use the scenario's full set and briefly
-    // offer a stage this session does not run.
+    // M2 — the facilitator's per-session narrowing. Published BEFORE any
+    // applyScenario() below, whose refreshModuleStages() must already see it,
+    // or the session's first stageFlow() briefly offers a stage it does not run.
     setSessionModules(res[3] && res[3].val());
-    /* S3a — the facilitator's ordered SECTION pick, same write-once timing rule
-       as the narrowing above: publish it before any applyScenario(), or the
-       session's first stageFlow() runs the scenario's shape instead of the
-       picked one. Resolution needs the lazily-loaded section library, so a pick
-       read before that chunk lands simply falls back until it does. */
-    /* S7 — register any AUTHORED section snapshots into the library FIRST.
-       Order matters: setSessionSections() below triggers refreshModuleStages(),
-       which resolves every token against window.CANAMED_SECTIONS. Registering
-       after it would make the session's first stageFlow() drop each
-       custom-<slot> as unresolvable — the stage would simply not exist. */
+    /* S3a — the ordered SECTION pick, under the same timing rule. S7 — the
+       AUTHORED section snapshots are registered FIRST: setSessionSections()
+       resolves every token against window.CANAMED_SECTIONS, and would drop a
+       custom-<slot> registered after it (the stage would not exist). */
     registerSectionBodies(res[5] && res[5].val());
     setSessionSections(res[4] && res[4].val());
     let custom = null;
@@ -2128,7 +2120,7 @@ function withdrawResearchConsent(code, uid, opts) {
 
 /* Confirm, write, and report — shared by the waiting-screen button and the
    per-session rows in the account dialog. */
-function runWithdrawalFlow(code, hintNode) {
+function runWithdrawalFlow(code, hintNode, deletion) {
   const uid = (typeof currentUser !== "undefined" && currentUser) ? currentUser.uid : null;
   /* These strings follow the participant's language while the page stays
      English, so each says which language IT is in (sayIn, below). */
@@ -2137,8 +2129,9 @@ function runWithdrawalFlow(code, hintNode) {
     say(splashHintErr, "data-rights.withdraw-err-auth");
     return Promise.resolve(false);
   }
-  const keys = ["data-rights.withdraw-title", "data-rights.withdraw-confirm",
-                "data-rights.withdraw-detail", "data-rights.withdraw-ok"];
+  // deletion: a teaching session, where there is no consent to withdraw.
+  const p = "data-rights." + (deletion ? "delete-" : "withdraw-");
+  const keys = [p + "title", p + "confirm", deletion ? "" : p + "detail", p + (deletion ? "btn" : "ok")];
   return canamedConfirm({
     title: t(keys[0]), message: t(keys[1]), detail: t(keys[2]), okLabel: t(keys[3]),
     lang: keys.map(CanamedI18n.langOf),
@@ -2146,8 +2139,8 @@ function runWithdrawalFlow(code, hintNode) {
   }).then(ok => {
     if (!ok) return false;
     return withdrawResearchConsent(code, uid, { alsoRequestErasure: true })
-      .then(() => { say(splashHintOk, "data-rights.withdraw-done"); return true; })
-      .catch(() => { say(splashHintErr, "data-rights.withdraw-err"); return false; });
+      .then(() => { say(splashHintOk, p + "done"); return true; })
+      .catch(() => { say(splashHintErr, p + "err"); return false; });
   });
 }
 
@@ -2183,6 +2176,41 @@ let myName = null, myUniversity = null, myYear = null, myEnglish = null;
 let myConsent = null;            // { workshop, research, version, at }
 let myRoom = null;
 let started = false, roomCount = 4;
+/* What the session is for, fixed at creation (sessionPurposeOf, lib.js):
+   "research", "teaching" (no consent asked, nothing exported for research),
+   or "" when unreadable. */
+let sessionPurpose = "research";
+const TEACHING_NOTICE_VERSION = "TEACH-v2-2026-12";
+/* false = unreadable after `tries` more attempts. Rules from before the purpose
+   refuse the probe too: null (tests/teaching-mode.test.js). */
+function readSessionPurpose(code, tries) {
+  return db.ref(oPath(code, "purpose")).once("value").then(s => s.val(), () =>
+    db.ref("purposeProbe").once("value").then(() => tries > 0
+      ? new Promise(r => setTimeout(r, 600)).then(() => readSessionPurpose(code, tries - 1))
+      : false, () => null));
+}
+function setSessionPurpose(v) {
+  sessionPurpose = sessionPurposeOf(v);
+  const show = sessionPurpose || "unknown";
+  document.querySelectorAll("[data-purpose]").forEach(n =>
+    n.classList.toggle("hidden", n.dataset.purpose !== show));
+  const uni = el("uni-input");
+  if (uni) {
+    if (show === "research") uni.setAttribute("aria-describedby", "lobby-join-hint");
+    else uni.removeAttribute("aria-describedby");
+  }
+}
+/* The research linkage id (one person across tabs and reloads); falsy in a
+   teaching session, which writes it nowhere. */
+function linkId() {
+  return sessionPurpose !== "teaching" && typeof stableId === "string" && stableId;
+}
+/* The pool row. A teaching session's has no year, English level or linkage id. */
+function poolRow(room) {
+  const row = { name: myName, university: myUniversity, at: serverNow(), room: room, consent: myConsent };
+  return sessionPurpose === "teaching" ? row
+    : Object.assign(row, { year: myYear, english: myEnglish, stableId: stableId });
+}
 /* clientId identifies this BROWSER TAB inside a session - it keys pool,
    presence, typing, votes/ballots. We use sessionStorage so two tabs of
    the same browser on the same machine each get their own identity (so
@@ -3225,19 +3253,19 @@ function initLobby() {
 
   el("join-btn").addEventListener("click", joinParticipant);
   nameInput.addEventListener("keydown", e => { if (e.key === "Enter") joinParticipant(); });
-  // the workshop-consent checkbox is required to enable the Join button.
-  // (The research-consent box is optional and does not gate joining; it just
-  // changes whether the user's contributions may be analysed later.)
+  // The workshop-consent box enables Join; a teaching session asks for none;
+  // a session whose purpose could not be read stays locked, with a Retry.
   const cWorkshop = el("consent-workshop");
   const joinBtn = el("join-btn");
   const refreshJoinBtnState = () => {
     if (!joinBtn) return;
-    const ok = !!(cWorkshop && cWorkshop.checked);
+    const ok = sessionPurpose === "teaching" ||
+      (sessionPurpose === "research" && !!(cWorkshop && cWorkshop.checked));
     joinBtn.disabled = !ok;
     /* The lock tooltip: only while disabled, in the participant's language
        (the button says which; its English label is a <span lang="en">). */
     const k = "lobby.consent-required-title";
-    if (ok) {
+    if (ok || !sessionPurpose) {
       joinBtn.removeAttribute("title");
       joinBtn.removeAttribute("lang");
     } else {
@@ -3250,6 +3278,27 @@ function initLobby() {
   // re-applied on a language switch.
   document.addEventListener("canamed:langchange", refreshJoinBtnState);
   refreshJoinBtnState();
+  // Retry: busy while it reads; a failure changes the alert's text, so it is
+  // spoken again; a success ends as a load does (saved consent, auto-rejoin).
+  const retry = el("purpose-retry");
+  if (retry) retry.onclick = () => {
+    const box = retry.parentNode, msg = box.firstElementChild;
+    if (!msg.dataset.first) msg.dataset.first = msg.textContent;
+    const show = k => {
+      retry.disabled = k === "busy";
+      box.setAttribute("aria-busy", k === "busy");
+      msg.textContent = msg.dataset[k];
+    };
+    show("busy");
+    // A read on a dropped connection never settles: after 8 s it has failed.
+    Promise.race([readSessionPurpose(sessionNum, 2),
+      new Promise(r => setTimeout(r, 8000, false))]).then(v => {
+      setSessionPurpose(v);
+      refreshJoinBtnState();
+      show(sessionPurpose ? "first" : "again");
+      if (sessionPurpose) autoResume(!!_ltiPendingGrant);
+    });
+  };
   el("join-admin-btn").addEventListener("click", joinAdmin);
   el("admin-pass-input").addEventListener("keydown", e => {
     if (e.key === "Enter") joinAdmin();
@@ -3418,24 +3467,21 @@ const CONSENT_NOTICE_VERSION = "PIS-v12-2026-10";
 
 /* ===================== PARTICIPANT: JOIN -> WAITING -> ROOM ===================== */
 function joinParticipant() {
-  if (joined) return;
+  if (joined || !sessionPurpose) return;   // "": unreadable, nothing to join under
   if (sharedExpectedButBroken()) { el("lobby-hint").textContent = SDK_BROKEN_MSG; return; }
   el("lobby-hint").textContent = "";
-  // GDPR Art. 6/7/9 + APPI Art. 20(2): the workshop-consent box is required;
-  // the research-consent box is optional and recorded separately so that
-  // analysis pipelines can skip participants who opted out
+  // The workshop box is required (in a research session); the research box
+  // is optional and recorded separately, so that an export can leave out
+  // whoever did not tick it.
   const cWorkshop = !!(el("consent-workshop") && el("consent-workshop").checked);
   const cResearch = !!(el("consent-research") && el("consent-research").checked);
-  // Box C — retention of the Teams transcript + recording. Optional and
-  // INDEPENDENT of box B (a participant may accept research use but refuse
-  // the transcript, or the reverse), so it is read and recorded separately
-  // and never gates the join.
+  // Box C (the Teams transcript + recording): optional, independent of box B.
   const cTranscript = !!(el("consent-transcript") && el("consent-transcript").checked);
-  // Certificate verification is on by default and privacy-preserving (only a
-  // one-way hash of name+session is ever published — see the verification note
-  // in the lobby and the certificate flow). Recorded true for the audit trail.
+  // Certificate verification is on by default (only a one-way hash of
+  // name+session is published); recorded true for the audit trail.
   const cVerification = true;
-  if (!cWorkshop) {
+  const teaching = sessionPurpose === "teaching";
+  if (!cWorkshop && !teaching) {
     sayIn(el("lobby-hint"), "lobby.consent-required-hint",
       "Please read the data-use notice and tick the consent box above to take part.");
     if (el("consent-workshop")) el("consent-workshop").focus();
@@ -3469,6 +3515,13 @@ function joinParticipant() {
     version: CONSENT_NOTICE_VERSION,
     at: serverNow()
   };
+  // A teaching session asked nothing: the record says so, and names its notice.
+  if (teaching) {
+    myConsent = {
+      purpose: "teaching", workshop: false, research: false, transcript: false,
+      verification: true, version: TEACHING_NOTICE_VERSION, at: myConsent.at
+    };
+  }
   role = "participant";
   dbInit();
 
@@ -3498,22 +3551,10 @@ function joinParticipant() {
   focusHeading("waiting");
   updateWaitingStatus();   // show status immediately, not only once refStarted fires
 
-  // Wait for anonymous (or identified) sign-in to complete before writing
-  // to the database — under Round-2 rules every write path requires
-  // `auth != null`. ensureSignedIn() resolves immediately in solo / local
-  // mode, and resolves with null on failure (so we still try the writes
-  // and surface a visible error if the rules deny them).
-  //
-  // In parallel, lazy-load case-content (out of the splash bundle). By
-  // the time auth resolves it is usually already in the HTTP cache via
-  // the loader's idle prefetch. The previously-planned script-room.js
-  // chunk was removed in R2-01: the room-runtime functions still live
-  // inline in script.js, so there is nothing extra to await here.
+  // Every write needs a signed-in user (ensureSignedIn() resolves at once in
+  // local mode, and with null on failure, so a denied write is still seen).
+  // Meanwhile load the lazy case content and the glossary the room will need.
   const loader = window.CanamedLoader;
-  // Load case-content AND the (now lazy) glossary before the participant
-  // lands in Module A, so term tooltips are ready on first render. Glossary
-  // is non-blocking-critical (the annotator degrades gracefully), but pairing
-  // it with the case-content await guarantees it's present for Module A/B.
   const roomChunks = loader
     ? Promise.all([
         loader.ensureCaseContent(),
@@ -3552,24 +3593,18 @@ function claimMembership(roleStr) {
 }
 
 /* R3 FINDING-01: bind this tab's clientId to auth.uid, write-once. The
- * server rules for pool / presence / typing / tests / poll / observers
- * accept a write to $clientId only when this mapping is absent (first
- * write) or already equals the caller's uid — so one participant can no
- * longer overwrite another's slot. Best-effort + idempotent:
- *   - on a refresh the same clientId re-resolves and the write-once rule
- *     refuses the re-set; that's expected and harmless (the binding is
- *     already ours), so PERMISSION_DENIED is swallowed.
- *   - on a legacy DB without the clientMapping rule, the write simply
- *     lands as ordinary data; the tolerant ".write" rule keeps working. */
+ * rules for pool / presence / typing / tests / poll / observers accept a
+ * write to $clientId only when this mapping is absent or is the caller's
+ * uid, so one participant cannot overwrite another's slot. Best-effort +
+ * idempotent: after a refresh the binding is already ours and the write-once
+ * rule refuses the re-set, which is expected (PERMISSION_DENIED is swallowed). */
 function claimClientMapping() {
   if (!db || !currentUser || !currentUser.uid || !sessionNum || !clientId) {
     return Promise.resolve();
   }
   try {
-    // Read first to avoid a doomed write (which the Firebase SDK logs as a
-    // PERMISSION_DENIED warning at the SDK level — before our .catch can
-    // swallow it). The binding is write-once, so once set it never changes;
-    // skipping the set when a value already exists is correct + silent.
+    // Read first: a doomed write is logged by the SDK as PERMISSION_DENIED
+    // before our .catch sees it. The binding is write-once.
     const ref = db.ref(sPath("clientMapping/" + clientId));
     return ref.once("value").then(snap => {
       if (snap.exists()) return; // already bound (ours or legacy): no-op
@@ -3588,14 +3623,11 @@ function claimClientMapping() {
 }
 
 /* R3 FINDING-01 (ballots): bind this person's stableId to auth.uid, write-once.
- * Ballots are keyed by stableId (see ballotKey / castVote), so the per-tab
- * clientMapping guard cannot protect them — a peer could otherwise overwrite
- * another participant's ballot to swing a team tally. This parallel
- * stableIdMapping is what the votes/ballots .write rule consults: once a
- * stableId is bound here, only its owner (or, until then, the first writer)
- * can write a ballot under that key. Best-effort + idempotent, exactly like
- * claimClientMapping: a refresh re-resolves the same stableId and the
- * write-once rule refuses the re-set (PERMISSION_DENIED is swallowed). */
+ * Ballots are keyed by stableId (ballotKey / castVote), which clientMapping
+ * cannot protect: this is what the votes/ballots .write rule consults, so
+ * that a peer cannot overwrite another participant's ballot. A teaching
+ * session keeps it for that reason, and writes the id nowhere else.
+ * Best-effort + idempotent, exactly like claimClientMapping. */
 function claimStableIdMapping() {
   if (!db || !currentUser || !currentUser.uid || !sessionNum ||
       typeof stableId !== "string" || !stableId) {
@@ -3652,18 +3684,13 @@ function _joinParticipantAfterAuth() {
     });
 }
 
-/* #14 — capture the participant's email into the facilitator-only /rosters
- * subtree, which lives OUTSIDE the peer-readable session tree so other
- * participants never see it (the session .read is "any member"; names are
- * already member-visible, but email is new PII and must not be). Only for
- * signed-in (Google) participants who gave RESEARCH consent — the consent
- * copy states "If you sign in with Google, your email is also recorded" and
- * that identifiable data is linked for research and seen only by the study
- * facilitators. Anonymous joiners have no email and write nothing. Keyed by
- * auth.uid; the rosters rule lets a participant write ONLY their own entry
- * and only the session creator (creatorUid) read the roster. Best-effort: a
- * legacy DB without the rosters rule, or a participant who declined research,
- * simply writes nothing and the join continues. */
+/* #14: the e-mail of a signed-in (Google) participant who gave RESEARCH
+ * consent, as the consent copy says, into /rosters: outside the session tree
+ * its members can read, written by its owner only and read by the session's
+ * creator only. Nobody else writes one: not an anonymous joiner, not a
+ * participant who declined research, nobody in a teaching session (no
+ * research consent is asked there). Best-effort: a refused write does not
+ * stop the join. */
 function writeRoster() {
   if (!db || !currentUser || !currentUser.uid || !sessionNum) return Promise.resolve();
   if (currentUser.isAnonymous || !currentUser.email) return Promise.resolve();
@@ -3697,26 +3724,12 @@ function _joinParticipantWireUp() {
   // cancel any onDisconnect left over from a prior connection before re-asserting,
   // so a stale server-side remove cannot wipe the entry we are about to write
   try { refMyPool.onDisconnect().cancel(); } catch (e) {}
-  refMyPool.set({
-    name: myName, university: myUniversity, year: myYear,
-    english: myEnglish, at: serverNow(), room: resumeRoom,
-    consent: myConsent,
-    // R2-24/25: stableId is a per-person identifier (Google uid for
-    // signed-in users, localStorage random for anonymous) that lets
-    // research deduplicate one person across tab refresh / close.
-    // Distinct from clientId (per-tab, key of this pool entry).
-    stableId: stableId
-  });
-  // Log this session under the signed-in user's history (if any). Genuinely a
-  // no-op for anonymous joiners since 2026-08-25 — it had said so since it was
-  // written, but the function only checked !currentUser, which is truthy for
-  // anonymous users. See issue #347.
+  refMyPool.set(poolRow(resumeRoom));
+  // Under the signed-in user's history; a no-op for anonymous joiners (#347).
   pushSessionToHistory(sessionNum);
-  // Membership is persistent: do NOT arm onDisconnect().remove() here. On
-  // mobile, locking the screen or switching apps drops the connection, and an
-  // onDisconnect-remove would eject the student from their room every time.
-  // They now stay in the session across disconnects and reconnect on wake.
-  // (The cancel() above clears any stale removal armed by an older build.)
+  // Membership is persistent: no onDisconnect().remove() here, or locking a
+  // phone would eject the student from their room. (The cancel() above clears
+  // a removal armed by an older build.)
   saveResume(resumeRoom);
 
   refRoomCount.on("value", snap => {
@@ -3740,12 +3753,7 @@ function _joinParticipantWireUp() {
     // leftover server-side removal so it cannot wipe us again.
     if (!mine && joined) {
       try { refMyPool.onDisconnect().cancel(); } catch (e) {}
-      refMyPool.set({
-        name: myName, university: myUniversity, year: myYear,
-        english: myEnglish, at: serverNow(), room: myRoom || null,
-        consent: myConsent,
-        stableId: stableId   // R2-24/25: persistent per-person id
-      });
+      refMyPool.set(poolRow(myRoom || null));
       return;
     }
     if (mine && mine.room && !myRoom) enterRoom(mine.room, false);
@@ -3773,7 +3781,7 @@ function renderWaitingList() {
   list.innerHTML = "";
   waiting.sort((a, b) => (a.name || "").localeCompare(b.name || "")).forEach(p => {
     list.appendChild(makeChip(p.name,
-      p.name + " · " + p.university + " · Y" + p.year + " · " + p.english));
+      [p.name, p.university, p.year && "Y" + p.year, p.english].filter(Boolean).join(" · ")));
   });
 }
 function renderTeamsButtons() {
@@ -3880,9 +3888,7 @@ function _saveTestStart(which) {
       // R4 linkage: tag the test with the durable per-person id so a
       // researcher can link pre↔post↔questionnaire reliably (the test node
       // is otherwise keyed only by the ephemeral per-tab clientId).
-      if (typeof stableId === "string" && stableId) {
-        ref.child("stableId").set(stableId).catch(() => {});
-      }
+      if (linkId()) ref.child("stableId").set(stableId).catch(() => {});
       return true;
     }).catch(() => false);
 }
@@ -3907,7 +3913,7 @@ function _saveTestSkipped(which) {
     });
     // R4 linkage: keep the durable per-person id on a skipped test too, so a
     // non-completer still links to their pre-test + questionnaire (attrition).
-    if (typeof stableId === "string" && stableId) next.stableId = stableId;
+    if (linkId()) next.stableId = stableId;
     return next;
   }).then(() => true).catch(e => { console.warn("skip save failed", e); return false; });
 }
@@ -4166,7 +4172,7 @@ function _saveSurveyStart() {
   if (!ref) return Promise.resolve(false);
   return ref.child("startedAt").transaction(cur => (cur == null ? serverNow() : undefined))
     .then(() => {
-      if (typeof stableId === "string" && stableId) ref.child("stableId").set(stableId).catch(() => {});
+      if (linkId()) ref.child("stableId").set(stableId).catch(() => {});
       return true;
     }).catch(() => false);
 }
@@ -4177,7 +4183,7 @@ function _saveSurveySkipped() {
     const now = serverNow();
     const prev = cur || {};
     const next = Object.assign({}, prev, { startedAt: prev.startedAt || now, skipped: true });
-    if (typeof stableId === "string" && stableId) next.stableId = stableId;
+    if (linkId()) next.stableId = stableId;
     return next;
   }).then(() => true).catch(e => { console.warn("survey skip failed", e); return false; });
 }
@@ -4358,7 +4364,8 @@ function renderSurvey() {
   const card = el("survey-card");
   if (!card) return;
   const bank = _surveyBank();
-  if (!bank.length) { card.classList.add("hidden"); return; }
+  // A research instrument: a teaching session has none.
+  if (!bank.length || sessionPurpose === "teaching") { card.classList.add("hidden"); return; }
   // Facilitator preview (2026-06-16, PI request): show the questionnaire
   // read-only so the facilitator can see exactly what students fill in.
   // Nothing entered here is saved.
@@ -10273,31 +10280,12 @@ function _wireTakeHomeButton(id, fnName) {
 
 // generateSessionCode and sanitizeCode are in lib.js (covered by tests/).
 
-/* a valid session is one a facilitator has actually CREATED (the `created`
-   node is written together with `adminPasswordHash` in the create flow). */
-function sessionExists(code) {
-  try { dbInit(); } catch (e) {}
-  if (!db) return Promise.resolve(false);
-  // session subtree .read requires auth != null under Round-2 rules
-  return ensureSignedIn()
-    .then(() => db.ref(oPath(code, "created")).once("value"))
-    .then(snap => (snap.val() != null)).catch(() => false);
-}
-
-/* Tri-state session status — used by the splash + auto-resume to reject
- * closed (finished) sessions BEFORE the student fills in name + consent
- * and gets kicked to the "session ended" screen anyway. Returns:
- *   { exists: bool, closed: bool }
- * User report (2026-05-18): "It should not be possible for a student to
- * join a finished session anyway." Right — the old sessionExists() only
- * checked `created`, so students could pass the splash and waste
- * effort on a session that's already over. */
-// How long to wait on the existence/closed reads before declaring the DB
-// unreachable. A realtime `once("value")` against a down connection never
-// rejects — it just never resolves — so without this race the splash would
-// sit on "Checking…" forever (the 2026-05-30 long-poll/App-Check wedge). 12s
-// is comfortably above a normal cold read (~250ms) yet short enough that a
-// genuinely wedged client gets a real error + retry instead of a dead UI.
+/* What the splash and auto-resume ask before a session is entered:
+ *   { exists, closed, purpose } — or { unreachable: true }.
+ * A session exists once a facilitator has CREATED it; a closed one is refused
+ * here, before the student fills anything in (user report, 2026-05-18). */
+// A realtime once("value") on a down connection never rejects, it just never
+// resolves: past this, the read is reported unreachable (the 2026-05-30 wedge).
 const SESSION_STATUS_TIMEOUT_MS = 12000;
 
 function sessionStatus(code) {
@@ -10307,21 +10295,19 @@ function sessionStatus(code) {
     .then(() => Promise.all([
       db.ref(oPath(code, "created")).once("value"),
       db.ref(oPath(code, "closed")).once("value"),
-      db.ref(oPath(code, "controller")).once("value")
+      db.ref(oPath(code, "controller")).once("value"),
+      readSessionPurpose(code, 2)
     ]))
     .then(snaps => {
-      /* WHO IS THE CONTROLLER OF THIS SESSION (Annex VI L1). Read here because
-         this is the first thing that runs when a participant enters a code —
-         before the lobby renders, so the notice never paints the wrong
-         institution and then corrects itself. i18n substitutes it into
-         lobby.privacy.p1 and escapes it; when the session has none (every
-         session predating this field) the sentence keeps the per-language
-         default it has always had. */
+      /* WHO IS THE CONTROLLER OF THIS SESSION (Annex VI L1). Read here, before
+         the lobby renders, so the notice never paints the wrong institution.
+         i18n substitutes it into lobby.privacy.p1, escaped; a session with
+         none keeps the per-language default. */
       const ctrl = snaps[2].val();
       window.CANAMED_SESSION_CONTROLLER =
         (typeof ctrl === "string" && ctrl.trim()) ? ctrl.trim() : "";
       try { if (typeof applyI18n === "function") applyI18n(); } catch (e) {}
-      return { exists: snaps[0].val() != null, closed: snaps[1].val() != null };
+      return { exists: snaps[0].val() != null, closed: snaps[1].val() != null, purpose: snaps[3] };
     })
     .catch(() => ({ exists: false, closed: false, unreachable: true }));
   // Race the read against a timeout so a hung realtime connection surfaces a
@@ -10349,15 +10335,13 @@ function setUnlockedSession(code) {
    chosen scenario into the global content, set up the lobby, then run any
    auto-resume the device had stored. Returns a Promise resolved after the
    scenario has been applied and the lobby is showing. */
-function enterUnlockedSession(code) {
+function enterUnlockedSession(code, purpose) {
+  setSessionPurpose(purpose);
   setUnlockedSession(code);
-  // Warm the lazy room stylesheet as soon as a session is entered: the user is
-  // now committed to a room, but the lobby/waiting room still has to render
-  // first, so room.css has ample time to land before the room paints. Entering
-  // a room re-calls this (idempotent) as a backstop. Deliberately NOT on the
-  // splash — keeping it out of the eager CSS is the whole point.
+  // Warm the lazy room stylesheet now, not on the splash: the lobby renders
+  // first, so room.css lands before the room paints (enterRoom re-calls this).
   try { CanamedLoader.ensureRoomStyles().catch(function () {}); } catch (e) {}
-  return loadSessionScenario(code).then(() => {
+  return loadSessionScenario(code, purpose).then(() => {
     initLobby();
     lobbyShowLockedSession();
     const ltiGrantWaits = applyLtiHandoff(code);
@@ -10450,6 +10434,13 @@ function autoResume(confirmFirst) {
   // LMS launch with a grant: the saved identity may not be the launcher's
   // (shared machine). Show it, leave consent unticked, let them join.
   if (confirmFirst) return;
+  // Teaching: nothing to tick. Rejoin only under the notice now shown.
+  // Unreadable purpose (""): nothing is restored, nobody is rejoined.
+  if (sessionPurpose !== "research") {
+    if (sessionPurpose && resumeData.consent &&
+        resumeData.consent.version === TEACHING_NOTICE_VERSION) joinParticipant();
+    return;
+  }
   // Restore the previous consent state ONLY if the notice version still
   // matches. A version bump means the notice text materially changed and we
   // must re-collect consent under the new version.
@@ -11269,7 +11260,7 @@ function initEntry() {
   if (stored && (!linkCode || linkCode === stored)) {
     sessionStatus(stored).then(status => {
       if (status.exists && !status.closed) {
-        enterUnlockedSession(stored);
+        enterUnlockedSession(stored, status.purpose);
       } else if (status.unreachable) {
         // Couldn't reach the database (e.g. realtime connection wedged). Do
         // NOT clear the stored code — it may be perfectly valid. Show the
@@ -11461,7 +11452,7 @@ function wireSplash() {
             if (dashedStatus.exists && !dashedStatus.closed) {
               hint.textContent = "";
               if (code) code.value = dashed;
-              enterUnlockedSession(dashed);
+              enterUnlockedSession(dashed, dashedStatus.purpose);
             } else if (dashedStatus.exists && dashedStatus.closed) {
               hint.textContent = tFallback("splash.enter.session-ended",
                 "This session has already ended. Ask your facilitator for a new session code.");
@@ -11491,7 +11482,7 @@ function wireSplash() {
         return;
       }
       hint.textContent = "";
-      enterUnlockedSession(got);
+      enterUnlockedSession(got, status.purpose);
     });
   };
   if (form) form.addEventListener("submit", e => { e.preventDefault(); tryEnter(); });
@@ -11591,8 +11582,10 @@ function wireSplash() {
        stay on createSession: they still carry legacy sessions through
        revisit/exports, and scenarioCustomJson remains how a snapshot is pinned.
        Passing null is what retires the create-time path, not deleting them. */
+    const _purpose = el("splash-create-purpose");
     createSession(name, label, pass, null, null, null,
-                  null, _sectionCsv, _sectionBodies, _controller).then(result => {
+                  null, _sectionCsv, _sectionBodies, _controller,
+                  _purpose && _purpose.value).then(result => {
       // createSession resolves { code, recoveryCode }. The recoveryCode is
       // a one-time secret we surface ONCE on the created view and never
       // persist (it cannot be read back from the DB), so the facilitator
@@ -11916,7 +11909,7 @@ function showRecoveryCode(recoveryCode) {
    admin password hash. `scenarioId` is a key from window.CANAMED_SCENARIOS,
    or null when a custom-JSON scenario is being saved instead. `customJson` is
    the validated raw JSON string for a custom scenario (or null). */
-function createSession(creatorName, workshopLabel, password, scenarioId, customJson, scenarioRef, modules, sections, sectionBodies, controller) {
+function createSession(creatorName, workshopLabel, password, scenarioId, customJson, scenarioRef, modules, sections, sectionBodies, controller, purpose) {
   try { dbInit(); } catch (e) {}
   if (!db) return Promise.reject(new Error("No database"));
   // Round-2 rules require auth != null on every write; wait for the
@@ -12062,8 +12055,13 @@ function createSession(creatorName, workshopLabel, password, scenarioId, customJ
           return db.ref(oPath(code, "sectionBodies/" + slot)).set(body);
         }));
       };
+      /* The purpose's rule is creator-only, like a body's: chained, so that it
+         never rides the batch with the claim. Absent = research. */
+      const _purposeWrite = () => (purpose === "teaching"
+        ? db.ref(oPath(code, "purpose")).set(purpose) : null);
       return Promise.all(writes)
         .then(_bodyWrites)
+        .then(_purposeWrite)
         .then(() => hashPassword(password, code))
         .then(h => {
           if (useAdminSecrets()) {
@@ -12272,13 +12270,13 @@ function pushSessionToHistory(code) {
      sectionsLabel(), lazy section-registry.js). A failed write is recorded: what failed, never whose. */
   const fit = names => (typeof sectionsLabel === "function")
     ? sectionsLabel(names, 80) : names.join(" + ").slice(0, 80);
-  return db.ref(path).set({
+  return db.ref(path).set(Object.assign({
     code: code,
     workshopName: fit([CFG.workshopName]),
     scenarioName: fit((pickedSections() || [{ name: window.CURRENT_SCENARIO_NAME }])
       .map(s => tc(s.name, "en"))),
     joinedAt: serverNow()
-  }).then(() => true, e => {
+  }, sessionPurpose === "teaching" && { teaching: true })).then(() => true, e => {
     console.warn("Could not write session history", e);
     try { CanamedTelemetry.record("history-write-failed", { code: String(e && e.code) }); } catch (_) {}
     return false;

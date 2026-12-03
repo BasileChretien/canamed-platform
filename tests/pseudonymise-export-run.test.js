@@ -276,3 +276,60 @@ test("an open session, and one where nobody consented, are not exported at all",
   const { pseudo } = runExport({ sessions: { ABC234: closedSession(), OPEN22: open, NONE22: nobody } });
   assert.deepStrictEqual(Object.keys(JSON.parse(pseudo).sessions), ["ABC234"]);
 });
+
+/* ── A teaching session never reaches the file ───────────────────────────────
+ * A session whose `purpose` is "teaching" is a course activity: its join
+ * screen asks for no consent and says the data is not exported for research.
+ * The job must leave it out WHOLE — also when a participant row in it says
+ * `research: true`, which the stock client never writes there and which is
+ * exactly what a careless or hostile row would say. The session below is the
+ * one every other test in this file exports, with that one field added.
+ */
+function teachingSession() {
+  return Object.assign(closedSession(), { purpose: "teaching" });
+}
+
+test("a teaching session is not exported, though a participant row in it records research consent", () => {
+  const tree = { sessions: { TEACH2: teachingSession() } };
+  assert.strictEqual(tree.sessions.TEACH2.pool.c1.consent.research, true,
+    "fixture: the row records research consent");
+  const { run, pseudo, linkage } = runExport(tree);
+  assert.strictEqual(run.code, 0, run.out);
+  const payload = JSON.parse(pseudo);
+  assert.deepStrictEqual(payload.sessions, {}, "a teaching session is in the pseudonymised file");
+  assert.strictEqual(payload.sessionCount, 0);
+  for (const [what, value] of MUST_NOT_APPEAR.concat([["the consenting participant's text", "differential is X"]])) {
+    assert.ok(!pseudo.includes(value), what + " (" + value + ") of a teaching session is in the pseudonymised file");
+    assert.ok(!linkage.includes(value), what + " (" + value + ") of a teaching session is in the linkage table");
+  }
+  assert.match(run.out, /Sessions skipped \(not a research session\):\s+1\b/,
+    "the log must say why the session was left out:\n" + run.out);
+  assert.match(run.out, /Sessions skipped \(no participant included\):\s+0\b/);
+  assert.deepStrictEqual(run.writes, []);
+});
+
+test("a teaching session beside a research one: the research one is exported exactly as when alone", () => {
+  const alone = JSON.parse(runExport({ sessions: { ABC234: closedSession() } }).pseudo);
+  const { run, pseudo } = runExport({ sessions: { ABC234: closedSession(), TEACH2: teachingSession() } });
+  assert.strictEqual(run.code, 0, run.out);
+  const both = JSON.parse(pseudo);
+  assert.deepStrictEqual(Object.keys(both.sessions), ["ABC234"]);
+  assert.deepStrictEqual(both.sessions.ABC234, alone.sessions.ABC234,
+    "the research session's export changed because a teaching session stood beside it");
+  assert.match(run.out, /Sessions skipped \(not a research session\):\s+1\b/);
+});
+
+test("an org-scoped teaching session is left out the same way", () => {
+  const { run, pseudo } = runExport({
+    sessions: { ABC234: closedSession() },
+    orgs: { "berlin-tokyo": { sessions: { TEACH3: teachingSession() } } }
+  });
+  assert.strictEqual(run.code, 0, run.out);
+  assert.deepStrictEqual(Object.keys(JSON.parse(pseudo).sessions), ["ABC234"]);
+  assert.match(run.out, /Sessions skipped \(not a research session\):\s+1\b/);
+});
+
+test("the note says a session whose purpose is not research is omitted", () => {
+  const { pseudo } = runExport({ sessions: { ABC234: closedSession() } });
+  assert.match(JSON.parse(pseudo).note, /every session whose purpose is not research \(a teaching session\)/);
+});

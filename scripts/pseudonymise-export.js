@@ -94,7 +94,7 @@ const { getDatabase } = require("firebase-admin/database");
 const fs = require("fs");
 const path = require("path");
 const { chooseDestination, uploadArchive, describeDestination } = require("./lib/archive");
-const { pseudonymiseSession, sessionHasConsent, isIncluded,
+const { pseudonymiseSession, sessionHasConsent, isIncluded, isResearchSession,
         applyWithdrawals, TRANSFORM_VERSION } = require("./lib/pseudonymise");
 const { readSessionLocations } = require("./lib/session-trees");
 
@@ -192,8 +192,13 @@ async function main() {
   // outright rather than exported as a participant-free husk.
   // The counts below are the whole log: no code, name or identifier, because
   // the log of a public repository's workflow is world-readable.
+  /* A session whose purpose is not research (a TEACHING session: a course
+     activity, no research consent asked) is never exported, whatever its pool
+     rows say. isIncluded() refuses everyone in it, so the filter below already
+     drops it; it is counted on its own line so the log says why. */
+  const notResearchCount = closedCodes.filter(c => !isResearchSession(sessions[c])).length;
   const consentedCodes = closedCodes.filter(c => sessionHasConsent(sessions[c]));
-  const noConsentCount = closedCodes.length - consentedCodes.length;
+  const noConsentCount = closedCodes.length - consentedCodes.length - notResearchCount;
   console.log("Withdrawn (Art. 7(3)): " + withdrawals.records + " record(s); " +
               withdrawals.rowsWithdrawn + " pool row(s) marked withdrawn; " +
               withdrawals.unmatched + " record(s) reached no pool row through clientMapping" +
@@ -209,6 +214,7 @@ async function main() {
     }
   }
   console.log("Sessions w/ consent:  " + consentedCodes.length);
+  console.log("Sessions skipped (not a research session):  " + notResearchCount);
   console.log("Sessions skipped (no participant included): " + noConsentCount);
   console.log("Participants included (consent, bound to an account): " + participantsIn);
   console.log("Participants excluded (closed sessions):              " + participantsOut);
@@ -242,7 +248,8 @@ async function main() {
       " (the transformVersion field; scripts/lib/pseudonymise.js). " +
       "WHO IS IN IT: a participant is INCLUDED when their pool row records " +
       "consent.research === true, a clientMapping row binds it to an account, and they " +
-      "have not withdrawn. Sessions with nobody included are omitted. In the others, a " +
+      "have not withdrawn. Sessions with nobody included are omitted, and so is every " +
+      "session whose purpose is not research (a teaching session). In the others, a " +
       "record that names a person is kept only when it can be shown to be an included " +
       "participant's: a row keyed by their clientId (pool, poll, tests, survey, presence, " +
       "role choices, role assignments); a ballot keyed by their clientId, by the stableId " +

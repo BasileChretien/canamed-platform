@@ -88,10 +88,48 @@ function minsSinceStored(ts) {
   return ts ? Math.floor((serverNow() - ts) / 60000) : null;
 }
 
+/* The research exports and the e-mail roster belong to RESEARCH sessions.
+   In a teaching session (a course activity: nobody was asked for research
+   consent) and in a session whose purpose could not be read, the three
+   controls are disabled and one line says why. The generators in
+   admin-tools.js refuse on their own as well: this is what the facilitator
+   sees, not the gate. `typeof`: a shell cached before the purpose existed can
+   still load this chunk, and there nothing can be shown to be a research
+   session. */
+const RESEARCH_EXPORT_IDS = ["admin-research-btn", "admin-research-csv-btn", "admin-roster-btn"];
+function paintResearchExports() {
+  const purpose = (typeof sessionPurpose === "string") ? sessionPurpose : "";
+  const ok = purpose === "research";
+  RESEARCH_EXPORT_IDS.forEach(id => {
+    const btn = el(id);
+    if (btn) btn.disabled = !ok;
+  });
+  const why = el("admin-research-off");
+  if (!why) return;
+  why.hidden = ok;
+  why.textContent = ok ? "" : (purpose === "teaching"
+    ? "Course activity: this session's data is not used or exported for research, " +
+      "so the research exports and the e-mail roster are off."
+    : "This session's type could not be read, so the research exports and the " +
+      "e-mail roster are off. Reload the page to try again.");
+}
+
 function enterAdminApp() {
   try { CanamedLoader.ensureAdminStyles().catch(function(){}); } catch (e) {}
   el("lobby").classList.add("hidden");
   el("admin-app").classList.remove("hidden");
+  /* Read the purpose again now that this facilitator is a member of the
+     session: the read made on the way in runs before the membership claim.
+     A purpose never changes, so one already known (set on the way in) is kept
+     unless this read says "teaching": a failed read (false), and the null that
+     both an absent purpose and a refused probe give, do not unlearn it. */
+  paintResearchExports();
+  if (typeof readSessionPurpose === "function" && db && sessionNum) {
+    readSessionPurpose(sessionNum, 2).then(v => {
+      if (v === "teaching" || !sessionPurpose) setSessionPurpose(v);
+      paintResearchExports();
+    });
+  }
   el("admin-mode-line").textContent =
     (role === "superadmin" ? "Super admin" : "Admin") + " · Session " + sessionNum +
     " · " + myName + (MODE === "local" ? "  (local test mode)" : "");
@@ -764,9 +802,10 @@ function renderPrestart() {
     .sort((a, b) => (a.entry.name || "").localeCompare(b.entry.name || ""))
     .forEach(({ cid, entry, seen }) => {
       const status = adminPresenceStatus(cid);
+      /* A teaching session's rows carry no year and no English level. */
       const chip = makeChip(entry.name,
-        entry.name + "  ·  " + entry.university +
-        "  ·  Year " + entry.year + "  ·  English " + entry.english,
+        [entry.name, entry.university, entry.year && "Year " + entry.year,
+          entry.english && "English " + entry.english].filter(Boolean).join("  ·  "),
         "prestart-person prestart-person-" + status);
       // Status dot — colour-coded by online/blip/gone state.
       const dot = document.createElement("span");

@@ -299,6 +299,7 @@
       "lobby.consent-version-suffix": ".",
       "lobby.consent-required-hint": "Please read the data-use notice and tick the consent box above to take part.",
       "lobby.consent-required-title": "Tick the workshop-consent box above to enable this button.",
+      "lobby.consent-teaching": "<strong>This session is a course activity.</strong> The platform records your first name or nickname, your university, what you type, your choices and your quiz answers. Your name and university are visible to everyone in the session; what you type, your choices and your answers are visible to your group and the facilitators. If the session includes the chat with a simulated patient, what you type there is also sent to that chat's processors: its own notice names them. This data is <strong>not used for research</strong> and is not exported for research. It is stored in the EU (Google Firebase, Belgium), deleted within 30 days of the session closing (within 90 days of its creation if it is never closed), and remains in backups for up to 90 days after that. If you download a certificate, a one-way hash of your name and session is kept in a verification registry for up to 5 years. The data controller is the organiser of this activity: see the <a href=\"privacy.html\" data-i18n-href=\"privacy\" target=\"_blank\" rel=\"noopener\">privacy notice</a>. To exercise your rights (access, correction, deletion, restriction, objection, complaint), contact your facilitator or write to <a href=\"mailto:canamed-ethics@unicaen.fr\">canamed-ethics@unicaen.fr</a>. Notice version TEACH v2 · 2026-12.",
       "lobby.session-code-label": "Session code",
       "lobby.session-code-placeholder": "e.g. ABC-DEF",
       "lobby.name-required-hint": "Enter your name.",
@@ -380,6 +381,11 @@
       "data-rights.withdraw-done": "Withdrawn. You are excluded from the research dataset and your deletion request is recorded.",
       "data-rights.withdraw-err": "Could not record your withdrawal — please try again, or contact the facilitator.",
       "data-rights.withdraw-err-auth": "Sign-in has not completed yet. Please try again in a moment.",
+      "data-rights.delete-btn": "Request deletion of my data",
+      "data-rights.delete-title": "Request deletion of your data?",
+      "data-rights.delete-confirm": "Your data from this session will be deleted. A person does that, so it is not instant, and backup copies expire on the schedule in section 8 of the privacy notice.",
+      "data-rights.delete-done": "Your deletion request is recorded.",
+      "data-rights.delete-err": "Could not record your request — please try again, or contact the facilitator.",
       "data-rights.export-btn": "Download my data (JSON) ⤓",
       "data-rights.err.no-session": "Join a session first — there's nothing to export yet.",
       "data-rights.err.not-ready": "The platform is still initialising. Please try again in a moment.",
@@ -990,7 +996,7 @@
   // v10s cover DISJOINT locale changes: a browser holding main's v10 would
   // never refetch and would miss the picker's strings entirely. The union
   // therefore needs a number neither side has used.
-  const LOCALE_VERSION = "v31";  // reset.btn{,-title} removed from fr/ja with the "Reset this room's case" control
+  const LOCALE_VERSION = "v32";  // lobby.consent-teaching added to fr/ja (teaching sessions)
   const _localeLoads = {}; // lang -> Promise<table>; de-dupes concurrent loads
 
   function dispatchLangChange(lang) {

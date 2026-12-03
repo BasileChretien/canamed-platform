@@ -96,6 +96,12 @@
     return (out.sessionNum && out.name) ? out : null;
   }
 
+  // A session's stored purpose: absent = "research"; "" = unreadable
+  // (tests/teaching-mode.test.js).
+  function sessionPurposeOf(v) {
+    return (v == null || v === "research") ? "research" : (v === "teaching" ? v : "");
+  }
+
   // ---------------------------------------------------------------
   // entriesSorted
   // ---------------------------------------------------------------
@@ -882,6 +888,7 @@
     safeHref: safeHref,
     sanitizeCode: sanitizeCode,
     sanitizeResume: sanitizeResume,
+    sessionPurposeOf: sessionPurposeOf,
     entriesSorted: entriesSorted,
     normalizeForScore: normalizeForScore,
     tc: tc,

@@ -50,7 +50,7 @@
         "$sessionId": {
           ".read": "auth != null && root.child('sessions').child($sessionId).child('creatorUid').val() === auth.uid",
           "$uid": {
-            ".write": "auth != null && (auth.uid === $uid || root.child('sessions').child($sessionId).child('creatorUid').val() === auth.uid) && !root.child('sessions').child($sessionId).child('closed').exists()",
+            ".write": "auth != null && (auth.uid === $uid || root.child('sessions').child($sessionId).child('creatorUid').val() === auth.uid) && !root.child('sessions').child($sessionId).child('closed').exists() && (newData.val() == null || root.child('sessions').child($sessionId).child('purpose').val() != 'teaching')",
             "email":      { ".validate": "newData.isString() && newData.val().length <= 254" },
             "name":       { ".validate": "newData.isString() && newData.val().length <= 120" },
             "university": { ".validate": "newData.isString() && newData.val().length <= 120" },
@@ -65,7 +65,7 @@
             "$sessionId": {
               ".read": "auth != null && root.child('orgs').child($orgSlug).child('sessions').child($sessionId).child('creatorUid').val() === auth.uid",
               "$uid": {
-                ".write": "auth != null && (auth.uid === $uid || root.child('orgs').child($orgSlug).child('sessions').child($sessionId).child('creatorUid').val() === auth.uid) && !root.child('orgs').child($orgSlug).child('sessions').child($sessionId).child('closed').exists()",
+                ".write": "auth != null && (auth.uid === $uid || root.child('orgs').child($orgSlug).child('sessions').child($sessionId).child('creatorUid').val() === auth.uid) && !root.child('orgs').child($orgSlug).child('sessions').child($sessionId).child('closed').exists() && (newData.val() == null || root.child('orgs').child($orgSlug).child('sessions').child($sessionId).child('purpose').val() != 'teaching')",
                 "email":      { ".validate": "newData.isString() && newData.val().length <= 254" },
                 "name":       { ".validate": "newData.isString() && newData.val().length <= 120" },
                 "university": { ".validate": "newData.isString() && newData.val().length <= 120" },
@@ -76,6 +76,11 @@
           }
         }
       }
+    },
+
+    "purposeProbe": {
+      ".read": true,
+      ".write": false
     },
 
     "credentials": {
@@ -131,6 +136,11 @@
           ".read": "auth != null",
           ".write": "auth != null && !data.exists() && !root.child('sessions').child($sessionId).child('adminPasswordHash').exists() && (!root.child('sessions').child($sessionId).child('creatorUid').exists() || root.child('sessions').child($sessionId).child('creatorUid').val() == auth.uid) && (root.child('facilitatorGate').child('enforce').val() != true || root.child('facilitatorGate').child('allow').child(auth.uid).val() == true)",
           ".validate": "newData.val() == null || (newData.isString() && newData.val().length > 0 && newData.val().length <= 120)"
+        },
+        "purpose": {
+          ".read": "auth != null",
+          ".write": "auth != null && !data.exists() && root.child('sessions').child($sessionId).child('creatorUid').val() == auth.uid && !root.child('sessions').child($sessionId).child('adminPasswordHash').exists()",
+          ".validate": "newData.val() == 'research' || newData.val() == 'teaching'"
         },
         "workshopLabel": {
           ".read": "auth != null",
@@ -218,13 +228,13 @@
         "pool": {
           "$clientId": {
             ".write": "auth != null && !root.child('sessions').child($sessionId).child('closed').exists() && (!root.child('sessions').child($sessionId).child('clientMapping').child($clientId).exists() || root.child('sessions').child($sessionId).child('clientMapping').child($clientId).val() == auth.uid)",
-            ".validate": "newData.val() == null || (newData.hasChildren(['name','university','year','english','at']) && newData.child('name').isString() && newData.child('name').val().length > 0 && newData.child('name').val().length <= 40 && newData.child('university').isString() && newData.child('university').val().length <= 40 && newData.child('year').isNumber() && newData.child('english').isString() && newData.child('english').val().length <= 4 && newData.child('at').isNumber() && (data.child('at').val() == newData.child('at').val() || (newData.child('at').val() <= now + 5000 && newData.child('at').val() >= now - 120000)))",
+            ".validate": "newData.val() == null || (newData.hasChildren(['name','university','at']) && newData.child('name').isString() && newData.child('name').val().length > 0 && newData.child('name').val().length <= 40 && newData.child('university').isString() && newData.child('university').val().length <= 40 && ((newData.child('year').isNumber() && newData.child('english').isString() && newData.child('english').val().length <= 4) || (root.child('sessions').child($sessionId).child('purpose').val() == 'teaching' && !newData.hasChild('year') && !newData.hasChild('english'))) && newData.child('at').isNumber() && (data.child('at').val() == newData.child('at').val() || (newData.child('at').val() <= now + 5000 && newData.child('at').val() >= now - 120000)))",
             "room": {
               ".write": "auth != null && !root.child('sessions').child($sessionId).child('closed').exists() && (root.child('sessions').child($sessionId).child('clientMapping').child($clientId).val() == auth.uid || (root.child('sessions').child($sessionId).child('adminPasswordHash').exists() && (root.child('sessions').child($sessionId).child('creatorUid').val() == auth.uid || root.child('adminSecrets').child($sessionId).child('hash').exists() && root.child('adminSecrets').child($sessionId).child('proof').child(auth.uid).val() == root.child('adminSecrets').child($sessionId).child('hash').val())))",
               ".validate": "newData.val() == null || (newData.isString() && newData.val().length <= 30)"
             },
             "consent": {
-              ".validate": "newData.val() == null || (newData.hasChildren(['workshop','research','version','at']) && newData.child('workshop').isBoolean() && newData.child('research').isBoolean() && (!newData.hasChild('transcript') || newData.child('transcript').isBoolean()) && newData.child('version').isString() && newData.child('version').val().length <= 40 && newData.child('at').isNumber())"
+              ".validate": "newData.val() == null || (newData.hasChildren(['workshop','research','version','at']) && newData.child('workshop').isBoolean() && newData.child('research').isBoolean() && (!newData.hasChild('transcript') || newData.child('transcript').isBoolean()) && newData.child('version').isString() && newData.child('version').val().length <= 40 && newData.child('at').isNumber() && (!newData.hasChild('purpose') || (newData.child('purpose').val() == 'teaching' && root.child('sessions').child($sessionId).child('purpose').val() == 'teaching' && newData.child('research').val() == false && newData.child('transcript').val() != true)))"
             }
           }
         },
@@ -984,6 +994,11 @@
               ".write": "auth != null && !data.exists() && !root.child('orgs').child($orgSlug).child('sessions').child($sessionId).child('adminPasswordHash').exists() && (!root.child('orgs').child($orgSlug).child('sessions').child($sessionId).child('creatorUid').exists() || root.child('orgs').child($orgSlug).child('sessions').child($sessionId).child('creatorUid').val() == auth.uid) && (root.child('facilitatorGate').child('enforce').val() != true || root.child('facilitatorGate').child('allow').child(auth.uid).val() == true)",
               ".validate": "newData.val() == null || (newData.isString() && newData.val().length > 0 && newData.val().length <= 120)"
             },
+            "purpose": {
+              ".read": "auth != null",
+              ".write": "auth != null && !data.exists() && root.child('orgs').child($orgSlug).child('sessions').child($sessionId).child('creatorUid').val() == auth.uid && !root.child('orgs').child($orgSlug).child('sessions').child($sessionId).child('adminPasswordHash').exists()",
+              ".validate": "newData.val() == 'research' || newData.val() == 'teaching'"
+            },
             "workshopLabel": {
               ".read": "auth != null",
               ".write": "auth != null && !data.exists() && !root.child('orgs').child($orgSlug).child('sessions').child($sessionId).child('adminPasswordHash').exists() && (!root.child('orgs').child($orgSlug).child('sessions').child($sessionId).child('creatorUid').exists() || root.child('orgs').child($orgSlug).child('sessions').child($sessionId).child('creatorUid').val() == auth.uid) && (root.child('facilitatorGate').child('enforce').val() != true || root.child('facilitatorGate').child('allow').child(auth.uid).val() == true)",
@@ -1063,13 +1078,13 @@
             "pool": {
               "$clientId": {
                 ".write": "auth != null && !root.child('orgs').child($orgSlug).child('sessions').child($sessionId).child('closed').exists() && (!root.child('orgs').child($orgSlug).child('sessions').child($sessionId).child('clientMapping').child($clientId).exists() || root.child('orgs').child($orgSlug).child('sessions').child($sessionId).child('clientMapping').child($clientId).val() == auth.uid)",
-                ".validate": "newData.val() == null || (newData.hasChildren(['name','university','year','english','at']) && newData.child('name').isString() && newData.child('name').val().length > 0 && newData.child('name').val().length <= 40 && newData.child('university').isString() && newData.child('university').val().length <= 40 && newData.child('year').isNumber() && newData.child('english').isString() && newData.child('english').val().length <= 4 && newData.child('at').isNumber() && (data.child('at').val() == newData.child('at').val() || (newData.child('at').val() <= now + 5000 && newData.child('at').val() >= now - 120000)))",
+                ".validate": "newData.val() == null || (newData.hasChildren(['name','university','at']) && newData.child('name').isString() && newData.child('name').val().length > 0 && newData.child('name').val().length <= 40 && newData.child('university').isString() && newData.child('university').val().length <= 40 && ((newData.child('year').isNumber() && newData.child('english').isString() && newData.child('english').val().length <= 4) || (root.child('orgs').child($orgSlug).child('sessions').child($sessionId).child('purpose').val() == 'teaching' && !newData.hasChild('year') && !newData.hasChild('english'))) && newData.child('at').isNumber() && (data.child('at').val() == newData.child('at').val() || (newData.child('at').val() <= now + 5000 && newData.child('at').val() >= now - 120000)))",
                 "room": {
                   ".write": "auth != null && !root.child('orgs').child($orgSlug).child('sessions').child($sessionId).child('closed').exists() && (root.child('orgs').child($orgSlug).child('sessions').child($sessionId).child('clientMapping').child($clientId).val() == auth.uid || (root.child('orgs').child($orgSlug).child('sessions').child($sessionId).child('adminPasswordHash').exists() && (root.child('orgs').child($orgSlug).child('sessions').child($sessionId).child('creatorUid').val() == auth.uid || root.child('adminSecrets').child('orgs').child($orgSlug).child($sessionId).child('hash').exists() && root.child('adminSecrets').child('orgs').child($orgSlug).child($sessionId).child('proof').child(auth.uid).val() == root.child('adminSecrets').child('orgs').child($orgSlug).child($sessionId).child('hash').val())))",
                   ".validate": "newData.val() == null || (newData.isString() && newData.val().length <= 30)"
                 },
                 "consent": {
-                  ".validate": "newData.val() == null || (newData.hasChildren(['workshop','research','version','at']) && newData.child('workshop').isBoolean() && newData.child('research').isBoolean() && (!newData.hasChild('transcript') || newData.child('transcript').isBoolean()) && newData.child('version').isString() && newData.child('version').val().length <= 40 && newData.child('at').isNumber())"
+                  ".validate": "newData.val() == null || (newData.hasChildren(['workshop','research','version','at']) && newData.child('workshop').isBoolean() && newData.child('research').isBoolean() && (!newData.hasChild('transcript') || newData.child('transcript').isBoolean()) && newData.child('version').isString() && newData.child('version').val().length <= 40 && newData.child('at').isNumber() && (!newData.hasChild('purpose') || (newData.child('purpose').val() == 'teaching' && root.child('orgs').child($orgSlug).child('sessions').child($sessionId).child('purpose').val() == 'teaching' && newData.child('research').val() == false && newData.child('transcript').val() != true)))"
                 }
               }
             },

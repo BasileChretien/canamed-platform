@@ -152,8 +152,8 @@
  *   - Free text is exported as written (R7 in the DPA draft).
  */
 
-const { selectIncluded, isIncluded, sessionHasConsent, hasResearchConsent, normName } =
-  require("./research-inclusion");
+const { selectIncluded, isIncluded, isResearchSession, sessionHasConsent, hasResearchConsent,
+  normName } = require("./research-inclusion");
 
 const REDACTED_NAME = "REDACTED-NAME";
 
@@ -480,6 +480,7 @@ module.exports = {
   normName,
   hasResearchConsent,
   isIncluded,
+  isResearchSession,
   sessionHasConsent,
   REDACTED_NAME,
   TRANSFORM_VERSION,
