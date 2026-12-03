@@ -276,15 +276,59 @@ gainBlock +
     return out;
   }
 
+  /* The pre→post knowledge gain over the rows of `tests` — the same figures
+     as _knowledgeGain() in script-admin.js (mean pre %, mean post %, Hake's
+     normalised gain), which reads every participant's tests in the session.
+     The research bundle may only summarise the people who are in it, so it
+     computes its own, here, from the rows it has already filtered. */
+  function _gainOver(tests, preMax, postMax) {
+    let nPre = 0, nPost = 0, nPaired = 0, nGain = 0, sumPre = 0, sumPost = 0, sumGain = 0;
+    tests.forEach(function (t) {
+      const preDone = t.pre != null && preMax > 0, postDone = t.post != null && postMax > 0;
+      if (preDone) nPre++;
+      if (postDone) nPost++;
+      if (!preDone || !postDone) return;
+      nPaired++;
+      const prePct = (t.pre / preMax) * 100, postPct = (t.post / postMax) * 100;
+      sumPre += prePct; sumPost += postPct;
+      if (prePct < 100) { sumGain += (postPct - prePct) / (100 - prePct); nGain++; }
+    });
+    return {
+      preMax: preMax, postMax: postMax, nPre: nPre, nPost: nPost, nPaired: nPaired,
+      meanPrePct: nPaired ? Math.round(sumPre / nPaired) : null,
+      meanPostPct: nPaired ? Math.round(sumPost / nPaired) : null,
+      meanNormGain: nGain ? Math.round((sumGain / nGain) * 100) / 100 : null
+    };
+  }
+
   /* ── Research export ───────────────────────────────────────────────────── */
-  /* One-click, analysis-ready, PSEUDONYMOUS JSON bundle aligned to the study
-     protocol/SAP (participants P1..Pn, room-level decisions, equity summary).
-     Read in R with jsonlite::fromJSON(). No names. */
+  /* One-click, analysis-ready JSON bundle aligned to the study protocol/SAP
+     (participants P1..Pn, room-level decisions, equity summary). IDENTIFIABLE:
+     participant rows carry names. Read in R with jsonlite::fromJSON().
+
+     WHO IS IN IT. Only participants whose pool row records research consent
+     (_hasResearchConsent, the gate of the research_*.csv files). Until
+     2026-12-03 this bundle had NO such filter: it was built from
+     participantRows(), which lists everyone present, so a participant who had
+     declined research use — or had no consent record at all — was exported BY
+     NAME, with their test scores and their questionnaire answers. Every
+     structure that is about one person now goes through the gate:
+       participants   the rows of researchCsvParticipantRows(), so the P-numbers
+                      are the CSV's, contiguous, with no gap where somebody was
+                      left out;
+       tests, survey  skipped per clientId, BEFORE the index is advanced;
+       rooms          present / contributing / gini are computed over the
+                      consenting participants of the room;
+       knowledgeGain  computed here (_gainOver) from the filtered test rows,
+                      not by the dashboard's helper, which reads everyone's.
+     What stays for the whole room, as in research_decisions.csv: the TEAM's
+     committed decisions and the TEAM's score. They are the room's, not a
+     person's, and the note in the bundle says so. */
   function generateResearchExport() {
     if (_notAResearchSession()) return;
     const rooms = activeRooms();
-    const participants = participantRows().map(function (p) {
-      return { pid: p.pid, name: p.name, room: p.room, university: p.university,
+    const participants = researchCsvParticipantRows().rows.map(function (p) {
+      return { pid: p.participant, name: p.name, room: p.room, university: p.university,
                answers: p.answers, hypotheses: p.hypotheses, contributed: p.contributed };
     });
     const decisions = [];
@@ -300,13 +344,15 @@ gainBlock +
     });
     const preMax = Array.isArray(window.PRETEST) ? window.PRETEST.length : 0;
     const postMax = Array.isArray(window.POSTTEST) ? window.POSTTEST.length : 0;
-    // Per-room, per-participant pre/post test scores (pseudonymous: indexed,
-    // no cid/name) — the paired learning-gain inputs the SAP analysis needs.
+    // Per-room, per-participant pre/post test scores (indexed, no cid/name) —
+    // the paired learning-gain inputs the SAP analysis needs. Consenting
+    // participants only, skipped before the index moves.
     const tests = [];
     rooms.forEach(function (r) {
       const tnode = (allRooms[r] || {}).tests || {};
       let i = 0;
       Object.keys(tnode).forEach(function (cid) {
+        if (!_hasResearchConsent(cid)) return;
         i++;
         const t = tnode[cid] || {};
         const pre = (t.pre && typeof t.pre.score === "number" && !t.pre.skipped) ? t.pre.score : null;
@@ -315,14 +361,16 @@ gainBlock +
         tests.push({ room: r, idx: r + "-" + i, pre: pre, post: post, preMax: preMax, postMax: postMax });
       });
     });
-    // Per-room, per-participant feedback-survey responses (pseudonymous: the
-    // same room-idx scheme as `tests`, no cid/name). Long format — one row per
-    // answered question — so a partial questionnaire still exports cleanly.
+    // Per-room, per-participant feedback-survey responses (the same room-idx
+    // scheme as `tests`, no cid/name). Long format — one row per answered
+    // question — so a partial questionnaire still exports cleanly. Consenting
+    // participants only, skipped before the index moves.
     const survey = [];
     rooms.forEach(function (r) {
       const snode = (allRooms[r] || {}).survey || {};
       let i = 0;
       Object.keys(snode).forEach(function (cid) {
+        if (!_hasResearchConsent(cid)) return;
         i++;
         const s = snode[cid] || {};
         if (s.skipped === true || !s.responses) return;
@@ -333,12 +381,17 @@ gainBlock +
         });
       });
     });
+    /* Participation per room, over its consenting participants (the dashboard's
+       own helper counts everyone present, which would put a person who
+       declined into `present` and into the spread). The score is the team's. */
     const roomsOut = rooms.map(function (r) {
       const d = allRooms[r] || {};
-      const part = (typeof roomParticipation === "function") ? roomParticipation(d) : {};
+      const counts = participants.filter(function (p) { return p.room === r; })
+        .map(function (p) { return p.answers + p.hypotheses; });
       const score = (typeof _debriefBucket === "function") ? _debriefBucket(d).total : null;
-      return { room: r, present: part.present || 0, contributing: part.contributing || 0,
-               gini: (part.gini != null ? part.gini : null), score: score };
+      return { room: r, present: counts.length,
+               contributing: counts.filter(function (c) { return c > 0; }).length,
+               gini: (typeof gini === "function") ? gini(counts) : null, score: score };
     });
     const bundle = {
       session: (typeof sessionNum !== "undefined") ? sessionNum : "",
@@ -346,11 +399,15 @@ gainBlock +
       pseudonymous: false,
       note: "Analysis-ready CANAMED export. IDENTIFIABLE: participant rows carry name (and university); " +
             "linked to each participant for research per the consent the participants gave. " +
+            "ONLY participants whose record carries research consent are in it: the participant rows, " +
+            "the test scores, the survey responses, the knowledge gain and each room's present / " +
+            "contributing / gini leave everybody else out. The committed decisions and the score are " +
+            "the TEAM's, and are those of the whole room. " +
             "Read in R with jsonlite::fromJSON(). Aligns to the study protocol/SAP: participant " +
             "contribution metrics, room-level committed decisions (with correctness), per-participant " +
             "pre/post test scores (with maxima) for paired learning-gain, the end-of-session feedback " +
             "survey responses (long format), and the equity (Gini) + score summary per room.",
-      knowledgeGain: (typeof window._knowledgeGain === "function") ? window._knowledgeGain() : null,
+      knowledgeGain: _gainOver(tests, preMax, postMax),
       participants: participants, decisions: decisions, tests: tests, survey: survey, rooms: roomsOut
     };
     download(JSON.stringify(bundle, null, 2), "research_export.json", "application/json");
