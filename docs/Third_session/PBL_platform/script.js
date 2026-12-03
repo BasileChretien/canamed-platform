@@ -11506,12 +11506,8 @@ function wireSplash() {
       /* PREFILLED, not blank. A blank required field would break every existing
          session-creation path (including ~500 e2e tests) and, worse, would push
          a facilitator to type something hurried into a legal field. The default
-         is the platform's operator, who is the controller of the workshops the
-         CaNaMED project runs. NOT the facilitator's profile university: these
-         workshops sit outside the curriculum, so a facilitator employed by
-         Caen or Nagoya would otherwise name their employer as the controller
-         of a session it does not run. An institution that runs the session as
-         its own course activity overwrites the default; the hint says so. */
+         is the platform's operator, NOT the facilitator's profile university
+         (tests/controller-notice.test.js). */
       const c = el("splash-create-controller");
       if (c && !c.value) {
         c.value = tFallback("lobby.privacy.controller-plain",

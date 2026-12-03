@@ -43,10 +43,8 @@
    * — every key MUST have an English entry. fr/ja are best-effort and
    * fall back to English when missing.
    * ============================================================ */
-  /* What the create form prefilled as the controller until 2026-12, in the
-     three languages that had a plain form. Sessions made before then stored
-     one of these. Lower-case: compared against a lower-cased value. See the
-     {controller} substitution in t(). */
+  /* The controller prefilled until 2026-12, lower-cased. Reasoning:
+     tests/controller-notice.test.js. */
   const LEGACY_CONTROLLER_PLAIN = [
     "université de caen normandie × nagoya university",
     "université de caen normandie × université de nagoya",
@@ -206,7 +204,7 @@
       "splash.create.subtitle": "You will get a short code to share with your students. You become its facilitator (admin) — keep the password you set here to control it later.",
       "splash.create.controller-label": "Data controller for this session",
       "splash.create.controller-placeholder": "e.g. Université de Caen Normandie",
-      "splash.create.controller-hint": "Shown to participants as the party responsible for their data. Keep the default for a CaNaMED workshop; name your institution only if it runs this session as its own course activity.",
+      "splash.create.controller-hint": "Shown to participants as responsible for their data. Change it only if your institution runs this session as its own course activity.",
       "splash.create.controller-required": "Name the institution responsible for this session's data — participants are told who it is before they join.",
       "lobby.privacy.controller-plain": "Basile Chrétien (CaNaMED project)",
       "splash.create.name-label": "Your name",
@@ -1136,9 +1134,7 @@
        GDPR Art. 26" — nonsense for a single institution, and still wrong about
        the CaNaMED research team. So `controller-default` holds a whole clause,
        and `controller-named` is the phrasing used when a session names its
-       own. Since 2026-12 the default names the platform's operator: the
-       workshops are outside the curriculum, so the universities were never
-       their controller (privacy.html, section 1).
+       own.
 
        ⚠️ ESCAPED, unlike {cohortPair}. That interpolates trusted config; this
        interpolates a string a facilitator typed, into a key that reaches the
@@ -1157,12 +1153,7 @@
         (typeof window !== "undefined" && window && window.CANAMED_SESSION_CONTROLLER) ||
         (typeof global !== "undefined" && global && global.CANAMED_SESSION_CONTROLLER) || "";
       named = (typeof named === "string" ? named : "").trim();
-      /* A session that names the platform's own operator gets the default
-         clause. So does one that stored the OLD default ("Caen x Nagoya"):
-         until 2026-12 the create form prefilled the two universities, which
-         were never the controller of these workshops, and every session made
-         before then carries that string. Rendering it through the named
-         clause would repeat the false statement under a new wording. */
+      /* The prefilled default, old or new, gets the default clause. */
       /* Every language's plain form, not just the reader's: the value was
          typed by the FACILITATOR, who may have been in another language. */
       if (named) {
@@ -1175,12 +1166,6 @@
             break;
           }
         }
-        /* Only the prefilled PAIR is recognised. A session made before
-           2026-12 by a facilitator with a saved profile stored that profile's
-           university alone ("Nagoya University"), and still renders it as a
-           named controller: the same string is a legitimate value for an
-           institution running its own course activity, so it cannot be
-           told apart here. */
         if (named && LEGACY_CONTROLLER_PLAIN.indexOf(lc) >= 0) named = "";
       }
       let clause;

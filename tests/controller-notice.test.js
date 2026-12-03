@@ -204,6 +204,14 @@ test("no language's default clause claims joint controllership or names the univ
 });
 
 test("a session that stored the old prefilled default is not told the universities are its controller", () => {
+  /* Until 2026-12 the create form prefilled the two universities, which were
+     never the controller of these workshops; every session made before then
+     carries that string, and rendering it through the named clause would
+     repeat the false statement under a new wording. Only the prefilled PAIR is
+     recognised: a session made by a facilitator with a saved profile stored
+     that university alone ("Nagoya University") and still renders it as a
+     named controller, because the same string is a legitimate value for an
+     institution running its own course activity. */
   const old = [
     "Université de Caen Normandie × Nagoya University",
     "Université de Caen Normandie × Université de Nagoya",
@@ -220,6 +228,8 @@ test("a session that stored the old prefilled default is not told the universiti
 });
 
 test("the create form prefills the operator, never the facilitator's own university", () => {
+  /* The workshops sit outside the curriculum, so a facilitator employed by
+     Caen or Nagoya must not have their employer proposed as controller. */
   const src = read(PLATFORM, "script.js");
   const at = src.indexOf('const c = el("splash-create-controller");');
   assert.ok(at > 0, "the prefill was not found");
