@@ -8,7 +8,8 @@
  *
  *   GET|POST /login    OIDC third-party-initiated login -> redirect to the LMS
  *   POST     /launch   verify the LMS's id_token -> redirect to the platform
- *   GET      /jwks     the tool's public keys, for the LMS to verify us later
+ *   GET      /jwks     the tool's public keys, for the LMS to verify us
+ *   POST     /complete report a finished participant to the LMS (complete.mjs)
  *
  * ── WHAT IT DELIBERATELY DOES NOT DO ─────────────────────────────────────
  * It holds NO Google credential and mints NO Firebase token. The participant
@@ -34,6 +35,7 @@
  */
 
 import { ConfigError, loadConfig, findRegistration } from "./config.mjs";
+import { handleComplete } from "./complete.mjs";
 import { b64urlEncode, sha256b64url, signHS256, verifyHS256, verifyRS256 } from "./jose.mjs";
 
 const CLAIM = "https://purl.imsglobal.org/spec/lti/claim/";
@@ -300,7 +302,9 @@ async function handleLaunch(request, cfg, deps, nowMs) {
 function route(request) {
   const path = new URL(request.url).pathname.replace(/\/+$/, "");
   const name = path.slice(path.lastIndexOf("/") + 1);
-  const methods = { jwks: ["GET"], login: ["GET", "POST"], launch: ["POST"] }[name];
+  const methods = {
+    jwks: ["GET"], login: ["GET", "POST"], launch: ["POST"], complete: ["POST", "OPTIONS"]
+  }[name];
   if (!methods) throw new HttpError(404, "There is nothing at this address.");
   if (!methods.includes(request.method)) throw new HttpError(405, "This address does not accept that request.");
   return name;
@@ -320,6 +324,7 @@ export async function handleRequest(request, env, deps) {
       });
     }
     if (name === "login") return await handleLogin(request, cfg, Math.floor(nowMs / 1000));
+    if (name === "complete") return await handleComplete(request, cfg, d, nowMs);
     return await handleLaunch(request, cfg, d, nowMs);
   } catch (e) {
     if (e instanceof HttpError) {
