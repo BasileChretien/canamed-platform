@@ -18,7 +18,7 @@
  */
 
 // @ts-check
-const { test, expect, useEmulator, claimRoom, dbReadAsOwner } = require("./fixtures.js");
+const { test, expect, useEmulator, claimRoom, clientIdFor, dbReadAsOwner } = require("./fixtures.js");
 
 // Auto-accept the in-page confirm modal that Start/Advance open.
 async function installModalAutoAccept(page) {
@@ -369,12 +369,13 @@ test("rules: per-room write gating — a Room 1 member cannot write into Room 2 
   const uid = await waitForUid(page);
   const code = "xroom-" + Date.now().toString(36) + Math.floor(Math.random() * 1e4);
 
-  // Become a member of Room 1 only.
-  await claimRoom(page, `sessions/${code}`, "Room 1", uid);
+  // Become a member of Room 1 only. The client id is kept: a hypothesis is
+  // accepted only under an id its writer owns.
+  const cid = await claimRoom(page, `sessions/${code}`, "Room 1", uid);
 
   // Writing into Room 1 (own room) is allowed for every gated path...
   const ok = (p, v) => tryWrite(page, `sessions/${code}/rooms/Room 1/${p}`, v);
-  expect(await ok("moduleA/hypotheses/h1", { text: "dx X", by: "S", cid: uid, at: Date.now() })).toBe("ALLOWED");
+  expect(await ok("moduleA/hypotheses/h1", { text: "dx X", by: "S", cid, at: Date.now() })).toBe("ALLOWED");
   expect(await ok("moduleA/scoring/awarded/fam1", { points: 2, at: Date.now() })).toBe("ALLOWED");
   expect(await ok("moduleB/phase", 3), "a room member still drives their OWN roleplay phase").toBe("ALLOWED");
   expect(await ok("score/auto/e1", { points: 3, at: Date.now() })).toBe("ALLOWED");
@@ -385,7 +386,7 @@ test("rules: per-room write gating — a Room 1 member cannot write into Room 2 
   // are all denied. This is the cross-room tampering boundary.
   const x = (p, v) => tryWrite(page, `sessions/${code}/rooms/Room 2/${p}`, v);
   const denied = [
-    await x("moduleA/hypotheses/h1", { text: "dx X", by: "S", cid: uid, at: Date.now() }),
+    await x("moduleA/hypotheses/h1", { text: "dx X", by: "S", cid, at: Date.now() }),
     await x("moduleA/scoring/awarded/fam1", { points: 2, at: Date.now() }),
     // moduleB/phase gained the uidMembers gate in M3a: it was the ONE room-scoped
     // write without it, so anyone who knew the session code could jump another
@@ -444,12 +445,13 @@ test("rules: org per-room gating — moduleA/B writes allowed in own org room, d
   const code = "oc-" + Date.now().toString(36) + Math.floor(Math.random() * 1e4);
   const base = `orgs/${slug}/sessions/${code}`;
 
-  // Member of Room 1 only.
-  await claimRoom(page, base, "Room 1", uid);
+  // Member of Room 1 only. The client id is kept: a hypothesis is accepted
+  // only under an id its writer owns.
+  const cid = await claimRoom(page, base, "Room 1", uid);
 
   // Own room: the org-tree paths added for parity (2026-05-30 R2) accept writes.
   const own = (p, v) => tryWrite(page, `${base}/rooms/Room 1/${p}`, v);
-  expect(await own("moduleA/hypotheses/h1", { text: "dx", by: "S", cid: uid, at: Date.now() })).toBe("ALLOWED");
+  expect(await own("moduleA/hypotheses/h1", { text: "dx", by: "S", cid, at: Date.now() })).toBe("ALLOWED");
   expect(await own("moduleA/scoring/awarded/fam1", { points: 2, at: Date.now() })).toBe("ALLOWED");
 
   // Room 2 (not a member): denied — cross-room tampering is closed in the org
@@ -458,7 +460,7 @@ test("rules: org per-room gating — moduleA/B writes allowed in own org room, d
   // and scoring/awarded would reject this payload on .validate, which likewise
   // would not prove the gate.
   for (const p of ["moduleA/hypotheses/h1"]) {
-    const r = await tryWrite(page, `${base}/rooms/Room 2/${p}`, { text: "x", by: "S", cid: uid, at: Date.now() });
+    const r = await tryWrite(page, `${base}/rooms/Room 2/${p}`, { text: "x", by: "S", cid, at: Date.now() });
     expect(r, p).not.toBe("ALLOWED");
     expect(String(r)).toMatch(/permission_denied|denied/i);
   }
@@ -1165,7 +1167,7 @@ test("rules: roomChat is room-private — a session member in another room canno
   await page.goto("/");
   const uidA = await waitForUid(page);
   expect(await tryWrite(page, `sessions/${code}/members/${uidA}`, { at: Date.now() })).toBe("ALLOWED");
-  await claimRoom(page, `sessions/${code}`, "Room 1", uidA);
+  const cidA = await claimRoom(page, `sessions/${code}`, "Room 1", uidA);
   expect(await tryWrite(page, `roomChat/${code}/Room 1/t1`, turn)).toBe("ALLOWED");
 
   // A can read its OWN room's chat back.
@@ -1208,7 +1210,7 @@ test("rules: roomChat is room-private — a session member in another room canno
   // the session-wide .read genuinely does reach every room's structured data,
   // and no rule at a deeper path can revoke it.
   expect(await tryWrite(page, `sessions/${code}/rooms/Room 1/moduleA/hypotheses/h1`,
-    { text: "dx X", by: "S", cid: uidA, at: Date.now() })).toBe("ALLOWED");
+    { text: "dx X", by: "S", cid: cidA, at: Date.now() })).toBe("ALLOWED");
   const cascade = await tryRead(pageB, `sessions/${code}/rooms/Room 1/moduleA/hypotheses`);
   expect(cascade.ok, "the session read-cascade is real — hence the move").toBe(true);
 
@@ -1386,8 +1388,11 @@ test("rules: answers/moduleBranched accepts a composed branched deliverable (M4d
   const uid = await waitForUid(page);
   const code = "mbr-" + Date.now().toString(36) + Math.floor(Math.random() * 1e4);
   const base = `sessions/${code}/rooms/Room 1/answers/moduleBranched`;
+  /* `cid` is the client id this user claims below (claimRoom's default): an
+     answer is accepted only under an id its writer owns, so a made-up one
+     would be refused for its author and prove nothing about the schema. */
   const good = { text: "Post-op sepsis; escalate to the outreach team.",
-                 by: "Emu Student", cid: uid, at: Date.now(), bulletKey: "finalDx" };
+                 by: "Emu Student", cid: clientIdFor(uid), at: Date.now(), bulletKey: "finalDx" };
 
   /* HARDENED beyond the moduleA rule it was cloned from (CodeRabbit review):
      writes require ROOM MEMBERSHIP, and the entry schema is sealed with
@@ -1412,7 +1417,7 @@ test("rules: answers/moduleBranched accepts a composed branched deliverable (M4d
   expect(junk, "an unknown entry field must be rejected").not.toBe("ALLOWED");
   // A missing required field is rejected too.
   const noAt = await tryWrite(page, `${base}/e5`,
-    { text: "t", by: "B", cid: uid });
+    { text: "t", by: "B", cid: clientIdFor(uid) });
   expect(noAt, "a missing required field must be rejected").not.toBe("ALLOWED");
 
   // CROSS-ROOM: membership in Room 1 must not authorise writing into Room 2.
@@ -1466,7 +1471,7 @@ test("rules: per-slot section state is accepted, and slots are independent", asy
      working, not a bug. */
   expect(await tryWrite(page, `sessions/${code}/members/${uid}`, { at: Date.now() }))
     .toBe("ALLOWED");
-  await claimRoom(page, `sessions/${code}`, "Room 1", uid);
+  const cid = await claimRoom(page, `sessions/${code}`, "Room 1", uid);
 
   // Two PBL sections in one session: slot 1 and slot 3 keep separate boards.
   expect(await tryWrite(page, `${room}/sections/1/revealed/history:0`,
@@ -1479,7 +1484,7 @@ test("rules: per-slot section state is accepted, and slots are independent", asy
   // A roleplay slot carries its phase; a PBL slot its hypotheses.
   expect(await tryWrite(page, `${room}/sections/2/phase`, 3)).toBe("ALLOWED");
   expect(await tryWrite(page, `${room}/sections/1/hypotheses/h1`,
-    { text: "Mechanical low-back pain", by: "Ann", cid: "c1", at: Date.now() })).toBe("ALLOWED");
+    { text: "Mechanical low-back pain", by: "Ann", cid, at: Date.now() })).toBe("ALLOWED");
 });
 
 test("rules: the slot key is bounded, and unknown children are rejected", async ({ page }) => {
@@ -1505,18 +1510,20 @@ test("rules: per-slot answers validate exactly like the module-scoped ones", asy
   const uid = await waitForUid(page);
   const code = "slotans-" + Date.now().toString(36) + Math.floor(Math.random() * 1e4);
   const room = `sessions/${code}/rooms/Room 1`;
-  await claimRoom(page, `sessions/${code}`, "Room 1", uid);
+  /* The writer's own client id in every payload: with a made-up one the three
+     refusals below would be refused for the author, not for the bounds. */
+  const cid = await claimRoom(page, `sessions/${code}`, "Room 1", uid);
 
   const path = `${room}/answers/sections/2/plan`;
   expect(await tryWrite(page, path,
-    { text: "Taper over 8 weeks", by: "Ann", cid: "c1", at: Date.now() })).toBe("ALLOWED");
+    { text: "Taper over 8 weeks", by: "Ann", cid, at: Date.now() })).toBe("ALLOWED");
   // Same bounds as answers/moduleA — cloned, so these must hold for free.
   expect(await tryWrite(page, path,
-    { text: "", by: "Ann", cid: "c1", at: Date.now() })).not.toBe("ALLOWED");
+    { text: "", by: "Ann", cid, at: Date.now() })).not.toBe("ALLOWED");
   expect(await tryWrite(page, path,
-    { text: "x".repeat(1001), by: "Ann", cid: "c1", at: Date.now() })).not.toBe("ALLOWED");
+    { text: "x".repeat(1001), by: "Ann", cid, at: Date.now() })).not.toBe("ALLOWED");
   expect(await tryWrite(page, `${room}/answers/sections/0/plan`,
-    { text: "ok", by: "Ann", cid: "c1", at: Date.now() })).not.toBe("ALLOWED");
+    { text: "ok", by: "Ann", cid, at: Date.now() })).not.toBe("ALLOWED");
 });
 
 test("rules: the session's ordered section pick is write-once and bounded", async ({ page }) => {
@@ -1659,7 +1666,9 @@ for (const mod of ["moduleA", "moduleB"]) {
        bulletKey for the structured form. If the seal rejected any of these the
        node would look hardened while silently breaking every session — which is
        the ordering trap this change had to avoid. */
-    const good = { by: "Emu Student", cid: uid, university: "Caen",
+    /* `cid` is the client id this user claims below (claimRoom's default): an
+       answer is accepted only under an id its writer owns. */
+    const good = { by: "Emu Student", cid: clientIdFor(uid), university: "Caen",
                    text: "Ascending cholangitis — start antibiotics now.",
                    at: Date.now(), bulletKey: "dx" };
 
@@ -1744,7 +1753,7 @@ test("rules: answersDeleted is room-gated and sealed; write-once does not bound 
   const base = `sessions/${code}/rooms/Room 1/answersDeleted`;
   /* The REAL deleteAnswer() payload. */
   const good = { text: "Withdrawn: start broad-spectrum antibiotics.", by: "Emu Student",
-                 module: "moduleA", at: Date.now(), cid: uid,
+                 module: "moduleA", at: Date.now(), cid: clientIdFor(uid),
                  bulletKey: "dx", university: "Caen" };
 
   expect(await tryWrite(page, `${base}/d0`, good),
@@ -2741,7 +2750,10 @@ test("rules: poll, answerReplies and observers work in the org tree (G9 parity)"
      2026-10-14 it carries the room condition, or the facilitator's title, in
      BOTH trees (room-writes-room-bound.spec.js has the whole of it). B has
      joined nothing in this session: refused. */
-  const peerReply = { text: "peer reply", by: "B", cid: "cB", at: Date.now() };
+  /* It names A's client id: the payload has to be one A can land, below, and
+     a reply is accepted only under an id its writer owns. For B the id makes
+     no difference here — B is refused for having no claim. */
+  const peerReply = { text: "peer reply", by: "B", cid: cidA, at: Date.now() };
   const outsideReply = await tryWrite(tabB, `${base}/rooms/${room}/answerReplies/e1/r2`, peerReply);
   expect(outsideReply, "a user with no claim on this room must not write a reply in it")
     .not.toBe("ALLOWED");
@@ -2752,19 +2764,27 @@ test("rules: poll, answerReplies and observers work in the org tree (G9 parity)"
   expect(await tryWrite(page, `${base}/rooms/${room}/answerReplies/e1/r2`, peerReply),
     "a member of the room lands the payload the outsider was denied").toBe("ALLOWED");
 
-  /* ⚠️ What the node STILL lacks, recorded the way the first version of this
-     test recorded the missing gate: OWNERSHIP. Once B has joined the room —
-     three writes, which the session code is enough for — B can write a reply,
-     and can rewrite or delete A's. Tracked under the "$other sentinels on
-     participant-writable per-room nodes" hardening item; like this change, it
-     belongs in both trees at once. If the last two lines now deny, replies
-     have become owner-bound: update them, do not delete them. */
-  await claimRoom(tabB, base, room, uidB);
-  expect(await tryWrite(tabB, `${base}/rooms/${room}/answerReplies/e1/r3`, peerReply),
-    "the same user, now a participant of the room").toBe("ALLOWED");
-  expect(await tryWrite(tabB, `${base}/rooms/${room}/answerReplies/e1/r1`, { ...reply, text: "rewritten by B" }),
-    "a reply is not its author's alone: a roommate can still rewrite it").toBe("ALLOWED");
-  expect((await dbReadAsOwner(`${base}/rooms/${room}/answerReplies/e1/r1`)).text).toBe("rewritten by B");
+  /* OWNERSHIP — what this node lacked until replies became owner-bound, and
+     what the last lines of this test used to record as open ("If the last two
+     lines now deny, replies have become owner-bound: update them, do not
+     delete them"). Once B has joined the room — three writes, which the
+     session code is enough for — B can write a reply under B's OWN client id,
+     and can no longer write one under A's, nor rewrite or delete A's. The
+     whole of it, in both trees: room-entries-author-bound.spec.js. */
+  const cidB = await claimRoom(tabB, base, room, uidB);
+  expect(cidB).not.toBe(cidA);
+  expect(await tryWrite(tabB, `${base}/rooms/${room}/answerReplies/e1/r3`, { ...peerReply, cid: cidB }),
+    "the same user, now a participant of the room, under their own client id").toBe("ALLOWED");
+  const forged = await tryWrite(tabB, `${base}/rooms/${room}/answerReplies/e1/r4`, peerReply);
+  expect(forged, "…but not under A's client id").not.toBe("ALLOWED");
+  expect(String(forged)).toMatch(/PERMISSION_DENIED|permission_denied|denied/i);
+  const rewritten = await tryWrite(tabB, `${base}/rooms/${room}/answerReplies/e1/r1`, { ...reply, text: "rewritten by B" });
+  expect(rewritten, "a reply is its author's: a roommate can no longer rewrite it").not.toBe("ALLOWED");
+  expect(String(rewritten)).toMatch(/PERMISSION_DENIED|permission_denied|denied/i);
+  expect((await dbReadAsOwner(`${base}/rooms/${room}/answerReplies/e1/r1`)).text).toBe("a reply");
+  // The allow leg: the same rewrite, by the reply's author.
+  expect(await tryWrite(page, `${base}/rooms/${room}/answerReplies/e1/r1`, { ...reply, text: "rewritten by A" }),
+    "the author rewrites their own reply").toBe("ALLOWED");
 
   await ctxB.close();
 });

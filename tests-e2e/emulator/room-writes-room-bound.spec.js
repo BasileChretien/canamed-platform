@@ -171,7 +171,17 @@ const TREES = [
    payload stamped once for the whole test would, on a slow run, be refused to
    the member for its age — failing the allow leg with a message about the
    gate. `key` is for the two nodes whose last segment is an id the writer
-   picks. */
+   picks.
+   A reply is the one of these that carries its author, and since replies
+   became owner-bound it is accepted only under a client id its writer owns —
+   or, from a facilitator, under one that is nobody's. So `make(cid)` is given
+   the MEMBER's id for the payload every participant below is tried with, and
+   the two facilitators write the same reply under an id bound to nobody (as
+   a facilitator's tab id is), each at a key of its own: over the member's
+   reply they would be writing an entry that names a participant, which a
+   facilitator may not (room-entries-author-bound.spec.js has that rule to
+   itself). */
+const UNBOUND_FACILITATOR_CID = "cfacilitatorstab";
 const SIX_OF_THE_SEVEN = [
   { name: "teamName", path: () => "teamName", make: () => "Team Alpha" },
   { name: "roleplayRound", path: () => "roleplayRound", make: () => 2 },
@@ -180,7 +190,8 @@ const SIX_OF_THE_SEVEN = [
   { name: "moduleA/revealed/<item>", path: () => "moduleA/revealed/history:0",
     make: () => ({ by: "Room One", at: Date.now() }) },
   { name: "answerReplies/<entry>/<reply>", path: (key) => "answerReplies/e1/" + (key || "r1"),
-    make: () => ({ text: "a counter-point", by: "Room One", cid: "c-room-one", at: Date.now(), stance: "disagree" }) },
+    authored: true,
+    make: (cid) => ({ text: "a counter-point", by: "Room One", cid, at: Date.now(), stance: "disagree" }) },
   /* Write-once: each writer needs an id of its own. */
   { name: "events/<id>", path: (key) => "events/" + (key || "ev1"), appendOnly: true,
     make: () => ({ kind: "reveal", by: "Room One", at: Date.now(), payload: "{\"itemId\":\"history:0\"}" }) }
@@ -206,7 +217,7 @@ for (const [tree, baseOf, secretsOf] of TREES) {
     const uids = [creatorUid, member.uid, neighbour.uid, stranger.uid, cofac.uid];
     expect(new Set(uids).size, "five DISTINCT users, or every verdict below is about somebody else").toBe(5);
 
-    await claimRoom(member.page, base, "Room 1", member.uid);
+    const memberCid = await claimRoom(member.page, base, "Room 1", member.uid);
     await claimRoom(neighbour.page, base, "Room 2", neighbour.uid);
     expect(await tryWrite(cofac.page, `${secretsOf(id)}/proof/${cofac.uid}`, HEX_C),
       "the co-facilitator proves the password").toBe("ALLOWED");
@@ -225,7 +236,7 @@ for (const [tree, baseOf, secretsOf] of TREES) {
 
     for (const spec of SIX_OF_THE_SEVEN) {
       /* One payload object for this node, for every identity below. */
-      const node = { name: spec.name, path: spec.path, appendOnly: spec.appendOnly, payload: spec.make() };
+      const node = { name: spec.name, path: spec.path, appendOnly: spec.appendOnly, payload: spec.make(memberCid) };
       const at = `${room}/${node.path()}`;
 
       /* ── refused: no claim at all, and a claim on ANOTHER room ─────────── */
@@ -246,13 +257,15 @@ for (const [tree, baseOf, secretsOf] of TREES) {
       expect(await dbReadAsOwner(at), `${node.name}: still there`).toEqual(node.payload);
 
       /* ── the facilitator, who has no claim on this room ────────────────── */
-      const facAt = node.appendOnly ? `${room}/${node.path("ev-creator")}` : at;
-      const cofacAt = node.appendOnly ? `${room}/${node.path("ev-cofac")}` : at;
-      expect(await tryWrite(page, facAt, node.payload),
+      const ownKey = node.appendOnly || spec.authored;
+      const facAt = ownKey ? `${room}/${node.path("ev-creator")}` : at;
+      const cofacAt = ownKey ? `${room}/${node.path("ev-cofac")}` : at;
+      const facPayload = spec.authored ? spec.make(UNBOUND_FACILITATOR_CID) : node.payload;
+      expect(await tryWrite(page, facAt, facPayload),
         `${node.name}: the session's creator, from the dashboard or from inside any room`).toBe("ALLOWED");
-      expect(await tryWrite(cofac.page, cofacAt, node.payload),
+      expect(await tryWrite(cofac.page, cofacAt, facPayload),
         `${node.name}: a co-facilitator, whose title is a proof no client can read`).toBe("ALLOWED");
-      expect(await dbReadAsOwner(cofacAt)).toEqual(node.payload);
+      expect(await dbReadAsOwner(cofacAt)).toEqual(facPayload);
 
       if (node.appendOnly) {
         /* The log stays append-only for the people who may write to it. Not an

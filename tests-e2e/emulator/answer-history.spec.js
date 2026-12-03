@@ -7,7 +7,7 @@
  * Exercises the REAL database.rules.json via the emulator:
  *   - a participant can create an answer entry and append an edit snapshot
  *   - the snapshot shape is bounded by .validate (an over-long body is
- *     rejected even though the collaborative entry write rule cascades)
+ *     rejected even though the entry's write rule cascades to its author)
  *   - the snapshot is readable back by a session member
  */
 
@@ -45,10 +45,13 @@ test("rules: answer edit history is appended + bounded (point 4)", async ({ page
      `rooms/<roomId>/uidMembers/<uid>` on room entry BEFORE any gameplay write,
      exactly as hypotheses / scoring / votes already required. Without it this
      spec was proving that a NON-member of the room could write answers. */
-  await claimRoom(page, `sessions/${code}`, "Room 1", uid);
+  /* The client id is kept: an answer is accepted only under an id its writer
+     owns (addAnswer() sends the tab's own), and only its author appends to its
+     history or overwrites its text — which is what editAnswer() does. */
+  const cid = await claimRoom(page, `sessions/${code}`, "Room 1", uid);
 
   // Create the answer, then append a snapshot of the superseded text.
-  expect(await tryWrite(page, entry, { text: "v0", by: "A", cid: "c1", at: Date.now() }))
+  expect(await tryWrite(page, entry, { text: "v0", by: "A", cid, at: Date.now() }))
     .toBe("ALLOWED");
   expect(await tryWrite(page, `${entry}/edits/ed1`, { text: "v0", by: "A", at: Date.now() }))
     .toBe("ALLOWED");
@@ -57,7 +60,7 @@ test("rules: answer edit history is appended + bounded (point 4)", async ({ page
   expect(await tryWrite(page, `${entry}/text`, "v1")).toBe("ALLOWED");
 
   // The .validate cap holds even though write authority cascades from the
-  // (collaborative) entry rule: an over-long snapshot body is rejected.
+  // entry rule to its author: an over-long snapshot body is rejected.
   const tooLong = await tryWrite(page, `${entry}/edits/ed2`,
     { text: "x".repeat(1001), by: "A", at: Date.now() });
   expect(tooLong).not.toBe("ALLOWED");
