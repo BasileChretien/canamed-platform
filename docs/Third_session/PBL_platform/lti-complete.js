@@ -16,9 +16,9 @@
  * (the score panel is redrawn, and its completion saved again, on every
  * language change).
  *
- * DORMANT BY DEFAULT. Nothing is sent unless all of these hold:
+ * Nothing is sent unless all of these hold:
  *   - window.CANAMED_LTI_GATEWAY names an https URL (firebase-config.js; null
- *     as shipped, and its origin must be in connect-src in both CSPs:
+ *     is off, and its origin must be in connect-src in both CSPs:
  *     tests/lti-completion.test.js pins the three to each other)
  *   - this tab holds a grant for the session it is in
  *   - the participant is in a room and the database shows their post-test with

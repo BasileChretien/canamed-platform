@@ -7,9 +7,11 @@ platform with the session code and a signed ticket.
 
 **Status: deployed 2026-12-03** as the Scaleway function `ltigateway`
 (`fr-par`), with a placeholder registration: no LMS can launch through it until
-a real one replaces the placeholder in `LTI_REGISTRATIONS`. The platform reads
-the launch ticket as an untrusted hint (name, role) and keeps the completion
-grant for the tab.
+a real one replaces the placeholder in `LTI_REGISTRATIONS`, and it accepts no
+completion report. The platform reads the launch ticket as an untrusted hint
+(name, role) and keeps the completion grant for the tab; it cannot verify
+either, so a hand-made `#ltig=` link does make the browser send a report, which
+the gateway refuses (401).
 
 ## Endpoints
 
