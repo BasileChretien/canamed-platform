@@ -1,0 +1,134 @@
+# LTI 1.3 gateway
+
+Lets an LMS (Moodle at Caen, Sakai/TACT at Nagoya) open a CaNaMED session as an
+LTI 1.3 "external tool". The platform is a static site and cannot receive the
+launch POST, so this small function does, then sends the browser on to the
+platform with the session code and a signed ticket.
+
+**Status: not deployed, and the platform does not read the ticket yet.** This
+directory is the gateway only. Until the client change lands, a launch behaves
+exactly like the existing `?s=CODE` link. Reporting completion back to the LMS
+is a later change; the launch already issues the grant it will need.
+
+## Endpoints
+
+| path | method | purpose |
+| --- | --- | --- |
+| `/login` | GET, POST | OIDC login initiation; redirects to the LMS |
+| `/launch` | POST | verifies the LMS's `id_token`; redirects to the platform |
+| `/jwks` | GET | the tool's public keys |
+
+A launch ends at `https://<app>/?s=<code>#lti=<ticket>&ltig=<grant>` (under
+`/o/<org>/` when the registration names an org).
+
+- `lti`: valid 5 minutes. Session code, `student` or `facilitator`, and a first
+  name only if the registration sets `shareName`.
+- `ltig`: valid 12 hours. Issuer, client id, LMS user id and the line item to
+  report completion to. Present only when the LMS offered a score service on
+  its own host (the issuer's or the token URL's origin).
+
+Whatever reads these must check the type (`typ`: `lti-launch` or `lti-grant`):
+the state, the ticket and the grant are signed with the same secret.
+
+Both are in the URL fragment, which browsers do not send to servers.
+
+## What it does not do
+
+- It holds **no Google credential** and mints no Firebase token. Participants
+  stay anonymous Firebase users, as with a typed code. Same reasoning as
+  `proxy/`: a service-account key on a third-party host is a full-database
+  credential.
+- It never reads the LMS user's e-mail address.
+- The `facilitator` role in a ticket grants nothing by itself. Session admin
+  rights still come from the session password.
+
+## The tool must open in a new window
+
+The OIDC state is bound to the browser by a `SameSite=None` cookie holding a
+random value whose hash is inside the signed state (there is no free key/value
+store on Scaleway to hold it server-side). Inside an iframe that
+is a third-party cookie and browsers drop it, and the platform also refuses to
+be framed (`frame-ancestors 'self'`). In Moodle set **Launch container: New
+window**; in TACT choose to open the tool in a new window.
+
+Known limit: a state is not single-use. Within its 10 minutes the same browser
+can replay its own launch, which only repeats what that browser may already do.
+
+## Configuration
+
+| variable | value |
+| --- | --- |
+| `LTI_BASE_URL` | the function's public URL, no trailing slash |
+| `LTI_APP_ORIGIN` | `https://canamed-69785.web.app` |
+| `LTI_STATE_SECRET` | **secret**, 32+ random characters |
+| `LTI_REGISTRATIONS` | JSON array, one entry per LMS registration (below) |
+| `LTI_PUBLIC_JWKS` | JSON `{"keys":[...]}`, the tool's **public** keys only |
+
+```json
+[{
+  "issuer": "https://moodle.example.org",
+  "clientId": "<client id the LMS shows after registering the tool>",
+  "authLoginUrl": "https://moodle.example.org/mod/lti/auth.php",
+  "jwksUrl": "https://moodle.example.org/mod/lti/certs.php",
+  "tokenUrl": "https://moodle.example.org/mod/lti/token.php",
+  "deploymentIds": ["1"],
+  "org": "caen-nagoya",
+  "shareName": false
+}]
+```
+
+`org` is optional; leave it out for the default org. The gateway refuses to
+start on a short secret, a non-https URL, an empty registration list, or a
+private key in `LTI_PUBLIC_JWKS`.
+
+Generate the key pair once (the private half is needed later, to report
+completion; it must never be committed or placed in `LTI_PUBLIC_JWKS`):
+
+```bash
+node -e "crypto.subtle.generateKey({name:'RSASSA-PKCS1-v1_5',modulusLength:2048,publicExponent:new Uint8Array([1,0,1]),hash:'SHA-256'},true,['sign','verify']).then(async k=>{const pub=await crypto.subtle.exportKey('jwk',k.publicKey);console.log('PUBLIC',JSON.stringify({keys:[{kty:pub.kty,n:pub.n,e:pub.e,alg:'RS256',use:'sig',kid:'tool-1'}]}));console.log('PRIVATE (keep secret)',JSON.stringify(await crypto.subtle.exportKey('jwk',k.privateKey)))})"
+```
+
+## Deploy (Scaleway `fr-par`)
+
+No build step: nothing is imported from outside this directory.
+
+```bash
+cd lti && zip -r ../lti-gateway.zip handler.js src
+```
+
+Create a function in the same `fr-par` namespace as the LLM proxy: runtime
+`node22`, handler `handler.handle`, the variables above, `LTI_STATE_SECRET` as
+a secret. Remember Scaleway's settings page has a second confirmation dialog.
+
+## Register the tool in the LMS
+
+Give the LMS administrator:
+
+| field | value |
+| --- | --- |
+| Tool URL / redirect URI | `<LTI_BASE_URL>/launch` |
+| Initiate login URL | `<LTI_BASE_URL>/login` |
+| Public keyset URL | `<LTI_BASE_URL>/jwks` |
+| LTI version | 1.3 |
+| Services | Assignment and Grade Services (to report completion later) |
+| Share name / e-mail | name only if wanted; e-mail never |
+| Launch container | New window |
+
+Each activity then sets one custom parameter: `session=<session code>`.
+
+## Verify
+
+```bash
+curl -s <LTI_BASE_URL>/jwks                       # the public key set
+curl -s -o /dev/null -w '%{http_code}\n' "<LTI_BASE_URL>/login?iss=https://nobody.example&login_hint=1"   # 400
+```
+
+Then launch from a test course and check the browser lands on the platform
+with the session code filled in. `node --test tests/lti-gateway.test.js` runs
+the unit suite.
+
+## Before real students use it
+
+The privacy notice and the DPA do not yet describe this flow (an LMS user id,
+and optionally a first name, passing through Scaleway). That paperwork comes
+first, as it did for the proxy.
