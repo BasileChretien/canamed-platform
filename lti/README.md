@@ -43,7 +43,8 @@ participant's post-test is finished. The gateway:
    that uid, that the facilitator started the session (`started`) and advanced
    the participant's room to stage 2 or later (`rooms/<room>/stage`; a wrap-up
    is never earlier), and that
-   `rooms/<room>/tests/<cid>/post` has a `completedAt` and was not skipped;
+   `rooms/<room>/tests/<cid>/post` has a `completedAt` (written only when the
+   test is finished; a skip writes none);
 4. asks the LMS for an access token (client assertion signed with the tool's
    private key) and posts one score: `Completed`, 1 out of 1.
 

@@ -194,8 +194,12 @@ async function readPostTest(cfg, reg, code, uid, cid, idToken, deps) {
   throw new Refusal(403, "refused", "caller is not in the session");
 }
 
+/* `completedAt` alone decides. The platform writes it only when the test is
+ * finished; skipping writes `skipped: true` and NO completedAt, and that flag
+ * is never cleared, so a participant who skips at first and takes the test
+ * later has both. Excluding `skipped` would lose their completion. */
 function isComplete(post) {
-  return !!post && typeof post === "object" && typeof post.completedAt === "number" && post.skipped !== true;
+  return !!post && typeof post === "object" && typeof post.completedAt === "number";
 }
 
 async function lmsAccessToken(cfg, reg, deps, nowMs) {

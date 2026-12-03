@@ -236,7 +236,7 @@ const REFUSALS = [
   ["a room with no stage at all", 409, { db: db({ "sessions/abc-def/rooms/room1/stage": null }) }],
   ["no post-test at all", 409, { db: db({ [POST]: null }) }],
   ["a post-test started but not finished", 409, { db: db({ [POST]: { startedAt: 5 } }) }],
-  ["a post-test that was skipped", 409, { db: db({ [POST]: { startedAt: 5, completedAt: 6, skipped: true } }) }],
+  ["a post-test that was skipped", 409, { db: db({ [POST]: { startedAt: 5, skipped: true } }) }],
   ["a body that is not JSON", 400, { rawBody: "grant=x" }]
 ];
 
@@ -343,6 +343,14 @@ test("the gateway reaches outside lti/ for exactly one file, which the deploy zi
   const readme = fs.readFileSync(path.join(__dirname, "..", "lti", "README.md"), "utf8");
   assert.match(readme, /proxy\/src\/firebase-jwt\.js/, "the README's zip command must include the file");
   assert.match(readme, /lti\/handler\.handle/, "and the handler path that goes with a repo-root zip");
+});
+
+test("a post-test skipped at first and taken later is a completion", async () => {
+  // Skipping writes `skipped: true` and no completedAt; finishing writes
+  // completedAt and never clears the flag. So completedAt alone decides.
+  const { res, seen } = await complete({ db: db({ [POST]: { startedAt: 5, completedAt: 6, score: 80, skipped: true } }) });
+  assert.strictEqual(res.status, 200);
+  assert.strictEqual(seen.score.length, 1);
 });
 
 /* ── security review ──────────────────────────────────────────────────── */
