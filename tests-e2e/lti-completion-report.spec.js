@@ -17,9 +17,10 @@
  * is under test starts at the post-test card. That enterRoom() itself asks for
  * the report is pinned in tests/lti-completion.test.js.
  *
- * CSP is bypassed for this spec: the gateway's origin is deliberately not in
- * connect-src while the feature is off (tests/lti-completion.test.js pins the
- * URL and the two CSPs to each other).
+ * CSP is bypassed for this spec: the stand-in gateway's origin is not in
+ * connect-src, which names only the deployed one (tests/lti-completion.test.js
+ * pins the URL and the two CSPs to each other). The setting is ALWAYS pinned
+ * here, on or off, so no test can reach the deployed gateway.
  *
  * Registered on the device projects too, per the standing per-device rule.
  */
@@ -47,15 +48,14 @@ const grant = (code) => token({ v: 1, typ: "lti-grant", iss: "https://lms.exampl
   cid: "client-1", sub: "user-1", code: code, lineitem: "https://lms.example/li/1",
   exp: Math.floor(Date.now() / 1000) + 43200 });
 
-/** Pin the gateway setting (or leave firebase-config.js's null) and the token
+/** Pin the gateway setting (to the stand-in, or to null: firebase-config.js
+ *  ships the deployed gateway, which a test must never call) and the token
  *  hook, before any page script runs. Pauses between attempts are shortened. */
 async function configure(page, o) {
   await page.addInitScript(([url, idToken]) => {
-    if (url) {
-      const cfg = { url: url, retryMs: [50, 50] };
-      Object.defineProperty(window, "CANAMED_LTI_GATEWAY",
-        { get: () => cfg, set: () => {}, configurable: true });
-    }
+    const cfg = url ? { url: url, retryMs: [50, 50] } : null;
+    Object.defineProperty(window, "CANAMED_LTI_GATEWAY",
+      { get: () => cfg, set: () => {}, configurable: true });
     window._test_ltiIdToken = () => idToken;
   }, [o.gateway === false ? "" : GATEWAY, ID_TOKEN]);
 }
@@ -221,7 +221,7 @@ test.describe("LTI completion report", () => {
     const code = await createSession(page);
     await launchAndJoin(page, code, true);
     expect(await page.evaluate(() => window.CANAMED_LTI_GATEWAY),
-      "firebase-config.js ships the gateway off").toBeNull();
+      "the gateway setting is pinned off for this test").toBeNull();
     await showPostTest(page);
     await finishPostTest(page);
     await runReporter(page);
