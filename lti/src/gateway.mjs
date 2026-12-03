@@ -175,7 +175,7 @@ async function readState(request, form, cfg, nowMs) {
   const state = form.get("state") || "";
   let st;
   try {
-    st = await verifyHS256(state, cfg.secret, nowMs, "lti-state");
+    st = await verifyHS256(state, cfg.verifySecrets, nowMs, "lti-state");
   } catch (e) {
     throw new HttpError(401, "This launch has expired.", "state: " + e.message);
   }
@@ -300,6 +300,17 @@ async function handleLaunch(request, cfg, deps, nowMs) {
 
 /* ── entry point ──────────────────────────────────────────────────────── */
 
+/* Every answer names the platform's origin, so the host in front of this
+ * function has no missing header to fill with `*`. This restricts which PAGE
+ * may read an answer from a browser and nothing else: an LMS server fetching
+ * /jwks, and the browser navigations to /login and /launch, do not consult
+ * it. /complete sets its own and also REFUSES foreign origins (complete.mjs).
+ * A configuration error has no origin to name and carries none. */
+function withAppOrigin(res, cfg) {
+  if (!res.headers.has("Access-Control-Allow-Origin")) res.headers.set("Access-Control-Allow-Origin", cfg.appOrigin);
+  return res;
+}
+
 function route(request) {
   const path = new URL(request.url).pathname.replace(/\/+$/, "");
   const name = path.slice(path.lastIndexOf("/") + 1);
@@ -311,29 +322,37 @@ function route(request) {
   return name;
 }
 
+async function dispatch(request, cfg, d, nowMs) {
+  const name = route(request);
+  if (name === "jwks") {
+    return new Response(JSON.stringify(cfg.publicJwks), {
+      status: 200,
+      headers: { "Content-Type": "application/json; charset=utf-8", "X-Content-Type-Options": "nosniff" }
+    });
+  }
+  if (name === "login") return handleLogin(request, cfg, Math.floor(nowMs / 1000));
+  if (name === "complete") return handleComplete(request, cfg, d, nowMs);
+  return handleLaunch(request, cfg, d, nowMs);
+}
+
 export async function handleRequest(request, env, deps) {
   const d = deps || {};
   const log = d.log || ((m) => console.error("[lti-gateway] " + m));
+  let cfg = null;
   try {
-    const cfg = loadConfig(env);
+    cfg = loadConfig(env);
     const nowMs = d.now ? d.now() : Date.now();
-    const name = route(request);
-    if (name === "jwks") {
-      return new Response(JSON.stringify(cfg.publicJwks), {
-        status: 200,
-        headers: { "Content-Type": "application/json; charset=utf-8", "X-Content-Type-Options": "nosniff" }
-      });
-    }
-    if (name === "login") return await handleLogin(request, cfg, Math.floor(nowMs / 1000));
-    if (name === "complete") return await handleComplete(request, cfg, d, nowMs);
-    return await handleLaunch(request, cfg, d, nowMs);
+    return withAppOrigin(await dispatch(request, cfg, d, nowMs), cfg);
   } catch (e) {
+    let page;
     if (e instanceof HttpError) {
       // The reason goes to the log; the page says only how to recover.
       log(e.status + " " + e.message);
-      return errorPage(e.status, e.publicMessage);
+      page = errorPage(e.status, e.publicMessage);
+    } else {
+      log(e instanceof ConfigError ? "misconfigured: " + e.message : "unhandled: " + (e && e.message));
+      page = errorPage(500, "CaNaMED is not available through this link at the moment.");
     }
-    log(e instanceof ConfigError ? "misconfigured: " + e.message : "unhandled: " + (e && e.message));
-    return errorPage(500, "CaNaMED is not available through this link at the moment.");
+    return cfg ? withAppOrigin(page, cfg) : page;
   }
 }

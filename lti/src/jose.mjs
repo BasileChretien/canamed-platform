@@ -80,13 +80,25 @@ export async function signHS256(payload, secret) {
  *
  * `expectedTyp` is REQUIRED. One secret signs the state, the launch ticket
  * and the completion grant, and a state can be had by anyone from /login; the
- * type is what stops one being accepted where another is expected. */
+ * type is what stops one being accepted where another is expected.
+ *
+ * `secret` is one secret or a list of them: while the state secret is being
+ * rotated, tokens signed with the retired one are accepted until they expire
+ * (config.mjs, LTI_STATE_SECRET_PREVIOUS). An empty list accepts nothing. */
 export async function verifyHS256(token, secret, nowMs, expectedTyp) {
   if (typeof expectedTyp !== "string" || !expectedTyp) throw new Error("no token type requested");
+  const secrets = Array.isArray(secret) ? secret : [secret];
+  if (secrets.some((s) => typeof s !== "string" || !s)) throw new Error("no verification secret");
   const t = splitJwt(token);
   if (t.header.alg !== "HS256") throw new Error("unexpected token alg");
-  // crypto.subtle.verify compares in constant time.
-  const ok = await crypto.subtle.verify("HMAC", await hmacKey(secret, "verify"), t.signature, t.signingInput);
+  let ok = false;
+  for (const s of secrets) {
+    // crypto.subtle.verify compares in constant time.
+    if (await crypto.subtle.verify("HMAC", await hmacKey(s, "verify"), t.signature, t.signingInput)) {
+      ok = true;
+      break;
+    }
+  }
   if (!ok) throw new Error("bad token signature");
   if (t.payload.typ !== expectedTyp) throw new Error("unexpected token type");
   if (typeof t.payload.exp !== "number") throw new Error("token has no expiry");
