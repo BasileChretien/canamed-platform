@@ -1219,3 +1219,15 @@ test("a Retry that succeeds puts the first sentence back, for the next time it i
   await r.answer("teaching");
   assert.strictEqual(r.state().text, first, 'a later first failure would have opened with "Still could not load…"');
 });
+
+test("the browser is told not to restore the consent boxes on a reload", () => {
+  /* Firefox restores a ticked checkbox across a reload by itself. A consent
+     box must be ticked by the participant, or restored by autoResume() from
+     their saved answer for the notice version in force: never by the browser. */
+  const html = read(P, "index.html");
+  for (const id of ["consent-workshop", "consent-research", "consent-transcript"]) {
+    const tag = new RegExp('<input[^>]*id="' + id + '"[^>]*>').exec(html);
+    assert.ok(tag, "#" + id + " is no longer in index.html");
+    assert.match(tag[0], /autocomplete="off"/, "#" + id + " may be re-ticked by the browser on reload");
+  }
+});
