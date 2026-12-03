@@ -3283,16 +3283,19 @@ function initLobby() {
   const retry = el("purpose-retry");
   if (retry) retry.onclick = () => {
     const box = retry.parentNode, msg = box.firstElementChild;
-    const busy = on => {
-      retry.disabled = on;
-      box.setAttribute("aria-busy", on);
-      msg.textContent = msg.dataset[on ? "busy" : "again"];
+    if (!msg.dataset.first) msg.dataset.first = msg.textContent;
+    const show = k => {
+      retry.disabled = k === "busy";
+      box.setAttribute("aria-busy", k === "busy");
+      msg.textContent = msg.dataset[k];
     };
-    busy(true);
-    readSessionPurpose(sessionNum, 2).then(v => {
+    show("busy");
+    // A read on a dropped connection never settles: after 8 s it has failed.
+    Promise.race([readSessionPurpose(sessionNum, 2),
+      new Promise(r => setTimeout(r, 8000, false))]).then(v => {
       setSessionPurpose(v);
       refreshJoinBtnState();
-      busy(false);
+      show(sessionPurpose ? "first" : "again");
       if (sessionPurpose) autoResume(!!_ltiPendingGrant);
     });
   };

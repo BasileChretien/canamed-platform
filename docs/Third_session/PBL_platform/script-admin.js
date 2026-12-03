@@ -120,12 +120,13 @@ function enterAdminApp() {
   el("admin-app").classList.remove("hidden");
   /* Read the purpose again now that this facilitator is a member of the
      session: the read made on the way in runs before the membership claim.
-     A read that fails HERE leaves a purpose already known in place: it is this
-     session's (set on the way in), and one failed read does not unlearn it. */
+     A purpose never changes, so one already known (set on the way in) is kept
+     unless this read says "teaching": a failed read (false), and the null that
+     both an absent purpose and a refused probe give, do not unlearn it. */
   paintResearchExports();
   if (typeof readSessionPurpose === "function" && db && sessionNum) {
     readSessionPurpose(sessionNum, 2).then(v => {
-      if (v !== false || !sessionPurpose) setSessionPurpose(v);
+      if (v === "teaching" || !sessionPurpose) setSessionPurpose(v);
       paintResearchExports();
     });
   }

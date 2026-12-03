@@ -271,9 +271,20 @@ test("entering a session hands the purpose it was given to the content load, rea
   ]));
 });
 
-test("the dashboard's own re-read does not unlearn a purpose already known", () => {
+test("the dashboard's own re-read never turns a known teaching session into a research one", () => {
+  /* readSessionPurpose() gives false for a failed read, and null both for an
+     absent purpose and for a refused probe. A purpose cannot change, so only
+     "teaching" may replace one already known. */
   const admin = read(P, "script-admin.js");
-  assert.match(admin, /readSessionPurpose\(sessionNum, 2\)\.then\(v => \{\s*if \(v !== false \|\| !sessionPurpose\) setSessionPurpose\(v\);\s*paintResearchExports\(\);\s*\}\);/);
+  const m = /readSessionPurpose\(sessionNum, 2\)\.then\(v => \{\s*if \((.+)\) setSessionPurpose\(v\);\s*paintResearchExports\(\);\s*\}\);/.exec(admin);
+  assert.ok(m, "enterAdminApp() no longer guards its second purpose read");
+  // eslint-disable-next-line no-new-func
+  const taken = (v, sessionPurpose) => !!new Function("v", "sessionPurpose", "return (" + m[1] + ");")(v, sessionPurpose);
+  for (const v of [false, null, undefined, "research", ""]) {
+    assert.strictEqual(taken(v, "teaching"), false, "a read of " + JSON.stringify(v) + " unlearned a teaching session");
+  }
+  assert.strictEqual(taken("teaching", "research"), true, "a later read of teaching must be taken");
+  assert.strictEqual(taken(null, ""), true, "with nothing known, the read is taken");
 });
 
 // ==================================================== the page, for 2 to 5
@@ -432,6 +443,7 @@ function retryControl(o) {
   const retry = fakeNode("purpose-retry");
   retry.parentNode = box;
   const log = [];
+  const timers = [];
   let settle;
   const sandbox = {
     el: (id) => (id === "purpose-retry" ? retry : null),
@@ -440,14 +452,16 @@ function retryControl(o) {
     setSessionPurpose: (v) => { sandbox.sessionPurpose = lib.sessionPurposeOf(v); log.push(["set", v]); },
     refreshJoinBtnState: () => log.push(["join-button"]),
     autoResume: (confirmFirst) => log.push(["autoResume", confirmFirst]),
+    setTimeout: (fn, ms, arg) => { timers.push({ ms, fire: () => fn(arg) }); },
     Promise
   };
   vm.createContext(sandbox);
   vm.runInContext(handler, sandbox);
   assert.strictEqual(typeof retry.onclick, "function");
   const state = () => ({ disabled: retry.disabled, busy: box.attrs["aria-busy"], text: msg.textContent });
-  return { log, state, click: () => retry.onclick(),
-    answer: async (v) => { settle(v); await new Promise((r) => setImmediate(r)); } };
+  return { log, state, timers, click: () => retry.onclick(),
+    answer: async (v) => { settle(v); await new Promise((r) => setImmediate(r)); },
+    timeOut: async () => { timers[timers.length - 1].fire(); await new Promise((r) => setImmediate(r)); } };
 }
 
 test("Retry shows that it is working: its button is disabled and the message is busy while the read runs", async () => {
@@ -1182,4 +1196,26 @@ test("the account dialog labels a teaching session's button as a deletion reques
      passed on to the flow. Only an entry that SAYS teaching (a boolean true). */
   assert.match(ui, /const deletion = it\.teaching === true;\s*if \(deletion\) \{\s*wd\.textContent = t\("data-rights\.delete-btn"\);\s*wd\.lang = CanamedI18n\.langOf\("data-rights\.delete-btn"\);\s*\}/);
   assert.match(ui, /runWithdrawalFlow\(it\.code, el\("account-action-hint"\), deletion\);/);
+});
+
+test("a Retry whose read never settles gives the button back after its time limit", async () => {
+  /* A realtime once() on a dropped connection never resolves. Without a limit
+     the button stayed disabled on "Trying again…" until the network returned. */
+  const r = retryControl({});
+  r.click();
+  assert.strictEqual(r.timers.length, 1, "the retry arms no time limit");
+  assert.ok(r.timers[0].ms >= 3000 && r.timers[0].ms <= 15000, "limit of " + r.timers[0].ms + " ms");
+  await r.timeOut();
+  assert.deepStrictEqual(r.state(), { disabled: false, busy: false, text: "Still could not load this session's settings." });
+  assert.deepStrictEqual(plain(r.log), [["read", "abc-def", 2], ["set", false], ["join-button"]]);
+});
+
+test("a Retry that succeeds puts the first sentence back, for the next time it is shown", async () => {
+  const first = "Could not load this session's settings. Check your connection and try again.";
+  const r = retryControl({});
+  r.click();
+  await r.answer(false);
+  r.click();
+  await r.answer("teaching");
+  assert.strictEqual(r.state().text, first, 'a later first failure would have opened with "Still could not load…"');
 });
