@@ -88,9 +88,18 @@ function readCompletion(e, publicJwks) {
   if (!/^[a-z0-9-]{4,40}$/.test(String(e.FIREBASE_PROJECT_ID))) throw new ConfigError("FIREBASE_PROJECT_ID is not a project id");
   const db = httpsUrl(e.RTDB_URL, "RTDB_URL");
   if (db.pathname !== "/" || db.search || db.hash) throw new ConfigError("RTDB_URL must be a bare origin");
-  // The LMS finds the verifying key by this id in the published key set.
-  const kid = jwk.kid || publicJwks.keys[0].kid;
-  if (typeof kid !== "string" || !kid) throw new ConfigError("the tool's key has no kid");
+  // Participants' sign-in tokens are sent to this host: a typo must not
+  // send them to a third party.
+  if (!/\.(firebasedatabase\.app|firebaseio\.com)$/.test(db.hostname)) {
+    throw new ConfigError("RTDB_URL is not a Firebase Realtime Database host");
+  }
+  /* The LMS verifies our assertion with a key from the PUBLISHED set, found
+   * by its id. So the id must be that of the published key which really is
+   * this private key's other half, or every report would be rejected. */
+  const published = publicJwks.keys.find((k) => k && k.n === jwk.n && k.e === jwk.e);
+  if (!published) throw new ConfigError("LTI_PRIVATE_JWK has no matching key in LTI_PUBLIC_JWKS");
+  const kid = published.kid;
+  if (typeof kid !== "string" || !kid) throw new ConfigError("the tool's published key has no kid");
   return { privateJwk: jwk, kid, projectId: String(e.FIREBASE_PROJECT_ID), rtdbUrl: db.origin };
 }
 

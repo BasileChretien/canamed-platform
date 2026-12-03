@@ -36,6 +36,7 @@
 
 import { ConfigError, loadConfig, findRegistration } from "./config.mjs";
 import { handleComplete } from "./complete.mjs";
+export { _resetLmsTokenCache } from "./complete.mjs";
 import { b64urlEncode, sha256b64url, signHS256, verifyHS256, verifyRS256 } from "./jose.mjs";
 
 const CLAIM = "https://purl.imsglobal.org/spec/lti/claim/";

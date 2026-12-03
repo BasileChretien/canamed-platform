@@ -78,6 +78,8 @@ function db(over) {
   return Object.assign({
     "sessions/abc-def/roomOf/uid-aiko": { room: "room1" },
     "sessions/abc-def/clientMapping/cid-123": UID,
+    "sessions/abc-def/started": true,
+    "sessions/abc-def/rooms/room1/stage": 2,
     "sessions/abc-def/rooms/room1/tests/cid-123/post": { startedAt: NOW - 60000, completedAt: NOW - 1000 }
   }, over);
 }
@@ -86,10 +88,10 @@ function db(over) {
 function deps(opts) {
   const o = opts || {};
   const data = o.db || db();
-  const seen = { rtdb: [], token: [], score: [] };
+  const seen = { rtdb: [], token: [], score: [], log: [] };
   return {
     seen,
-    log: () => {},
+    log: (m) => { seen.log.push(String(m)); },
     now: () => NOW,
     verifyIdToken: o.verify || (async (t) => {
       if (t !== ID_TOKEN) throw new Error("bad token");
@@ -100,6 +102,8 @@ function deps(opts) {
       if (u.origin === RTDB) {
         const path = decodeURIComponent(u.pathname.replace(/^\//, "").replace(/\.json$/, ""));
         seen.rtdb.push({ path, auth: u.searchParams.get("auth"), init });
+        if (o.dbThrows) throw new Error("error sending request for url (" + String(url) + ")");
+        if (o.dbStatus) return new Response("{}", { status: o.dbStatus });
         const v = Object.prototype.hasOwnProperty.call(data, path) ? data[path] : null;
         return new Response(JSON.stringify(v), { status: 200 });
       }
@@ -120,6 +124,7 @@ function deps(opts) {
 
 async function complete(opts) {
   const o = opts || {};
+  if (!o.keepTokenCache) gw._resetLmsTokenCache();
   const d = o.deps || deps(o);
   const body = Object.assign({ grant: o.grant || await grantToken(o.grantOver), idToken: ID_TOKEN, cid: CID }, o.body);
   const res = await gw.handleRequest(new Request(BASE + "/complete", {
@@ -146,6 +151,8 @@ test("every database read is made with the participant's own token", async () =>
   assert.deepStrictEqual(seen.rtdb.map((r) => r.path), [
     "sessions/abc-def/roomOf/uid-aiko",
     "sessions/abc-def/clientMapping/cid-123",
+    "sessions/abc-def/started",
+    "sessions/abc-def/rooms/room1/stage",
     "sessions/abc-def/rooms/room1/tests/cid-123/post"
   ]);
   for (const r of seen.rtdb) {
@@ -198,6 +205,8 @@ test("a registration bound to an org reads that org's sessions", async () => {
   const data = {
     "orgs/lyon-tokyo/sessions/abc-def/roomOf/uid-aiko": { room: "room1" },
     "orgs/lyon-tokyo/sessions/abc-def/clientMapping/cid-123": UID,
+    "orgs/lyon-tokyo/sessions/abc-def/started": true,
+    "orgs/lyon-tokyo/sessions/abc-def/rooms/room1/stage": 2,
     "orgs/lyon-tokyo/sessions/abc-def/rooms/room1/tests/cid-123/post": { startedAt: 1, completedAt: 2 }
   };
   const { res, seen } = await complete({ env: e, db: data });
@@ -220,6 +229,11 @@ const REFUSALS = [
   ["a participant id that belongs to someone else", 403, { db: db({ "sessions/abc-def/clientMapping/cid-123": "uid-other" }) }],
   ["a participant id nobody owns", 403, { db: db({ "sessions/abc-def/clientMapping/cid-123": null }) }],
   ["a room name that is not a room name", 403, { db: db({ "sessions/abc-def/roomOf/uid-aiko": { room: "../../x" } }) }],
+  ["a session the facilitator never started", 409, { db: db({ "sessions/abc-def/started": null }) }],
+  ["a session whose started flag is not true", 409, { db: db({ "sessions/abc-def/started": false }) }],
+  ["a room the facilitator never advanced", 409, { db: db({ "sessions/abc-def/rooms/room1/stage": 0 }) }],
+  ["a room still in its first section", 409, { db: db({ "sessions/abc-def/rooms/room1/stage": 1 }) }],
+  ["a room with no stage at all", 409, { db: db({ "sessions/abc-def/rooms/room1/stage": null }) }],
   ["no post-test at all", 409, { db: db({ [POST]: null }) }],
   ["a post-test started but not finished", 409, { db: db({ [POST]: { startedAt: 5 } }) }],
   ["a post-test that was skipped", 409, { db: db({ [POST]: { startedAt: 5, completedAt: 6, skipped: true } }) }],
@@ -274,7 +288,9 @@ for (const [label, over] of [
   ["only some of the completion settings", { RTDB_URL: undefined }],
   ["a public key where the private key belongs", { LTI_PRIVATE_JWK: "PUBLIC" }],
   ["a database URL that is not https", { RTDB_URL: "http://example-rtdb.firebasedatabase.app" }],
-  ["a database URL with a path", { RTDB_URL: RTDB + "/sessions" }]
+  ["a database URL with a path", { RTDB_URL: RTDB + "/sessions" }],
+  ["a database URL that is not a Firebase database host", { RTDB_URL: "https://rtdb.example.test" }],
+  ["a private key whose public half is not published", { LTI_PUBLIC_JWKS: JSON.stringify({ keys: [{ kty: "RSA", n: "abc", e: "AQAB", kid: "other" }] }) }]
 ]) {
   test("misconfiguration is refused for the whole gateway: " + label, async () => {
     const o = Object.assign({}, over);
@@ -327,4 +343,74 @@ test("the gateway reaches outside lti/ for exactly one file, which the deploy zi
   const readme = fs.readFileSync(path.join(__dirname, "..", "lti", "README.md"), "utf8");
   assert.match(readme, /proxy\/src\/firebase-jwt\.js/, "the README's zip command must include the file");
   assert.match(readme, /lti\/handler\.handle/, "and the handler path that goes with a repo-root zip");
+});
+
+/* ── security review ──────────────────────────────────────────────────── */
+
+test("the key id sent to the LMS is the one of the published key that matches the private key", async () => {
+  const decoy = { kty: "RSA", n: "abc", e: "AQAB", kid: "decoy-first" };
+  const e = env({ LTI_PUBLIC_JWKS: JSON.stringify({ keys: [decoy, toolPublicJwk] }) });
+  const { res, seen } = await complete({ env: e });
+  assert.strictEqual(res.status, 200);
+  const header = JSON.parse(Buffer.from(seen.token[0].form.get("client_assertion").split(".")[0], "base64url").toString());
+  assert.strictEqual(header.kid, "tool-1");
+});
+
+test("the LMS access token is reused until it nears expiry, then asked for again", async () => {
+  gw._resetLmsTokenCache();
+  let now = NOW;
+  const d = deps();
+  d.now = () => now;
+  const first = await complete({ deps: d, keepTokenCache: true });
+  const second = await complete({ deps: d, keepTokenCache: true, grant: await grantToken() });
+  assert.deepStrictEqual([first.res.status, second.res.status], [200, 200]);
+  assert.strictEqual(d.seen.token.length, 1, "a second report must not ask the LMS for a new token");
+  assert.strictEqual(d.seen.score.length, 2);
+  now = NOW + 3590 * 1000;   // inside the last minute of a one-hour token
+  const third = await complete({ deps: d, keepTokenCache: true, grant: await jose.signHS256({
+    v: 1, typ: "lti-grant", iss: ISS, cid: CLIENT, sub: "lms-user-42", code: "abc-def",
+    lineitem: LINEITEM, exp: Math.floor(now / 1000) + 60 }, SECRET), db: undefined });
+  assert.strictEqual(third.res.status, 200);
+  assert.strictEqual(d.seen.token.length, 2);
+  gw._resetLmsTokenCache();
+});
+
+test("a refused token request is not remembered as a token", async () => {
+  gw._resetLmsTokenCache();
+  const bad = await complete({ tokenStatus: 500, keepTokenCache: true });
+  assert.strictEqual(bad.res.status, 502);
+  const good = await complete({ keepTokenCache: true });
+  assert.strictEqual(good.res.status, 200);
+  assert.strictEqual(good.seen.token.length, 1);
+});
+
+test("a database that is down is an outage, not a refusal", async () => {
+  const down = await complete({ dbStatus: 503 });
+  assert.strictEqual(down.res.status, 502);
+  assert.deepStrictEqual(down.json, { ok: false, status: "unavailable" });
+  assert.strictEqual(down.seen.score.length, 0);
+  // The allow leg of the distinction: "you may not read it" is still a refusal.
+  const denied = await complete({ dbStatus: 401 });
+  assert.strictEqual(denied.res.status, 403);
+});
+
+test("the sign-in token never reaches the log, even when the runtime puts the URL in the error", async () => {
+  const { res, seen } = await complete({ dbThrows: true });
+  assert.strictEqual(res.status, 502);
+  assert.ok(seen.log.length > 0, "the failure must still be logged");
+  for (const line of seen.log) assert.ok(!line.includes(ID_TOKEN), "logged: " + line);
+});
+
+test("a body with no declared length is not read past the cap", async () => {
+  gw._resetLmsTokenCache();
+  let pulled = 0;
+  const chunk = new TextEncoder().encode("a".repeat(8 * 1024));
+  const body = new ReadableStream({
+    pull(c) { pulled += chunk.length; if (pulled > 2 * 1024 * 1024) c.close(); else c.enqueue(chunk); }
+  });
+  const res = await gw.handleRequest(new Request(BASE + "/complete", {
+    method: "POST", headers: { "content-type": "application/json", origin: APP }, body, duplex: "half"
+  }), env(), deps());
+  assert.strictEqual(res.status, 413);
+  assert.ok(pulled <= 128 * 1024, "read " + pulled + " bytes");
 });

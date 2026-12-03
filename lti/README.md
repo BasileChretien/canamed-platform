@@ -40,8 +40,10 @@ participant's post-test is finished. The gateway:
 1. verifies the grant it issued at launch (LMS user, session code, line item);
 2. verifies the Firebase sign-in token, which gives the uid;
 3. reads, **with the participant's own token**, that `clientMapping/<cid>` is
-   that uid and that `rooms/<room>/tests/<cid>/post` has a `completedAt` and
-   was not skipped;
+   that uid, that the facilitator started the session (`started`) and advanced
+   the participant's room to stage 2 or later (`rooms/<room>/stage`; a wrap-up
+   is never earlier), and that
+   `rooms/<room>/tests/<cid>/post` has a `completedAt` and was not skipped;
 4. asks the LMS for an access token (client assertion signed with the tool's
    private key) and posts one score: `Completed`, 1 out of 1.
 
@@ -51,7 +53,16 @@ The LMS gets a completion mark, never a test score. Answers are
 In the LMS, set the activity to complete **on receiving a grade**.
 
 Only the platform's origin may call it from a browser. A finished participant
-can call it repeatedly; that repeats the same report.
+can call it repeatedly; that repeats the same report (the LMS access token is
+reused, not requested each time).
+
+**The mark is partly self-attested.** `started` and the room's stage can only
+be written by the facilitator, so a completion needs a session the facilitator
+really ran. The post-test record itself is written by the participant's own
+browser: a student of the course, in such a session, could mark their post-test
+finished without answering it. The grant is also a bearer token: a finished
+participant of the same session who got hold of a classmate's grant could
+report for them. Use the mark as attendance, not as assessment.
 
 ## What it does not do
 

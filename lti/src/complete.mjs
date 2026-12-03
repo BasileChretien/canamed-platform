@@ -10,21 +10,42 @@
  *   cid       the participant's id inside the session. Checked against the
  *             DATABASE: clientMapping/<cid> must be this uid.
  *
- * Whether the post-test is finished is then read from the database with the
- * PARTICIPANT'S OWN token, as proxy/src/handler.js reads room membership: the
- * gateway holds no Google credential, and the value still comes from the
- * database, never from the request. A caller can only report themselves, and
- * only once the database says they are done.
+ * Everything else is read from the database with the PARTICIPANT'S OWN token,
+ * as proxy/src/handler.js reads room membership: the gateway holds no Google
+ * credential, and the values come from the database, never from the request.
+ *
+ * ── WHAT THE DATABASE CAN AND CANNOT VOUCH FOR ───────────────────────────
+ * A participant writes their own membership, room claim, client mapping and
+ * post-test record: the rules let them, and nothing in the post-test record
+ * proves the workshop happened. On those alone, anyone holding a grant could
+ * invent a session and declare themselves finished. So two values that ONLY
+ * THE FACILITATOR can write are required as well:
+ *
+ *   started          the facilitator started the session
+ *   rooms/<r>/stage  the facilitator advanced this participant's room to
+ *                    stage 2 or later (the earliest a wrap-up can be)
+ *
+ * What remains is self-attested and is documented as such: a student of the
+ * course, in a session their facilitator really ran, can mark their own
+ * post-test finished without answering it, once their room is past its first
+ * section. Closing that needs the rules to tie `completedAt` to answers, or a
+ * facilitator-written stamp.
+ *
+ * The grant is a bearer token: it is not tied to a Firebase uid, because
+ * there is none at launch. Any finished participant of the SAME session who
+ * obtained another student's grant could report for that student. The
+ * platform keeps the grant out of the address bar and in sessionStorage only.
  *
  * The LMS receives a completion mark and no score: 1 out of 1, "Completed".
  *
- * What this does not bound: a finished participant may call it repeatedly, and
- * each call is two requests to the LMS. Reporting is idempotent, and there is
- * no free store here to count calls in.
+ * What this does not bound: a finished participant may call it repeatedly.
+ * Each call posts the same score again; the LMS access token is reused, so
+ * the token endpoint is not asked each time. There is no free store here to
+ * count calls in.
  */
 
 import { findRegistration } from "./config.mjs";
-import { b64urlEncode, signRS256, verifyHS256 } from "./jose.mjs";
+import { b64urlEncode, readCapped, signRS256, verifyHS256 } from "./jose.mjs";
 import { verifyFirebaseIdToken } from "../../proxy/src/firebase-jwt.js";
 
 const SCORE_SCOPE = "https://purl.imsglobal.org/spec/lti-ags/scope/score";
@@ -34,9 +55,24 @@ const SCORE_TYPE = "application/vnd.ims.lis.v1.score+json";
 const MAX_BODY_BYTES = 16 * 1024;
 const FETCH_TIMEOUT_MS = 8000;
 const ASSERTION_TTL_S = 300;
+const TOKEN_MAX_BYTES = 16 * 1024;
+const TOKEN_EARLY_MS = 60 * 1000;      // stop using a token a minute before it lapses
+const TOKEN_DEFAULT_TTL_S = 300;       // when the LMS does not say
+const _tokenCache = new Map();         // clientId + tokenUrl -> { token, expiresAt }
+
+/* Exposed for tests: a module-level cache is otherwise invisible state. */
+export function _resetLmsTokenCache() {
+  _tokenCache.clear();
+}
 const CID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 const ROOM_RE = /^[A-Za-z0-9_-]{1,40}$/;
 const UNDASHED_CODE_RE = /^[a-z0-9]{6}$/;
+/* Stages are Welcome (0), one per section, then Wrap-up, where the post-test
+ * is. The number of sections is worked out in the browser along several
+ * paths, and mirroring that here would silently refuse whole classes the day
+ * it drifted. What holds for EVERY session is that Wrap-up is stage 2 or
+ * later, so that is the floor required of the facilitator-written stage. */
+const MIN_FINAL_STAGE = 2;
 
 class Refusal extends Error {
   constructor(http, status, detail) {
@@ -69,8 +105,13 @@ function reply(http, body, cors) {
 
 async function readBody(request) {
   if (Number(request.headers.get("content-length")) > MAX_BODY_BYTES) throw new Refusal(413, "refused", "body too large");
-  const text = await request.text();
-  if (new TextEncoder().encode(text).length > MAX_BODY_BYTES) throw new Refusal(413, "refused", "body too large");
+  let text;
+  try {
+    // Stops reading at the cap: a body with no declared length is not buffered whole.
+    text = await readCapped(request, MAX_BODY_BYTES, "body too large");
+  } catch (_e) {
+    throw new Refusal(413, "refused", "body too large");
+  }
   let body;
   try { body = JSON.parse(text); } catch (_e) { throw new Refusal(400, "refused", "body is not JSON"); }
   if (!body || typeof body !== "object") throw new Refusal(400, "refused", "body is not an object");
@@ -111,7 +152,10 @@ function bounded(init) {
 }
 
 /* Reads one node as the participant. A refused or missing read is `null`:
- * "you may not see it" and "it is not there" are the same answer here. */
+ * "you may not see it" and "it is not there" are the same answer here. A
+ * database that is DOWN is different: that is an outage to retry, not a
+ * refusal. The URL carries the sign-in token, and some runtimes put the URL
+ * in a fetch error's message, so only the error's NAME is ever logged. */
 async function dbGet(cfg, path, idToken, deps) {
   const url = cfg.completion.rtdbUrl + "/" + path.split("/").map(encodeURIComponent).join("/") +
     ".json?auth=" + encodeURIComponent(idToken);
@@ -119,9 +163,10 @@ async function dbGet(cfg, path, idToken, deps) {
   try {
     res = await (deps.fetch || fetch)(url, bounded({ method: "GET" }));
   } catch (e) {
-    throw new Refusal(502, "unavailable", "database unreachable: " + e.message);
+    throw new Refusal(502, "unavailable", "database unreachable (" + ((e && e.name) || "error") + ")");
   }
-  if (!res.ok) return null;
+  if (res.status === 401 || res.status === 403 || res.status === 404) return null;
+  if (!res.ok) throw new Refusal(502, "unavailable", "database HTTP " + res.status);
   try { return await res.json(); } catch (_e) { return null; }
 }
 
@@ -140,6 +185,10 @@ async function readPostTest(cfg, reg, code, uid, cid, idToken, deps) {
     if (typeof room !== "string" || !ROOM_RE.test(room)) throw new Refusal(403, "refused", "room claim is not a room");
     const owner = await dbGet(cfg, root + "/clientMapping/" + cid, idToken, deps);
     if (owner !== uid) throw new Refusal(403, "refused", "cid does not belong to the caller");
+    // Facilitator-written evidence first; see the header.
+    const started = await dbGet(cfg, root + "/started", idToken, deps);
+    const stage = await dbGet(cfg, root + "/rooms/" + room + "/stage", idToken, deps);
+    if (started !== true || typeof stage !== "number" || stage < MIN_FINAL_STAGE) return null;
     return dbGet(cfg, root + "/rooms/" + room + "/tests/" + cid + "/post", idToken, deps);
   }
   throw new Refusal(403, "refused", "caller is not in the session");
@@ -149,8 +198,15 @@ function isComplete(post) {
   return !!post && typeof post === "object" && typeof post.completedAt === "number" && post.skipped !== true;
 }
 
-async function lmsAccessToken(cfg, reg, deps, nowS) {
+async function lmsAccessToken(cfg, reg, deps, nowMs) {
   const c = cfg.completion;
+  const nowS = Math.floor(nowMs / 1000);
+  /* Reused across reports: asking the LMS for a token on every call would let
+   * one participant looping this endpoint get the tool's client throttled or
+   * locked, and reporting would then fail for the whole class. */
+  const cacheKey = reg.clientId + " " + reg.tokenUrl;
+  const hit = _tokenCache.get(cacheKey);
+  if (hit && nowMs < hit.expiresAt - TOKEN_EARLY_MS) return hit.token;
   const assertion = await signRS256({
     iss: reg.clientId, sub: reg.clientId, aud: reg.tokenUrl,
     iat: nowS, exp: nowS + ASSERTION_TTL_S,
@@ -164,8 +220,10 @@ async function lmsAccessToken(cfg, reg, deps, nowS) {
     method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: form.toString()
   }));
   if (!res.ok) throw new Error("token endpoint HTTP " + res.status);
-  const body = await res.json();
+  const body = JSON.parse(await readCapped(res, TOKEN_MAX_BYTES, "token response too large"));
   if (!body || typeof body.access_token !== "string" || !body.access_token) throw new Error("no access token");
+  const ttlS = typeof body.expires_in === "number" && body.expires_in > 0 ? body.expires_in : TOKEN_DEFAULT_TTL_S;
+  _tokenCache.set(cacheKey, { token: body.access_token, expiresAt: nowMs + ttlS * 1000 });
   return body.access_token;
 }
 
@@ -177,7 +235,7 @@ function scoresUrl(lineitem) {
 
 async function reportToLms(cfg, reg, grant, deps, nowMs) {
   try {
-    const token = await lmsAccessToken(cfg, reg, deps, Math.floor(nowMs / 1000));
+    const token = await lmsAccessToken(cfg, reg, deps, nowMs);
     const res = await (deps.fetch || fetch)(scoresUrl(grant.lineitem), bounded({
       method: "POST",
       headers: { Authorization: "Bearer " + token, "Content-Type": SCORE_TYPE },
@@ -189,7 +247,9 @@ async function reportToLms(cfg, reg, grant, deps, nowMs) {
     }));
     if (!res.ok) throw new Error("score endpoint HTTP " + res.status);
   } catch (e) {
-    throw new Refusal(502, "lms-unavailable", "LMS: " + e.message);
+    // A token the LMS now rejects must not be served again from the cache.
+    _tokenCache.delete(reg.clientId + " " + reg.tokenUrl);
+    throw new Refusal(502, "lms-unavailable", "LMS: " + ((e && e.name === "Error" && e.message) || (e && e.name) || "error"));
   }
 }
 

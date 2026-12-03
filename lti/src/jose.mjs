@@ -94,8 +94,6 @@ export async function verifyHS256(token, secret, nowMs, expectedTyp) {
   return t.payload;
 }
 
-/* Reads at most `max` bytes and then stops the transfer. Checking the length
- * after res.text() would have buffered the whole body first. */
 /* Signs with the tool's own private key: the client assertion the LMS asks
  * for before it will issue an access token. */
 export async function signRS256(payload, privateJwk, kid) {
@@ -107,10 +105,13 @@ export async function signRS256(payload, privateJwk, kid) {
   return head + "." + body + "." + b64urlEncode(new Uint8Array(sig));
 }
 
-async function readCapped(res, max) {
+/* Reads at most `max` bytes and then stops the transfer. Checking the length
+ * after res.text() would have buffered the whole body first. */
+export async function readCapped(res, max, tooLarge) {
+  const msg = tooLarge || "platform key set is too large";
   if (!res.body || !res.body.getReader) {
     const text = await res.text();
-    if (enc.encode(text).length > max) throw new Error("platform key set is too large");
+    if (enc.encode(text).length > max) throw new Error(msg);
     return text;
   }
   const reader = res.body.getReader();
@@ -122,7 +123,7 @@ async function readCapped(res, max) {
     total += value.length;
     if (total > max) {
       await reader.cancel();
-      throw new Error("platform key set is too large");
+      throw new Error(msg);
     }
     chunks.push(value);
   }

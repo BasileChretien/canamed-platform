@@ -4,10 +4,11 @@
  * `fr-par` keeps the launch (which carries an LMS user id, and a first name
  * where a registration opts in) inside the EEA.
  *
- * This file sits at the root of lti/ and is CommonJS, the core under src/ is
- * ESM (.mjs), and nothing is imported from outside this directory. So the
- * deployment package is simply a zip of lti/, with the function's handler set
- * to `handler.handle`. No build step.
+ * This file is CommonJS and the core under src/ is ESM (.mjs). The core
+ * imports ONE file from outside this directory, proxy/src/firebase-jwt.js, so
+ * the deployment package is zipped from the REPOSITORY ROOT and the function's
+ * handler is `lti/handler.handle`. No build step; see README.md for the zip
+ * command.
  *
  * Unlike the proxy's adapter, this one must carry the QUERY STRING (the OIDC
  * login arrives as GET parameters) and pass Location and Set-Cookie back.
