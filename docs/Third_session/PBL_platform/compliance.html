@@ -44,7 +44,7 @@
     <li><strong>No email:</strong> the platform itself sends no email. Any follow-up — such as the link to the optional retention self-check — is shared by the session's facilitator through their own channels.</li>
     <li><strong>Retention &amp; rights:</strong> session data is retained per the documented retention policy and can be exported (right of access) or deleted on request. See the <a href="privacy.html">privacy notice</a> for the full statement, contacts and your rights under GDPR / APPI.</li>
     <li><strong>Residency:</strong> the database is Google Firebase Realtime Database in Belgium (<code>europe-west1</code>). Firebase Hosting, Firebase Authentication and the Firebase code served from <code>www.gstatic.com</code> run on Google's worldwide network.</li>
-    <li><strong>LMS route (LTI 1.3):</strong> a gateway on Scaleway in Paris, which stores nothing, lets an LMS open a session and receive a completion mark (1/1) after the post-test. It receives an opaque LMS user identifier, never an e-mail address. See section 19 of the privacy notice.</li>
+    <li><strong>LMS route (LTI 1.3):</strong> a gateway on Scaleway in Paris, which stores nothing, lets an LMS open a session and receive a completion mark (1/1) after the post-test. It uses an opaque LMS user identifier. If the LMS includes a name or an e-mail address in its launch message, the gateway does not use or keep it. See section 19 of the privacy notice.</li>
   </ul>
 
   <h2>Security</h2>

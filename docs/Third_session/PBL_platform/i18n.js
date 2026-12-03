@@ -1175,6 +1175,12 @@
             break;
           }
         }
+        /* Only the prefilled PAIR is recognised. A session made before
+           2026-12 by a facilitator with a saved profile stored that profile's
+           university alone ("Nagoya University"), and still renders it as a
+           named controller: the same string is a legitimate value for an
+           institution running its own course activity, so it cannot be
+           told apart here. */
         if (named && LEGACY_CONTROLLER_PLAIN.indexOf(lc) >= 0) named = "";
       }
       let clause;
