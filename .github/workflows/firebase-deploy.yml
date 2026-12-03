@@ -264,7 +264,7 @@ jobs:
       cancel-in-progress: true
     steps:
       - name: Check out the repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # Pin to the gated commit. Without this, a workflow_run build checks
           # out main's head — which can be a NEWER, ungated commit — so we would
@@ -275,7 +275,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up Node.js
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 20
           # This job's only npm work is the pinned CLI below, so key the

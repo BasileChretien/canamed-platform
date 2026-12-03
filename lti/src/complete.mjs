@@ -42,6 +42,27 @@
  * Each call posts the same score again; the LMS access token is reused, so
  * the token endpoint is not asked each time. There is no free store here to
  * count calls in.
+ *
+ * ── WHO MAY CALL IT FROM A BROWSER ───────────────────────────────────────
+ * Only the platform's own pages. CORS response headers alone do not make that
+ * true: they stop another site READING the answer, not sending the request,
+ * and a host in front of this function may add its own
+ * `Access-Control-Allow-Origin: *` to an answer that carries none. So the
+ * endpoint refuses by itself, twice over:
+ *
+ *   Origin        present and not the platform's origin: 403, nothing is read.
+ *                 Browsers put Origin on every cross-site POST and a page
+ *                 cannot forge it. A request with NO Origin (curl, a server)
+ *                 is not a browser on another site and is served as before;
+ *                 it still needs a valid grant and sign-in token.
+ *   Content-Type  a POST that is not application/json: 400. A browser sends
+ *                 text/plain and the two form types cross-site WITHOUT a
+ *                 preflight; requiring JSON means a foreign page's request
+ *                 has to ask first, and is told no.
+ *
+ * And every answer names the platform's origin in
+ * Access-Control-Allow-Origin, whoever asked, so there is no gap for the host
+ * to fill with `*`.
  */
 
 import { findRegistration } from "./config.mjs";
@@ -51,6 +72,7 @@ import { verifyFirebaseIdToken } from "../../proxy/src/firebase-jwt.js";
 const SCORE_SCOPE = "https://purl.imsglobal.org/spec/lti-ags/scope/score";
 const ASSERTION_TYPE = "urn:ietf:params:oauth:client-assertion-type:jwt-bearer";
 const SCORE_TYPE = "application/vnd.ims.lis.v1.score+json";
+const JSON_TYPE = "application/json";
 
 const MAX_BODY_BYTES = 16 * 1024;
 const FETCH_TIMEOUT_MS = 8000;
@@ -82,14 +104,31 @@ class Refusal extends Error {
   }
 }
 
-function corsHeaders(request, cfg) {
-  const h = { Vary: "Origin" };
-  if (request.headers.get("origin") !== cfg.appOrigin) return h;
-  h["Access-Control-Allow-Origin"] = cfg.appOrigin;
-  h["Access-Control-Allow-Methods"] = "POST, OPTIONS";
-  h["Access-Control-Allow-Headers"] = "Content-Type";
-  h["Access-Control-Max-Age"] = "600";
-  return h;
+/* The same on every answer, refusals included, and never an echo of the
+ * request's Origin: see "who may call it from a browser" in the header. */
+function corsHeaders(cfg) {
+  return {
+    Vary: "Origin",
+    "Access-Control-Allow-Origin": cfg.appOrigin,
+    "Access-Control-Allow-Methods": "POST, OPTIONS",
+    "Access-Control-Allow-Headers": "Content-Type",
+    "Access-Control-Max-Age": "600"
+  };
+}
+
+/* An absent Origin is not a foreign one. "null" (a sandboxed frame, a file)
+ * is present and is not the platform. */
+function foreignOrigin(request, cfg) {
+  const origin = request.headers.get("origin");
+  return origin !== null && origin !== cfg.appOrigin;
+}
+
+/* 415 is the textbook status. 400 is used because the platform's client
+ * (ltiCompletionStep in lib.js) treats 400/401/403/413 as final and would
+ * retry a 415 three times. Parameters (`; charset=utf-8`) are allowed. */
+function requireJson(request) {
+  const type = (request.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
+  if (type !== JSON_TYPE) throw new Refusal(400, "refused", "content type is not " + JSON_TYPE);
 }
 
 function reply(http, body, cors) {
@@ -130,7 +169,7 @@ async function readBody(request) {
 async function readGrant(token, cfg, nowMs) {
   let g;
   try {
-    g = await verifyHS256(token, cfg.secret, nowMs, "lti-grant");
+    g = await verifyHS256(token, cfg.verifySecrets, nowMs, "lti-grant");
   } catch (e) {
     throw new Refusal(401, "refused", "grant: " + e.message);
   }
@@ -258,6 +297,7 @@ async function reportToLms(cfg, reg, grant, deps, nowMs) {
 }
 
 async function run(request, cfg, deps, nowMs) {
+  requireJson(request);
   if (!cfg.completion) throw new Refusal(503, "unavailable", "completion reporting is not configured");
   const body = await readBody(request);
   const { grant, reg } = await readGrant(body.grant, cfg, nowMs);
@@ -275,9 +315,14 @@ async function run(request, cfg, deps, nowMs) {
 }
 
 export async function handleComplete(request, cfg, deps, nowMs) {
-  const cors = corsHeaders(request, cfg);
-  if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
+  const cors = corsHeaders(cfg);
   const log = deps.log || ((m) => console.error("[lti-gateway] " + m));
+  // Before anything is read. The Origin is the caller's text: it is not logged.
+  if (foreignOrigin(request, cfg)) {
+    log("complete 403 foreign origin");
+    return reply(403, { ok: false, status: "refused" }, cors);
+  }
+  if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
   try {
     await run(request, cfg, deps, nowMs);
     return reply(200, { ok: true, status: "reported" }, cors);

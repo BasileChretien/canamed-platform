@@ -12,6 +12,13 @@
  *   LTI_REGISTRATIONS   JSON array, one entry per LMS registration (see README)
  *   LTI_PUBLIC_JWKS     JSON { keys: [...] }: the tool's PUBLIC keys only
  *
+ * Optional, and only while the state secret is being rotated (README,
+ * "Rotating the keys"):
+ *
+ *   LTI_STATE_SECRET_PREVIOUS  the secret being retired (SECRET). Tokens it
+ *                              signed are still ACCEPTED; nothing is signed
+ *                              with it.
+ *
  * Reporting completion to the LMS (POST /complete) needs three more, all or
  * none. Without them the gateway still launches; /complete answers 503.
  *
@@ -108,6 +115,11 @@ export function loadConfig(env) {
   const secret = String(e.LTI_STATE_SECRET || "");
   if (secret.length < MIN_SECRET_CHARS) throw new ConfigError("LTI_STATE_SECRET is too short");
 
+  /* Unset or empty is "not rotating". A short one is refused like the main
+   * secret: it would be a weak key that still opens the door. */
+  const previous = String(e.LTI_STATE_SECRET_PREVIOUS || "");
+  if (previous && previous.length < MIN_SECRET_CHARS) throw new ConfigError("LTI_STATE_SECRET_PREVIOUS is too short");
+
   const app = httpsUrl(e.LTI_APP_ORIGIN, "LTI_APP_ORIGIN");
   if (app.pathname !== "/" || app.search || app.hash) throw new ConfigError("LTI_APP_ORIGIN must be a bare origin");
 
@@ -119,7 +131,9 @@ export function loadConfig(env) {
 
   const publicJwks = readPublicJwks(e.LTI_PUBLIC_JWKS);
   return {
+    // `secret` signs. `verifySecrets` is what a state or a grant may be signed with.
     secret,
+    verifySecrets: previous && previous !== secret ? [secret, previous] : [secret],
     appOrigin: app.origin,
     launchUrl: base.href.replace(/\/+$/, "") + "/launch",
     registrations: registrations.map(readRegistration),

@@ -112,6 +112,11 @@ updates:
       prefix: "chore(deps)"
       include: "scope"
 
+  # Every action in .github/workflows is pinned to a full commit SHA with its
+  # release in a trailing comment (`@<sha> # v7.0.1`);
+  # tests/workflow-action-pinning.test.js fails on a bare tag. Dependabot
+  # updates a SHA-pinned action by rewriting the SHA and that comment
+  # together, so the pin does not freeze the action at today's version.
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
