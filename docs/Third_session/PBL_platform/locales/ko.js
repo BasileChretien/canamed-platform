@@ -109,7 +109,7 @@
   "lobby.consent-version-link": "개인정보 처리방침 전문",
   "lobby.consent-version-suffix": ".",
   "lobby.privacy.summary": "데이터 사용 방법 (참여 전에 읽어 주세요)",
-  "lobby.privacy.controller-default": "CaNaMED 연구팀(<strong>Université de Caen Normandie × 나고야 대학</strong>, GDPR 제26조에 따른 공동관리자 / APPI 제27조(5)에 따른 공동이용자)",
+  "lobby.privacy.controller-default": "<strong>Basile Chrétien</strong>(CaNaMED 프로젝트와 이 플랫폼을 운영하는 연구자이자 이 세션의 개인정보 관리자)",
   "lobby.privacy.controller-named": "<strong>{name}</strong>(이 세션의 개인정보 관리자)",
   "lobby.privacy.p1": "{controller}은 여러분의 이름 또는 닉네임, 대학, 학년, 자가 평가한 영어 수준을 수집합니다. 이름은 같은 방의 모든 참가자에게 표시되며 여러분이 기여한 점수 옆에 함께 나타납니다.",
   "lobby.privacy.p2": "자유 기술로 작성하는 답변에는 임상 시나리오에 관한 건강·종교·사상적 견해가 포함될 수 있으며, 이는 GDPR 제9조상의 <strong>특별 카테고리 데이터</strong> 및 APPI 제2조(3)상의 <strong>要配慮個人情報</strong>에 해당합니다. 아래의 두 번째 선택형 동의 항목이 이 부분을 다룹니다.",

@@ -109,7 +109,7 @@
   "lobby.consent-version-link": "Vollständige Datenschutzerklärung",
   "lobby.consent-version-suffix": ".",
   "lobby.privacy.summary": "Wie Ihre Daten verwendet werden (bitte vor dem Beitritt lesen)",
-  "lobby.privacy.controller-default": "Das CaNaMED-Forschungsteam (<strong>Université de Caen Normandie × Universität Nagoya</strong>, gemeinsame Verantwortliche nach Art. 26 DSGVO / gemeinsame Nutzer nach Art. 27(5) APPI)",
+  "lobby.privacy.controller-default": "<strong>Basile Chrétien</strong>, der Forscher, der das CaNaMED-Projekt und diese Plattform betreibt und für diese Sitzung der Verantwortliche ist,",
   "lobby.privacy.controller-named": "<strong>{name}</strong>, verantwortliche Stelle für diese Sitzung,",
   "lobby.privacy.p1": "{controller} erhebt Ihren Vornamen oder Spitznamen, Ihre Universität, Ihr Studienjahr und Ihr selbst eingeschätztes Englischniveau. Ihr Name ist für alle Personen in Ihrem Raum sichtbar und erscheint neben den Punkten, die Sie beitragen.",
   "lobby.privacy.p2": "Die Freitextantworten, die Sie schreiben, können gesundheitsbezogene, religiöse oder philosophische Meinungen zu klinischen Szenarien offenlegen — <strong>besondere Kategorien personenbezogener Daten</strong> nach Art. 9 DSGVO und <strong>要配慮個人情報</strong> nach Art. 2(3) APPI. Das zweite, optionale Einwilligungskästchen unten deckt dies ab.",

@@ -46,6 +46,21 @@
       its first stage (and the next two stages when the test session reaches
       them), and the privacy notice in English, French and Japanese. The home
       and join screens are checked again in the dark and high-contrast themes.</li>
+    <li>The same rules are checked inside a running session: the case
+      interview with the simulated patient, the role-play activity, the
+      wrap-up with its quiz and feedback form, the facilitator dashboard
+      during and at the end of a session, the room in the dark theme, and the
+      dialogs (start confirmation, account, withdrawal, deletion request).
+      They are also checked on the join screen of a teaching session and on
+      the compliance, certificate-verification, follow-up quiz, status and
+      scenario-authoring pages. The status page is not checked in the dark
+      theme.</li>
+    <li>A keyboard-only test joins a session from the home screen to the
+      waiting room without a mouse. It checks that focus is visible, that
+      the focus order follows the screen, that the skip link works, and that
+      dialogs keep focus inside them, close with Escape and return focus.</li>
+    <li>With the "reduce motion" setting on, a test checks that no animation
+      or transition keeps running once a screen has settled.</li>
     <li>The test run fails if one of these checks reports a <em>serious</em>
       or <em>critical</em> violation, and the deployment requires this run to
       pass. Findings rated moderate or
@@ -56,8 +71,9 @@
       accessibility tests.</li>
   </ul>
   <p>Automated tools find only part of the accessibility problems a page can
-    have. Keyboard use, reading order, the meaning of labels and spoken output
-    are not checked by them.</p>
+    have. Reading order, the meaning of labels and spoken output are not
+    checked by them, and keyboard use is checked only on the path described
+    above.</p>
 
   <h2>Non-accessible content</h2>
   <h3>Known non-conformities</h3>

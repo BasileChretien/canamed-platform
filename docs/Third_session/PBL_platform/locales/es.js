@@ -109,7 +109,7 @@
   "lobby.consent-version-link": "Política de privacidad completa",
   "lobby.consent-version-suffix": ".",
   "lobby.privacy.summary": "Cómo se utilizan sus datos (lea antes de unirse)",
-  "lobby.privacy.controller-default": "El equipo de investigación CaNaMED (<strong>Université de Caen Normandie × Universidad de Nagoya</strong>, corresponsables del tratamiento según el art. 26 RGPD / usuarios conjuntos según el art. 27(5) APPI)",
+  "lobby.privacy.controller-default": "<strong>Basile Chrétien</strong>, el investigador que dirige el proyecto CaNaMED y gestiona esta plataforma, responsable del tratamiento en esta sesión,",
   "lobby.privacy.controller-named": "<strong>{name}</strong>, responsable del tratamiento en esta sesión,",
   "lobby.privacy.p1": "{controller} recopila su nombre o apodo, universidad, año de estudios y nivel de inglés autoevaluado. Su nombre es visible para todas las personas de su sala y aparece junto a los puntos que aporta.",
   "lobby.privacy.p2": "Las respuestas de texto libre que escriba pueden revelar opiniones relacionadas con la salud, religiosas o filosóficas sobre escenarios clínicos — <strong>datos de categoría especial</strong> según el art. 9 RGPD y <strong>要配慮個人情報</strong> según el art. 2(3) APPI. La segunda casilla de consentimiento, opcional, cubre este punto.",

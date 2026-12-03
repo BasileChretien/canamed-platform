@@ -64,8 +64,17 @@ test("both versions say what was not done, and carry the model's required sectio
 test("the tested pages it lists are the ones the a11y spec scans", () => {
   /* If the spec stops scanning the admin dashboard or the room view, the
      statement must stop saying they are tested. */
-  const spec = fs.readFileSync(path.join(__dirname, "..", "tests-e2e", "a11y.spec.js"), "utf8");
-  assert.match(spec, /wcag21aa/, "the a11y spec no longer runs the WCAG 2.1 AA rules");
+  const e2e = (f) => fs.readFileSync(path.join(__dirname, "..", "tests-e2e", f), "utf8");
+  const spec = e2e("a11y.spec.js");
+  /* The rule set moved to the helper the a11y specs share. */
+  assert.match(e2e("a11y-helpers.js"), /wcag21aa/, "the a11y specs no longer run the WCAG 2.1 AA rules");
+  assert.match(spec, /a11y-helpers\.js/, "a11y.spec.js no longer uses the shared helper");
+  /* The statement also says a keyboard test and a reduced-motion test exist. */
+  assert.match(e2e("keyboard-journey.spec.js"), /skip/i, "the keyboard test no longer covers the skip link");
+  assert.match(e2e("a11y-reduced-motion.spec.js"), /reducedMotion/, "the reduced-motion test is gone");
+  assert.match(e2e("a11y-states.spec.js"), /healthcheck\.html/, "the standalone pages are no longer scanned");
+  assert.match(EN, /keyboard-only test/);
+  assert.match(EN, /reduce motion/);
   assert.match(spec, /admin/i, "the a11y spec no longer scans the admin dashboard");
   assert.match(spec, /privacy\.html/, "the a11y spec no longer scans the privacy notice");
   assert.match(EN, /facilitator dashboard/);

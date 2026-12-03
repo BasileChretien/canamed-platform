@@ -43,6 +43,16 @@
    * — every key MUST have an English entry. fr/ja are best-effort and
    * fall back to English when missing.
    * ============================================================ */
+  /* What the create form prefilled as the controller until 2026-12, in the
+     three languages that had a plain form. Sessions made before then stored
+     one of these. Lower-case: compared against a lower-cased value. See the
+     {controller} substitution in t(). */
+  const LEGACY_CONTROLLER_PLAIN = [
+    "université de caen normandie × nagoya university",
+    "université de caen normandie × université de nagoya",
+    "カーン・ノルマンディー大学 × 名古屋大学"
+  ];
+
   const T = {
     en: {
       // language switcher labels (in their own language for clarity)
@@ -194,11 +204,11 @@
       // splash — create-session view (facilitator)
       "splash.create.title": "Create a CANAMED session",
       "splash.create.subtitle": "You will get a short code to share with your students. You become its facilitator (admin) — keep the password you set here to control it later.",
-      "splash.create.controller-label": "Data controller (your institution)",
+      "splash.create.controller-label": "Data controller for this session",
       "splash.create.controller-placeholder": "e.g. Université de Caen Normandie",
-      "splash.create.controller-hint": "Shown to participants as the organisation responsible for their data in this session.",
+      "splash.create.controller-hint": "Shown to participants as the party responsible for their data. Keep the default for a CaNaMED workshop; name your institution only if it runs this session as its own course activity.",
       "splash.create.controller-required": "Name the institution responsible for this session's data — participants are told who it is before they join.",
-      "lobby.privacy.controller-plain": "Université de Caen Normandie × Nagoya University",
+      "lobby.privacy.controller-plain": "Basile Chrétien (CaNaMED project)",
       "splash.create.name-label": "Your name",
       "splash.create.name-placeholder": "e.g. Dr Smith",
       "splash.create.workshop-label": "Workshop label",
@@ -343,7 +353,7 @@
       // legally meaningful emphasis survives translation. Author-controlled
       // content only — safe under CSP.
       "lobby.privacy.summary": "How your data is used (please read before joining)",
-      "lobby.privacy.controller-default": "The CaNaMED research team (<strong>Université de Caen Normandie × Nagoya University</strong>, joint controllers under GDPR Art. 26 / joint users under APPI Art. 27(5))",
+      "lobby.privacy.controller-default": "<strong>Basile Chrétien</strong>, the researcher who runs the CaNaMED project and this platform, and the data controller for this session,",
       "lobby.privacy.controller-named": "<strong>{name}</strong>, the data controller for this session,",
       "lobby.privacy.p1": "{controller} collects your first name or nickname, university, year of study and self-assessed English level. Your name is visible to everyone in your room and appears next to the points you contribute.",
       "lobby.privacy.p2": "The free-text answers you write may disclose health-related, religious or philosophical opinions about clinical scenarios — <strong>special-category data</strong> under GDPR Art. 9 and <strong>要配慮個人情報</strong> under APPI Art. 2(3). The optional second consent box below covers this.",
@@ -996,7 +1006,7 @@
   // v10s cover DISJOINT locale changes: a browser holding main's v10 would
   // never refetch and would miss the picker's strings entirely. The union
   // therefore needs a number neither side has used.
-  const LOCALE_VERSION = "v32";  // lobby.consent-teaching added to fr/ja (teaching sessions)
+  const LOCALE_VERSION = "v33";  // controller-default names the operator, not the two universities
   const _localeLoads = {}; // lang -> Promise<table>; de-dupes concurrent loads
 
   function dispatchLangChange(lang) {
@@ -1124,9 +1134,11 @@
        ⚠️ THE WHOLE CLAUSE IS THE UNIT, not the institution name. Substituting
        only the name produced "Universiteit Leiden, joint controllers under
        GDPR Art. 26" — nonsense for a single institution, and still wrong about
-       the CaNaMED research team. So `controller-default` holds the sentence
-       opening exactly as it was, and `controller-named` is the phrasing used
-       when a session names its own.
+       the CaNaMED research team. So `controller-default` holds a whole clause,
+       and `controller-named` is the phrasing used when a session names its
+       own. Since 2026-12 the default names the platform's operator: the
+       workshops are outside the curriculum, so the universities were never
+       their controller (privacy.html, section 1).
 
        ⚠️ ESCAPED, unlike {cohortPair}. That interpolates trusted config; this
        interpolates a string a facilitator typed, into a key that reaches the
@@ -1145,8 +1157,12 @@
         (typeof window !== "undefined" && window && window.CANAMED_SESSION_CONTROLLER) ||
         (typeof global !== "undefined" && global && global.CANAMED_SESSION_CONTROLLER) || "";
       named = (typeof named === "string" ? named : "").trim();
-      /* A session naming the platform's own institutions keeps the
-         joint-controller clause and its Art. 26 / 27(5) citations. */
+      /* A session that names the platform's own operator gets the default
+         clause. So does one that stored the OLD default ("Caen x Nagoya"):
+         until 2026-12 the create form prefilled the two universities, which
+         were never the controller of these workshops, and every session made
+         before then carries that string. Rendering it through the named
+         clause would repeat the false statement under a new wording. */
       /* Every language's plain form, not just the reader's: the value was
          typed by the FACILITATOR, who may have been in another language. */
       if (named) {
@@ -1159,6 +1175,7 @@
             break;
           }
         }
+        if (named && LEGACY_CONTROLLER_PLAIN.indexOf(lc) >= 0) named = "";
       }
       let clause;
       if (named) {

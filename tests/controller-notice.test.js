@@ -67,10 +67,8 @@ test("the named clause replaces the WHOLE clause, not the name inside it", () =>
   }
 });
 
-test("with no session controller, every language renders exactly what it did before", () => {
-  /* The default IS the sentence opening that was there, so this change must be
-     invisible on the canonical deployment and on every session predating the
-     field. */
+test("with no session controller, every language renders the default clause", () => {
+  /* A session predating the field names nobody, and gets the default. */
   for (const lang of LANGS) {
     const out = render(lang, "");
     assert.ok(out.startsWith(T[lang]["lobby.privacy.controller-default"]),
@@ -140,21 +138,17 @@ test("the field is on the create form and required", () => {
     "the controller field is missing or not marked required");
 });
 
-test("a session naming the platform's own institutions keeps the joint-controller clause", () => {
-  /* The create form PREFILLS the controller with the platform's institutions,
-     so without this every canonical session would carry a `controller` value
-     and silently lose "joint controllers under GDPR Art. 26 / joint users under
-     APPI Art. 27(5)" — citations the CER dossier relies on. Found by an e2e
-     that asserted the French "responsables conjoints" and got the named clause
-     instead. */
+test("a session naming the platform's operator gets the default clause", () => {
+  /* The create form PREFILLS the controller, so every ordinary session carries
+     a `controller` value. It must render the full default clause, which says
+     who that person is, and not the bare named one. */
   for (const lang of LANGS) {
     const plain = T[lang]["lobby.privacy.controller-plain"] ||
       T.en["lobby.privacy.controller-plain"];
     assert.ok(plain, `${lang}: no controller-plain to compare against`);
     const out = render(lang, plain);
     assert.ok(out.startsWith(T[lang]["lobby.privacy.controller-default"]),
-      `${lang}: naming the platform's own institutions dropped the ` +
-      `joint-controller clause`);
+      `${lang}: the prefilled controller did not render the default clause`);
   }
   i18n.setLang("en");
 });
@@ -173,16 +167,68 @@ test("the comparison is not case- or whitespace-sensitive to the point of useles
 test("the default is recognised whatever language the FACILITATOR typed it in", () => {
   /* The value is written by the facilitator and read by a participant who may
      have chosen another language. Comparing only against the reader's language
-     lost the joint-controller citations for every non-English reader — caught
-     by the French lobby e2e, not by the first version of this file. */
+     lost the default clause for every non-English reader — caught by the
+     French lobby e2e, not by the first version of this file. */
   const forms = LANGS.map((l) => T[l]["lobby.privacy.controller-plain"]).filter(Boolean);
   assert.ok(forms.length >= 3, "not enough plain forms to make this meaningful");
   for (const reader of LANGS) {
     for (const typed of forms) {
       assert.ok(render(reader, typed).startsWith(T[reader]["lobby.privacy.controller-default"]),
-        `reader=${reader} lost the joint-controller clause when the facilitator ` +
+        `reader=${reader} lost the default clause when the facilitator ` +
         `typed "${typed.slice(0, 40)}"`);
     }
   }
   i18n.setLang("en");
+});
+
+/* ── 2026-12: the default names the operator, not the two universities ─────
+ *
+ * The workshops the project runs are outside the curriculum, so neither
+ * university is their controller; the platform's operator is (privacy.html,
+ * section 1). The join screen went on saying "Caen x Nagoya, joint controllers
+ * under GDPR Art. 26" after the privacy notice stopped saying it. */
+
+test("no language's default clause claims joint controllership or names the universities", () => {
+  const claims = /Art\.?\s*26|art\.\s*26|第\s*26\s*条|제\s*26\s*조|27\(5\)|joint controll|responsables conjoints|gemeinsame Verantwortliche|corresponsables|controladores conjuntos|共同管理者|공동관리자|Caen|Nagoya|名古屋|나고야|卡昂/i;
+  for (const lang of LANGS) {
+    const d = T[lang]["lobby.privacy.controller-default"];
+    assert.ok(!claims.test(d), `${lang}: the default clause still says: ${d}`);
+    assert.match(d, /<strong>Basile Chrétien<\/strong>/,
+      `${lang}: the default clause does not name the controller`);
+  }
+  const html = read(PLATFORM, "index.html");
+  const p1 = /data-i18n-html="lobby\.privacy\.p1">([\s\S]*?)<\/p>/.exec(html);
+  assert.ok(p1, "the notice's first paragraph was not found in index.html");
+  assert.ok(!claims.test(p1[1]),
+    "the page's own text, shown before the strings load, still makes the claim");
+});
+
+test("a session that stored the old prefilled default is not told the universities are its controller", () => {
+  const old = [
+    "Université de Caen Normandie × Nagoya University",
+    "Université de Caen Normandie × Université de Nagoya",
+    "カーン・ノルマンディー大学 × 名古屋大学",
+  ];
+  for (const reader of LANGS) {
+    for (const typed of old) {
+      const out = render(reader, typed);
+      assert.ok(out.startsWith(T[reader]["lobby.privacy.controller-default"]),
+        `reader=${reader}: a session made before 2026-12 renders "${typed}" as its controller`);
+    }
+  }
+  i18n.setLang("en");
+});
+
+test("the create form prefills the operator, never the facilitator's own university", () => {
+  const src = read(PLATFORM, "script.js");
+  const at = src.indexOf('const c = el("splash-create-controller");');
+  assert.ok(at > 0, "the prefill was not found");
+  const block = src.slice(at, at + 400);
+  assert.match(block, /controller-plain/, "the prefill no longer uses the plain default");
+  assert.ok(!/currentProfile/.test(block),
+    "the prefill reads the facilitator's profile again: a facilitator employed " +
+    "by Caen or Nagoya would name their employer as controller of a workshop " +
+    "it does not run");
+  assert.match(T.en["splash.create.controller-hint"], /own course activity/,
+    "the hint no longer says when to replace the default");
 });

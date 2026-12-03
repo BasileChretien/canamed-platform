@@ -11506,15 +11506,16 @@ function wireSplash() {
       /* PREFILLED, not blank. A blank required field would break every existing
          session-creation path (including ~500 e2e tests) and, worse, would push
          a facilitator to type something hurried into a legal field. The default
-         is the platform's own institutions — exactly what the notice said
-         before this change, so the canonical deployment is unaffected — and a
-         facilitator from anywhere else overwrites it. Profile first when the
-         facilitator has saved one. */
+         is the platform's operator, who is the controller of the workshops the
+         CaNaMED project runs. NOT the facilitator's profile university: these
+         workshops sit outside the curriculum, so a facilitator employed by
+         Caen or Nagoya would otherwise name their employer as the controller
+         of a session it does not run. An institution that runs the session as
+         its own course activity overwrites the default; the hint says so. */
       const c = el("splash-create-controller");
       if (c && !c.value) {
-        c.value = (currentProfile && currentProfile.university) ||
-          tFallback("lobby.privacy.controller-plain",
-            "Université de Caen Normandie × Nagoya University");
+        c.value = tFallback("lobby.privacy.controller-plain",
+          "Basile Chrétien (CaNaMED project)");
       }
     });
 

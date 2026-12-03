@@ -51,6 +51,24 @@
       confidentialité en anglais, en français et en japonais. Les écrans
       d'accueil et d'inscription sont vérifiés une seconde fois avec les thèmes
       sombre et à contraste élevé.</li>
+    <li>Les mêmes règles sont vérifiées pendant une séance en cours :
+      l'entretien avec le patient simulé, le jeu de rôle, la clôture avec son
+      quiz et son questionnaire, le tableau de bord de l'animateur·rice
+      pendant et à la fin d'une séance, la salle avec le thème sombre, et les
+      boîtes de dialogue (confirmation de démarrage, compte, retrait, demande
+      de suppression). Elles le sont aussi sur l'écran d'inscription d'une
+      séance d'enseignement et sur les pages de conformité, de vérification
+      des attestations, de quiz de suivi, d'état du service et de rédaction
+      de scénarios. La page d'état du service n'est pas vérifiée avec le
+      thème sombre.</li>
+    <li>Un test au clavier seul rejoint une séance, de l'écran d'accueil à la
+      salle d'attente, sans souris. Il vérifie que le focus est visible, que
+      l'ordre du focus suit l'écran, que le lien d'évitement fonctionne, et
+      que les boîtes de dialogue gardent le focus, se ferment avec Échap et
+      rendent le focus.</li>
+    <li>Avec le réglage « réduire les animations » activé, un test vérifie
+      qu'aucune animation ni transition ne continue une fois l'écran
+      stabilisé.</li>
     <li>L'exécution des tests échoue si l'une de ces vérifications signale une
       violation <em>grave</em> (<span lang="en">serious</span>) ou
       <em>critique</em> (<span lang="en">critical</span>), et le déploiement
@@ -62,8 +80,9 @@
       fonctionnement ; ce ne sont pas des tests d'accessibilité.</li>
   </ul>
   <p>Les outils automatiques ne détectent qu'une partie des problèmes
-    d'accessibilité. Ils ne vérifient ni l'utilisation au clavier, ni l'ordre de
-    lecture, ni le sens des intitulés, ni la restitution vocale.</p>
+    d'accessibilité. Ils ne vérifient ni l'ordre de lecture, ni le sens des
+    intitulés, ni la restitution vocale, et l'utilisation au clavier n'est
+    vérifiée que sur le parcours décrit ci-dessus.</p>
 
   <h2>Contenus non accessibles</h2>
   <h3>Non-conformités connues</h3>

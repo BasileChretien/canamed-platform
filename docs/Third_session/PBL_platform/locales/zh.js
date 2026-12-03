@@ -109,7 +109,7 @@
   "lobby.consent-version-link": "完整隐私政策",
   "lobby.consent-version-suffix": "。",
   "lobby.privacy.summary": "您的数据如何被使用(加入前请阅读)",
-  "lobby.privacy.controller-default": "CaNaMED 研究团队(<strong>卡昂诺曼底大学 × 名古屋大学</strong>,GDPR 第 26 条意义上的共同管理者 / APPI 第 27 条第(5)款意义上的共同使用者)",
+  "lobby.privacy.controller-default": "<strong>Basile Chrétien</strong>(运营 CaNaMED 项目和本平台的研究者,本场会话的个人信息管理者)",
   "lobby.privacy.controller-named": "<strong>{name}</strong>(本场会话的个人信息管理者)",
   "lobby.privacy.p1": "{controller}会收集您的名字或昵称、大学、年级和自我评估的英语水平。您的姓名对同房间的所有参与者可见,并会显示在您所贡献的分数旁边。",
   "lobby.privacy.p2": "您撰写的自由文本回答可能会涉及对临床情境的健康、宗教或哲学观点——这属于 GDPR 第 9 条所称的<strong>特殊类别数据</strong>以及 APPI 第 2 条第(3)款所称的<strong>要配慮個人情報</strong>。下方的第二个可选同意项即用于覆盖此情况。",
