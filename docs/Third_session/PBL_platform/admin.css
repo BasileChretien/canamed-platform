@@ -454,3 +454,16 @@
 }
 .admin-links-details > summary:hover { border-color: var(--muted); color: var(--ink); }
 .admin-links-details[open] > summary { margin-bottom: var(--s-2); }
+
+/* Reduced motion (WCAG 2.3.3; checked by a11y-reduced-motion.spec.js).
+   style.css's global block already zeroes every transition and turns the
+   dashboard's view-in into a short still fade, both with !important; this
+   block keeps admin.css self-contained, so its own movement is switched off
+   here even if that global rule is ever narrowed. */
+@media (prefers-reduced-motion: reduce) {
+  #save-teams-btn, #save-quiz-btn, #admin-download-btn, #change-pass-btn,
+  .dash-ctrl button, .sidebar-room-ctrl button, #save-prequiz-btn,
+  #admin-leave-btn, .teams-row input, #change-pass-input, .dash-room,
+  .admin-session-chip-copy, .admin-overflow-toggle { transition: none; }
+  #admin-app:not(.hidden) { animation: none; }
+}

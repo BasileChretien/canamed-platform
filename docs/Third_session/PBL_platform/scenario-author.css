@@ -315,7 +315,9 @@ input:focus, textarea:focus, select:focus {
 .add-btn {
   font: inherit;
   background: var(--meeting-50);
-  color: var(--meeting);
+  /* ink, not --meeting: --meeting on --meeting-50 is 3.95:1 (axe
+     color-contrast, a11y-states.spec.js); the dashed border keeps the hue. */
+  color: var(--ink);
   border: 1px dashed var(--meeting);
   border-radius: var(--r-sm);
   padding: 7px 14px;
@@ -325,7 +327,9 @@ input:focus, textarea:focus, select:focus {
 }
 .add-btn:hover {
   background: var(--meeting);
-  color: #fff;
+  /* --card: white in light (4.5:1), the dark surface in dark (5.9:1) —
+     white on the dark theme's lighter --meeting was 2.6:1. */
+  color: var(--card);
 }
 
 .author-actions {

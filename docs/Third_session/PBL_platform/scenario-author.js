@@ -273,6 +273,9 @@
       var input = multiline
         ? el("textarea", { value: trioObj[lang] || "" })
         : el("input", { type: "text", value: trioObj[lang] || "" });
+      /* The visible .trio-label is a <span>, so name the field after it
+         (WCAG 1.3.1 / 4.1.2; axe "label", a11y-states.spec.js). */
+      input.setAttribute("aria-label", TRIO_LANGS.length > 1 ? label + " (" + lang.toUpperCase() + ")" : label);
       input.addEventListener("input", function () {
         trioObj[lang] = input.value;
         onChange();
@@ -2560,7 +2563,31 @@
       renderCharacters("list-characters", STATE.characters);
       renderRoleplay();
     }
+    labelFields(document.getElementById("author-form"));
     refreshOutput();
+  }
+
+  /* Tie each dynamic row's visible <label class="field-label"> to the control
+     beside it. The row builders create the label and the control as siblings
+     without for/id, so a screen reader announced every id / points / module
+     field unnamed (axe "label" and "select-name", a11y-states.spec.js).
+     Idempotent: a control that already has a label or an aria-label is left
+     alone, so it is safe after every renderAll(). */
+  var _fieldSeq = 0;
+  function labelFields(root) {
+    if (!root) return;
+    root.querySelectorAll(".field-row").forEach(function (row) {
+      var lab = null, ctl = null;
+      for (var i = 0; i < row.children.length; i++) {
+        var c = row.children[i];
+        if (!lab && c.tagName === "LABEL" && !c.htmlFor && !c.querySelector("input, select, textarea")) lab = c;
+        if (!ctl && /^(INPUT|SELECT|TEXTAREA)$/.test(c.tagName) && c.type !== "checkbox" && c.type !== "radio") ctl = c;
+      }
+      if (!lab || !ctl) return;
+      if ((ctl.labels && ctl.labels.length) || ctl.getAttribute("aria-label")) return;
+      if (!ctl.id) ctl.id = "author-f" + (++_fieldSeq);
+      lab.htmlFor = ctl.id;
+    });
   }
 
   /* ------------------------------------------------------------------ */

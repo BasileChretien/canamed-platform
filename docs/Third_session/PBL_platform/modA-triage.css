@@ -123,3 +123,10 @@
   .triage-reason, .triage-toggle { border-width: 2px; }
   .triage-reason.suggested { box-shadow: inset 0 0 0 2px var(--primary); }
 }
+
+/* Reduced motion (WCAG 2.3.3; checked by a11y-reduced-motion.spec.js): the
+   reason chips' colour change lands at once. The global block in style.css
+   does the same with !important; this keeps the sheet self-contained. */
+@media (prefers-reduced-motion: reduce) {
+  .triage-reason { transition: none; }
+}
