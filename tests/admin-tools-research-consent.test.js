@@ -44,8 +44,13 @@ const NO = { workshop: true, research: false, version: "PIS-v2-2026-05", at: 5 }
 
 /* c1 consented, c2 declined, c3 has no consent record at all (a row written
    before the field existed). Only c1 may appear in any research artefact. */
-function sandbox() {
+function sandbox(purpose) {
   const s = {
+    /* What the session is for, as script.js holds it once the session is
+       entered: "research" (also every session from before the field),
+       "teaching" (a course activity), or "" when it could not be read. The
+       exports are for the first and for nothing else — see the last tests. */
+    sessionPurpose: purpose === undefined ? "research" : purpose,
     pool: {
       c1: { name: "Yes-Person", consent: YES },
       c2: { name: "No-Person", consent: NO },
@@ -186,5 +191,116 @@ test("the pid numbering cannot desync between the summary and detail files", () 
       label + " must apply the research-consent gate");
     assert.match(fn, /if \(!_hasResearchConsent\(cid\)\) return;\s*\r?\n\s*pid\+\+/,
       label + " must skip BEFORE incrementing pid, so numbering stays contiguous");
+  }
+});
+
+/* ── A session that is not a RESEARCH session exports nobody ──────────────────
+ * A session's purpose is fixed when it is created: "research" (and every
+ * session from before the field), or "teaching" — a course activity, where the
+ * join screen asks for no consent and says the data is not exported for
+ * research. In such a session nothing a pool row says can be research consent:
+ * the question was never put. So the gate is the session's, before it is the
+ * participant's, and it fails closed — a purpose that could not be read ("")
+ * and a shell that predates the purpose (no binding at all) export nobody
+ * either.
+ *
+ * The fixture is the one above, in which c1's row says `research: true`. That
+ * is the case that matters: a row that says yes, in a session where nobody was
+ * asked (a stale shell that still showed the boxes, or a hand-written row).
+ */
+const NOT_RESEARCH = [["teaching", "teaching"], ["an unread purpose", ""]];
+
+for (const [label, purpose] of NOT_RESEARCH) {
+  test(label + ": no participant has research consent, whatever their pool row says", () => {
+    const s = sandbox(purpose);
+    assert.strictEqual(s.pool.c1.consent.research, true, "fixture: c1's row records research consent");
+    const has = cid => vm.runInContext(`_hasResearchConsent(${JSON.stringify(cid)})`, s);
+    for (const cid of ["c1", "c2", "c3", "nobody"]) assert.strictEqual(has(cid), false, cid);
+  });
+
+  test(label + ": the detail files are empty — index, free text, ballots, reveals", () => {
+    const s = sandbox(purpose);
+    const idx = vm.runInContext("_participantIndex()", s);
+    assert.deepStrictEqual(Object.keys(idx.pidByRoomCid["Room 1"]), []);
+    assert.deepStrictEqual(Object.keys(idx.pidByRoomName["Room 1"]), []);
+    /* Counted, not compared: an array from the vm carries the vm's prototypes. */
+    for (const rows of ["_freetextRows", "_voteRows", "_revealRows"]) {
+      assert.strictEqual(vm.runInContext(rows + "(_participantIndex())", s).length, 0, rows);
+    }
+  });
+}
+
+test("a shell that has no purpose at all (a cached one) exports nobody either", () => {
+  const s = sandbox();
+  /* The binding does not exist there: remove it rather than set it to undefined. */
+  vm.runInContext("delete globalThis.sessionPurpose", s);
+  assert.strictEqual(vm.runInContext("typeof sessionPurpose", s), "undefined");
+  assert.strictEqual(vm.runInContext("_hasResearchConsent('c1')", s), false);
+});
+
+test("control: the same fixture in a research session exports its one consenting participant", () => {
+  for (const s of [sandbox(), sandbox("research")]) {
+    assert.strictEqual(vm.runInContext("_hasResearchConsent('c1')", s), true);
+    assert.deepStrictEqual(Object.keys(vm.runInContext("_participantIndex()", s).pidByRoomCid["Room 1"]), ["c1"]);
+    assert.ok(vm.runInContext("_freetextRows(_participantIndex())", s).some(r => r.text === "consented text"));
+  }
+});
+
+/* The three research artefacts — the JSON bundle, the research_*.csv set and
+   the e-mail roster — each stop at the session gate before they read anything.
+   The JSON bundle matters most: it is built from participantRows(), which has
+   no per-participant consent filter, so the session gate is the only thing
+   between a teaching session and a named export. */
+function generatorSandbox(purpose) {
+  const calls = { downloads: [], toasts: [], reached: [] };
+  const reach = (what) => () => { calls.reached.push(what); throw new Error("REACHED:" + what); };
+  const s = {
+    sessionNum: "S1", pool: {}, allRooms: {}, window: {},
+    download: (text, name) => { calls.downloads.push(name); },
+    toast: (msg) => { calls.toasts.push(msg); },
+    /* The first thing each generator touches once it is past the gate. */
+    activeRooms: reach("json"),
+    _participantIndex: reach("csv"),
+    db: { ref: reach("roster") },
+    oPath: (code) => "sessions/" + code
+  };
+  if (purpose !== undefined) s.sessionPurpose = purpose;
+  vm.createContext(s);
+  vm.runInContext(["_notAResearchSession", "generateResearchExport", "generateResearchExportCSV",
+    "generateEmailRoster"].map((n) => extractFn(TOOLS, n)).join("\n"), s);
+  return { s, calls };
+}
+const GENERATORS = [["generateResearchExport", "json"], ["generateResearchExportCSV", "csv"],
+  ["generateEmailRoster", "roster"]];
+
+for (const [label, purpose] of NOT_RESEARCH.concat([["a shell with no purpose", undefined]])) {
+  test(label + ": none of the three research exports reads or downloads anything, and each says why", () => {
+    for (const [fn] of GENERATORS) {
+      const { s, calls } = generatorSandbox(purpose);
+      vm.runInContext(fn + "()", s);          // must not throw: nothing past the gate may run
+      assert.deepStrictEqual(calls.reached, [], fn + " went past the session gate");
+      assert.deepStrictEqual(calls.downloads, [], fn + " downloaded a file");
+      assert.strictEqual(calls.toasts.length, 1, fn + " must say why it did nothing");
+      assert.match(calls.toasts[0], purpose === "teaching"
+        ? /Course activity.*not exported for research/
+        : /could not be read.*nothing is exported for research/);
+    }
+  });
+}
+
+test("control: in a research session each of the three exports gets past the gate", () => {
+  for (const [fn, mark] of GENERATORS) {
+    const { s, calls } = generatorSandbox("research");
+    assert.throws(() => vm.runInContext(fn + "()", s), /REACHED:/,
+      fn + " stopped at the session gate in a research session");
+    assert.deepStrictEqual(calls.reached, [mark]);
+    assert.deepStrictEqual(calls.toasts, [], fn + " refused a research session");
+  }
+});
+
+test("the gate is the first statement of each research export", () => {
+  for (const [fn] of GENERATORS) {
+    assert.match(extractFn(TOOLS, fn), /^function \w+\(\) \{\s*if \(_notAResearchSession\(\)\) return;/,
+      fn + " must stop at the session gate before anything else");
   }
 });

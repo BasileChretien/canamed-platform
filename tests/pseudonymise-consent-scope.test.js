@@ -416,3 +416,88 @@ test("an UNBOUND decliner's name-only records go out as an included namesake's �
 test("the file says it was written by a transform that removes this", () => {
   assert.ok(Number.isInteger(TRANSFORM_VERSION) && TRANSFORM_VERSION >= 3);
 });
+
+/* ── A session that is not a research session ────────────────────────────────
+ * A session's `purpose` is fixed when it is created (database.rules.json):
+ * absent — every session from before the field, and every research session
+ * since — or "research" is a research session; "teaching" is a course
+ * activity, whose join screen asks for no consent and tells the participant
+ * the data is not exported for research. Nothing a pool row of such a session
+ * says can be research consent: the question was never put. The stock client
+ * writes `research: false` there; the fixture below is the session above, in
+ * which six rows say `research: true` — the case a stale shell, or anybody
+ * writing rows by hand, would produce. The export must not be talked into it.
+ */
+const { selectIncluded, isIncluded, isResearchSession, participantSets } =
+  require("../scripts/lib/research-inclusion");
+
+const withPurpose = (purpose) => Object.assign(
+  applyWithdrawals(consentScopeSession(), consentScopeWithdrawals()),
+  purpose === undefined ? {} : { purpose });
+
+test("what counts as a research session: no purpose, or 'research' — and nothing else", () => {
+  assert.strictEqual(isResearchSession(withPurpose(undefined)), true, "every session before the field");
+  assert.strictEqual(isResearchSession(withPurpose(null)), true);
+  assert.strictEqual(isResearchSession(withPurpose("research")), true);
+  assert.strictEqual(isResearchSession(withPurpose("teaching")), false);
+  /* Fail-closed: a value the rules cannot store is not read as research. */
+  for (const v of ["", "Teaching", "course", "research ", 0, 1, true, false, {}, []]) {
+    assert.strictEqual(isResearchSession(withPurpose(v)), false, JSON.stringify(v));
+  }
+});
+
+for (const purpose of ["teaching", "something-else"]) {
+  test(`purpose ${JSON.stringify(purpose)}: nobody is included, though their rows record consent`, () => {
+    const sess = withPurpose(purpose);
+    for (const key of INCLUDED) {
+      const { cid } = ids(key);
+      assert.strictEqual(sess.pool[cid].consent.research, true,
+        "fixture: " + key + "'s row records research consent");
+      assert.strictEqual(isIncluded(sess, cid), false, key + " was included from a session that is not a research session");
+    }
+    assert.strictEqual(sessionHasConsent(sess), false,
+      "the nightly job would have exported this session");
+    const sets = participantSets(sess);
+    assert.deepStrictEqual(sets.included, []);
+    assert.strictEqual(sets.unbound, 0, "and nobody is logged as 'consent recorded but unbound' either");
+  });
+
+  test(`purpose ${JSON.stringify(purpose)}: if the transform is run on it anyway, nothing of anybody's comes out`, () => {
+    /* The job never passes such a session on (sessionHasConsent() above). This
+       is the second line: selectIncluded() and pseudonymiseSession() go through
+       the same isIncluded(), so a caller that skipped the gate gets a session
+       with no participant, no answer and no name in it. */
+    const stats = {};
+    const { session } = selectIncluded(withPurpose(purpose), stats);
+    assert.deepStrictEqual(session.pool, {});
+    assert.strictEqual(stats.participantsIncluded, 0);
+    const out = pseudonymiseSession(withPurpose(purpose), "S1", {}, {});
+    /* One thing may remain, and is checked for what it is: the fixture names
+       an answer's push id after its author, and the map of replies ON that
+       answer survives as an empty container under that id. */
+    const replies = (out.rooms["Room 1"] || {}).answerReplies || {};
+    for (const [answerId, onIt] of Object.entries(replies)) {
+      assert.deepStrictEqual(onIt, {}, "replies were left on " + answerId);
+    }
+    for (const key of Object.keys(PARTIES)) {
+      const left = whereIs(out, PARTIES[key].token)
+        .filter((at) => !/^rooms\/Room 1\/answerReplies\/[^/]+ \[key\]$/.test(at));
+      assert.deepStrictEqual(left, [],
+        PARTIES[key].what + ": something of theirs is in the output of a session that is not a research session");
+    }
+  });
+}
+
+test("control: the same session with no purpose, and with 'research', exports exactly what it did", () => {
+  const before = exported({});
+  for (const purpose of [undefined, "research"]) {
+    const sess = withPurpose(purpose);
+    assert.strictEqual(sessionHasConsent(sess), true);
+    for (const key of INCLUDED) assert.strictEqual(isIncluded(sess, ids(key).cid), true, key);
+    const out = pseudonymiseSession(sess, "S1", {}, {});
+    /* The purpose itself is session configuration and may ride along; every
+       participant-bearing part of the output is what it was. */
+    delete out.purpose;
+    assert.deepStrictEqual(out, before, "purpose " + JSON.stringify(purpose) + " changed the export");
+  }
+});

@@ -281,6 +281,7 @@ gainBlock +
      protocol/SAP (participants P1..Pn, room-level decisions, equity summary).
      Read in R with jsonlite::fromJSON(). No names. */
   function generateResearchExport() {
+    if (_notAResearchSession()) return;
     const rooms = activeRooms();
     const participants = participantRows().map(function (p) {
       return { pid: p.pid, name: p.name, room: p.room, university: p.university,
@@ -422,6 +423,22 @@ gainBlock +
     return cols;
   }
 
+  /* The WHOLE-SESSION gate of the three research artefacts (the JSON bundle,
+   * the research_*.csv set, the e-mail roster): they are produced for a
+   * research session and for nothing else. Says why and returns true when the
+   * session is a teaching one, or when its purpose is not known to be
+   * "research" — see _hasResearchConsent(), which applies the same test row by
+   * row so that no builder below can be reached around this one. */
+  function _notAResearchSession() {
+    if (typeof sessionPurpose === "string" && sessionPurpose === "research") return false;
+    if (typeof toast === "function") {
+      toast((typeof sessionPurpose === "string" && sessionPurpose === "teaching")
+        ? "Course activity: this session's data is not exported for research."
+        : "This session's type could not be read: nothing is exported for research.");
+    }
+    return true;
+  }
+
   /* Did this participant opt in to research use?
    *
    * Mirrors hasResearchConsent() in scripts/lib/pseudonymise.js, which gates the
@@ -436,6 +453,12 @@ gainBlock +
    * excludes the participant. Consent must be affirmative under GDPR Art. 7, so
    * silence is never agreement. */
   function _hasResearchConsent(cid) {
+    /* Nobody in a session that is not a RESEARCH session, whatever a pool row
+       says: in a teaching session (a course activity) research consent was
+       never asked, so a `research: true` there is not an answer anybody gave.
+       FAIL-CLOSED here too: an unread purpose ("") and a shell that predates
+       the purpose (the binding does not exist) both exclude everyone. */
+    if (typeof sessionPurpose !== "string" || sessionPurpose !== "research") return false;
     const p = (typeof pool !== "undefined" && pool) ? pool[cid] : null;
     return !!(p && p.consent && p.consent.research === true);
   }
@@ -648,6 +671,7 @@ gainBlock +
   }
 
   function generateResearchExportCSV() {
+    if (_notAResearchSession()) return;
     const idx = _participantIndex();
     const built = researchCsvParticipantRows();
     const baseCols = ["session", "participant", "certId", "name", "room", "university", "answers", "hypotheses",
@@ -1001,6 +1025,7 @@ esc(when.toLocaleString()) + "</p>" +
      SEPARATE artifact from the pseudonymous research export — email is the
      most sensitive field, so it is downloaded deliberately and labelled. */
   function generateEmailRoster() {
+    if (_notAResearchSession()) return;
     if (typeof db === "undefined" || !db || typeof oPath !== "function") {
       if (typeof toast === "function") toast("Database not ready.");
       return;

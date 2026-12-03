@@ -36,14 +36,14 @@
        whenever the deploy bumps the string. Procedure when shipping a
        schema-affecting change:
          1. Bump SHELL_VERSION in sw.js (e.g. "canamed-shell-v2" -> "v3").
-         2. Update every "?v=v203" below to the matching new string.
+         2. Update every "?v=v204" below to the matching new string.
          3. Deploy together so service-worker pre-cache and browser
             in-memory cache invalidate in lockstep.
        Third-party Firebase scripts already cache-bust via the version
        segment in their own URL, so they don't need a query string.
        (Version deliberately not repeated here — this comment named a
        long-obsolete 10.x release for years after the SDK moved on.) -->
-  <script src="/theme-init.js?v=v203"></script>
+  <script src="/theme-init.js?v=v204"></script>
   <!-- Design tokens + self-hosted variable fonts (Clinical Editorial).
        tokens.css MUST precede style.css: it is the single source of truth
        for every custom property style.css consumes. Fonts are same-origin
@@ -51,14 +51,14 @@
        first — crossorigin is required for font preloads even same-origin. -->
   <link rel="preload" href="/fonts/source-sans-3-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin />
   <link rel="preload" href="/fonts/source-serif-4-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin />
-  <link rel="stylesheet" href="/tokens.css?v=v203" />
-  <link rel="stylesheet" href="/style.css?v=v203" />
+  <link rel="stylesheet" href="/tokens.css?v=v204" />
+  <link rel="stylesheet" href="/style.css?v=v204" />
   <!-- PWA manifest + service worker for offline tolerance (a wifi blip mid-
        workshop is a non-event). The SW registers itself on window.load and
        caches the platform shell; Firebase API calls go to network always. -->
-  <link rel="manifest" href="/manifest.webmanifest?v=v203" />
+  <link rel="manifest" href="/manifest.webmanifest?v=v204" />
   <meta name="theme-color" content="#1763a6" />
-  <script src="/sw-register.js?v=v203" defer></script>
+  <script src="/sw-register.js?v=v204" defer></script>
 </head>
 <body class="locked">
   <!-- ============ INLINE SVG ICON SPRITE (2026-07-17) ============
@@ -623,6 +623,24 @@
                data-i18n="splash.create.controller-hint">Shown to participants as the
               organisation responsible for their data in this session.</p>
           </div>
+          <!-- WHAT THE SESSION IS FOR, fixed here and never changed afterwards
+               (the rule on `purpose` in database.rules.json). "Research
+               workshop" is the platform as it has always been: consent boxes,
+               research export. "Course activity" is a TEACHING session: the
+               join screen shows an information notice and asks for no consent,
+               less is collected, and nothing is exported for research. English
+               only, no data-i18n: the create form is facilitator chrome. -->
+          <div class="splash-field">
+            <label for="splash-create-purpose">Session type</label>
+            <select id="splash-create-purpose" aria-describedby="splash-create-purpose-hint">
+              <option value="research" selected>Research workshop</option>
+              <option value="teaching">Course activity</option>
+            </select>
+            <p class="splash-hint" id="splash-create-purpose-hint">Research workshop:
+              participants are asked for consent and may opt in to research use. Course
+              activity: no consent is asked and nothing is exported for research. This
+              cannot be changed once the session is created.</p>
+          </div>
           <div class="splash-field">
             <label for="splash-create-label">
               <span data-i18n="splash.create.workshop-label">Workshop label</span>
@@ -995,7 +1013,7 @@
            text mentions "no effect on your grade" — the message now appears
            in plain sight at the moment of decision. The same key drives the
            in-room copy on the Welcome stage. -->
-      <div class="card grade-note lobby-grade-note">
+      <div class="card grade-note lobby-grade-note" data-purpose="research">
         <p data-i18n="stage.welcome.grade-note"><strong>Your grade and your standing are not
           affected by this workshop.</strong> The points the platform awards are for
           in-session learning only &mdash; they do not contribute to your
@@ -1013,6 +1031,12 @@
            "consent renders on first paint" contract intact. -->
       <details class="privacy-note">
         <summary data-i18n="lobby.privacy.summary">How your data is used (please read before joining)</summary>
+        <!-- [data-purpose="research"]: these paragraphs describe the research
+             workshop (its controllers, its consent boxes, the transcript). A
+             TEACHING session hides them and shows its own notice above the Join
+             button instead; the Google sign-in and certificate paragraphs apply
+             to both and stay. See setSessionPurpose() in script.js. -->
+        <div data-purpose="research">
         <p data-i18n-html="lobby.privacy.p1">The CaNaMED research team
           (<strong>Université de Caen Normandie &times; Nagoya University</strong>,
           joint controllers under GDPR Art. 26 / joint users under APPI Art. 27(5))
@@ -1055,11 +1079,13 @@
           research dataset, and you can ask for them to be deleted at any
           time. <strong>No photograph is taken, and you are not required to
           turn your camera on.</strong></p>
+        </div>
         <p data-i18n-html="lobby.privacy.p4"><strong>Signing in with Google is optional.</strong> If you do, a
           small profile and a list of session codes you have joined are tied
           to your Google account; you can edit or delete this at any time
           from the "My account" panel. Anonymous joining works exactly the
           same way.</p>
+        <div data-purpose="research">
         <p data-i18n-html="lobby.privacy.p5">You can withdraw your consent at any time. Whether you tick the
           second consent box has <strong>no effect on your grade, your
           standing at your university, or your participation in the
@@ -1074,6 +1100,7 @@
           bases, the joint-use items, the international-transfer safeguards,
           retention periods, your rights with response times, and the
           ethics-committee approvals. Please read it once before joining.</p>
+        </div>
         <!-- Certificate-verification note (UX-overload fix 2026-06-01): moved
              here from the consent block, where its ~90 words sat on the
              critical path to the Join button. It is a data-processing detail,
@@ -1085,7 +1112,7 @@
 
       <div class="lobby-section">
         <h3 data-i18n="lobby.join-title">Join as a participant</h3>
-        <p class="lobby-hint" id="lobby-join-hint" data-i18n="lobby.join-hint">You will be placed in a Franco-Japanese room automatically -
+        <p class="lobby-hint" id="lobby-join-hint" data-i18n="lobby.join-hint" data-purpose="research">You will be placed in a Franco-Japanese room automatically -
           balanced by university, year and English level.</p>
         <label><span data-i18n="lobby.uni-label">University</span>
           <select id="uni-input" autocomplete="organization"
@@ -1096,7 +1123,7 @@
             <option value="Nagoya">Nagoya University (Japan)</option>
           </select>
         </label>
-        <label><span data-i18n="lobby.year-label">Year of study</span>
+        <label data-purpose="research"><span data-i18n="lobby.year-label">Year of study</span>
           <select id="year-input">
             <option value="1">Year 1</option>
             <option value="2">Year 2</option>
@@ -1107,7 +1134,7 @@
             <option value="7">Postgraduate / Resident</option>
           </select>
         </label>
-        <label><span data-i18n="lobby.english-label">English level (CEFR self-assessment)</span>
+        <label data-purpose="research"><span data-i18n="lobby.english-label">English level (CEFR self-assessment)</span>
           <select id="english-input" aria-describedby="lobby-english-hint">
             <option value="A2">A2 - Elementary</option>
             <option value="B1">B1 - Intermediate</option>
@@ -1116,7 +1143,7 @@
             <option value="C2">C2 - Proficient</option>
           </select>
         </label>
-        <p class="lobby-hint" id="lobby-english-hint" data-i18n="lobby.english-hint">CEFR levels: A2 elementary &middot; B1 intermediate &middot;
+        <p class="lobby-hint" id="lobby-english-hint" data-i18n="lobby.english-hint" data-purpose="research">CEFR levels: A2 elementary &middot; B1 intermediate &middot;
           B2 upper-intermediate (can discuss complex topics) &middot; C1 advanced &middot;
           C2 proficient. Pick the closest - it is only used to balance the rooms.</p>
 
@@ -1126,7 +1153,7 @@
              the free-text answers can disclose). The first box is required to
              join; the second is optional and gates research re-use. Both are
              versioned + timestamped server-side. -->
-        <div class="consent-block">
+        <div class="consent-block" data-purpose="research">
           <label class="consent-row">
             <input type="checkbox" id="consent-workshop" />
             <span>
@@ -1174,6 +1201,28 @@
           <p class="lobby-hint consent-version" id="consent-version">
             <span data-i18n="lobby.consent-version">Notice version PIS v12 &middot; 2026-10. Full </span><a href="/privacy.html" data-i18n-href="privacy" target="_blank" rel="noopener" data-i18n="lobby.consent-version-link">privacy policy</a><span data-i18n="lobby.consent-version-suffix">.</span>
           </p>
+        </div>
+
+        <!-- TEACHING SESSION (purpose "teaching", fixed at creation): this
+             notice stands where the consent boxes are, and nothing is ticked.
+             A course activity that cannot be refused has no valid consent to
+             collect, so taking part does not depend on one. setSessionPurpose()
+             in script.js shows every [data-purpose] node of the session's
+             purpose and hides the others. The version in the last sentence is
+             TEACHING_NOTICE_VERSION (tests/teaching-mode.test.js). -->
+        <div class="consent-block teaching-notice hidden" id="teaching-notice" data-purpose="teaching">
+          <p data-i18n-html="lobby.consent-teaching"><strong>This session is a course activity.</strong> The platform records
+            your first name or nickname, your university, what you type, your choices and
+            your quiz answers. Your group and the facilitators can see them. They are
+            <strong>not used for research</strong> and are not exported for research. They
+            are stored in the EU (Google Firebase, Belgium), deleted within 30 days of the
+            session closing (within 90 days of its creation if it is never closed), and
+            remain in backups for up to 90 days after that. The data controller is the
+            organiser of this activity: see the <a href="/privacy.html" data-i18n-href="privacy" target="_blank" rel="noopener">privacy
+            notice</a>. To exercise your rights (access, correction, deletion, restriction,
+            objection, complaint), contact your facilitator or write to
+            <a href="mailto:canamed-ethics@unicaen.fr">canamed-ethics@unicaen.fr</a>.
+            Notice version TEACH v1 &middot; 2026-12.</p>
         </div>
 
         <!-- The title (lock-tooltip) is set + cleared dynamically by
@@ -1311,7 +1360,7 @@
          withdrawals/<code>/<uid>, which stays writable after the session
          closes; see withdrawalPath() in script.js for why that node lives
          outside sessions/<code>. -->
-    <p class="data-rights-row">
+    <p class="data-rights-row" data-purpose="research">
       <button type="button" id="gdpr-withdraw-btn" class="splash-link"
               data-i18n="data-rights.withdraw-btn">
         Withdraw my research consent
@@ -3082,6 +3131,10 @@
              relocation is discoverable; the buttons keep the same ids. -->
       </div>
       <p class="hint" id="admin-mode-line"></p>
+      <!-- Why the research exports and the e-mail roster are switched off, in a
+           session they are off in (a course activity, or a session whose purpose
+           could not be read). Filled by paintResearchExports() in script-admin.js. -->
+      <p class="hint" id="admin-research-off" role="status" hidden></p>
       <!-- the session code, always visible to the facilitator so they can
            read it aloud or copy it again to share with late-joiners -->
       <div class="admin-session-chip" aria-label="Session code">
@@ -3375,26 +3428,26 @@
   <!-- if a Firebase config is provided but the SDK above did not load (CDN
        blocked, offline), script.js detects it via sharedExpectedButBroken()
        and refuses to start instead of silently running in isolated local mode -->
-  <script src="/firebase-config.js?v=v203" defer></script>
+  <script src="/firebase-config.js?v=v204" defer></script>
   <!-- orgs.js: the MULTI-TENANT registry. window.CANAMED_ORGS lists every
        partnership this deployment hosts; /o/{slug}/ URLs select one of them.
        MUST load before platform-config.js + script.js. -->
-  <script src="/orgs.js?v=v203" defer></script>
+  <script src="/orgs.js?v=v204" defer></script>
   <!-- platform-config.js: the LEGACY single-tenant fallback (kept for the
        default org's branding strings). For new partnerships, add an entry
        in orgs.js instead. -->
-  <script src="/platform-config.js?v=v203" defer></script>
+  <script src="/platform-config.js?v=v204" defer></script>
   <!-- telemetry.js — installs error + CSP-violation listeners. Loads
        (deferred) BEFORE script.js so its window.onerror handler is in
        place by the time the boot path runs. Buffers up to 50 events in
        sessionStorage; exposes window.CanamedTelemetry.{getErrors,download,
        clear,record}. -->
-  <script src="/telemetry.js?v=v203" defer></script>
+  <script src="/telemetry.js?v=v204" defer></script>
   <!-- purify.min.js — vendored DOMPurify (Cure53), local copy so it complies
        with the script-src 'self' CSP (no CDN at runtime). MUST load BEFORE
        i18n.js so window.DOMPurify exists when i18n sanitises the
        data-i18n-html innerHTML sinks. defer so it runs in document order. -->
-  <script src="/purify.min.js?v=v203" defer></script>
+  <script src="/purify.min.js?v=v204" defer></script>
   <!-- lib.js holds the pure utility functions (safeHref, hashPassword,
        generateSessionCode, sanitizeResume, scoreTotal, …) that have their
        own Node-based unit tests under tests/. Must load BEFORE script.js
@@ -3410,22 +3463,22 @@
        no Firebase, no i18n), so nothing here depends on load order the other
        way round. Found by a live test 2026-08-12; pinned by
        tests/i18n-load-order.test.js. -->
-  <script src="/lib.js?v=v203" defer></script>
+  <script src="/lib.js?v=v204" defer></script>
   <!-- i18n.js — EN / FR / JA translations for splash + lobby + waiting room.
        Loads BEFORE script.js so the language switcher exposes window.setLang.
        defer so it doesn't block HTML parsing; runs in document order before
        script.js because both are deferred. AFTER lib.js — see above. -->
-  <script src="/i18n.js?v=v203" defer></script>
+  <script src="/i18n.js?v=v204" defer></script>
   <!-- localdb.js — the localStorage-backed Firebase mock used in
        MODE === "local" (when window.CANAMED_FIREBASE is null). Exposes
        window.LocalDB / window.LocalRef so script.js can `new LocalDB()`
        without import boilerplate. Must load BEFORE script.js. -->
-  <script src="/localdb.js?v=v203" defer></script>
+  <script src="/localdb.js?v=v204" defer></script>
   <!-- pure-utils.js — pure presentation/util helpers (colour assignment,
        room names, time-since, reduced-motion) carved out of script.js for
        unit-testability. Must load BEFORE script.js so the helpers are
        global by the time the engine runs. -->
-  <script src="/pure-utils.js?v=v203" defer></script>
+  <script src="/pure-utils.js?v=v204" defer></script>
   <!-- glossary.js — tiny clinical glossary (EN + JP) used by
        _annotateButtonWithGlossary() to attach tooltips to any case-content
        button whose text contains a glossed term. It is NOT needed on the
@@ -3436,7 +3489,7 @@
        glossary.js, qrcode.js, tour.js and scenario-author.js on demand so
        the splash boot stays under the perf budget (see tests-e2e/perf.spec.js).
        Exposes window.CanamedLoader.ensure*(). -->
-  <script src="/script-loader.js?v=v203" defer></script>
+  <script src="/script-loader.js?v=v204" defer></script>
   <!-- Module A LLM-patient pilot (2026-05-28): the four scripts
        (modA-question-scoring, modA-llm-prompts, modA-llm-bridge, modA-llm-init)
        were LAZY-SPLIT out of the eager bundle 2026-06-01 to reclaim splash
@@ -3446,7 +3499,7 @@
        CanamedLoader.modALLMFlagOn() is true. The ?llm=1 → localStorage
        promotion that must survive the join flow is done eagerly in
        script-loader.js (see its header). -->
-  <script src="/script.js?v=v203" defer></script>
+  <script src="/script.js?v=v204" defer></script>
   <!-- case-content.js, qrcode.js, tour.js, scenario-author.js and the four
        modA-llm pilot scripts are NOT in the initial HTML on purpose — they're
        injected by script-loader.js on demand. See that file's header for the

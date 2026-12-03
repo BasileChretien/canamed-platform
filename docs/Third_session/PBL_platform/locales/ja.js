@@ -240,6 +240,7 @@
   "lobby.consent-version-suffix": "。",
   "lobby.consent-required-hint": "参加するには、上記のデータ利用に関する説明をお読みのうえ、同意のチェックボックスにチェックを入れてください。",
   "lobby.consent-required-title": "このボタンを有効にするには、上のワークショップ参加同意のチェックを入れてください。",
+  "lobby.consent-teaching": "<strong>このセッションは授業の一環として行われる活動です。</strong> プラットフォームは、皆さんの名前またはニックネーム、所属大学、入力した内容、選択した内容、クイズの回答を記録します。これらは同じグループの参加者とファシリテーターが閲覧できます。これらのデータは<strong>研究には使用されず</strong>、研究目的で書き出されることもありません。データは EU 域内 (Google Firebase、ベルギー) に保存され、セッション終了から30日以内に削除されます (終了操作が行われない場合は作成から90日以内)。バックアップにはその後さらに最長90日間残ります。個人データの管理者はこの活動の主催者です。詳しくは<a href=\"privacy.html\" data-i18n-href=\"privacy\" target=\"_blank\" rel=\"noopener\">プライバシーポリシー</a>をご覧ください。権利の行使 (アクセス、訂正、削除、制限、異議、苦情) を希望する場合は、ファシリテーターにご連絡いただくか、<a href=\"mailto:canamed-ethics@unicaen.fr\">canamed-ethics@unicaen.fr</a> までご連絡ください。説明文書のバージョン: TEACH v1 · 2026-12。",
   "lobby.session-code-label": "セッションコード",
   "lobby.session-code-placeholder": "例: ABC-DEF",
   "lobby.name-required-hint": "お名前を入力してください。",

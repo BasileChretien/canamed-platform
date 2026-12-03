@@ -983,6 +983,9 @@ async function boot(stored) {
       loadSessionScenario: () => Promise.resolve(true),
       initLobby() { entered.push("initLobby"); },
       lobbyShowLockedSession() {}, applyLtiHandoff() {}, subscribeClosedListener() {}, autoResume() {},
+      /* enterUnlockedSession() sets the session's purpose (research | teaching)
+         before it shows the lobby; not this file's subject. */
+      setSessionPurpose() {},
       tryConsumeDeepLink() {}, paintSavedSessionBanner() {}, paintMySessionsLink() {},
       loadLastWorkshop: () => null,
       initObserverChecklist() {}, wireReferenceToolbars() {}, wireBackToTop() {}

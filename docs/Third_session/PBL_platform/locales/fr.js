@@ -240,6 +240,7 @@
   "lobby.consent-version-suffix": ".",
   "lobby.consent-required-hint": "Veuillez lire la notice d'utilisation des données et cocher la case de consentement ci-dessus pour participer.",
   "lobby.consent-required-title": "Cochez la case de consentement à l'atelier ci-dessus pour activer ce bouton.",
+  "lobby.consent-teaching": "<strong>Cette séance est une activité de cours.</strong> La plateforme enregistre votre prénom ou pseudonyme, votre université, ce que vous saisissez, vos choix et vos réponses aux quiz. Votre groupe et les encadrant·e·s peuvent les voir. Ces données ne sont <strong>pas utilisées pour la recherche</strong> et ne sont pas exportées à des fins de recherche. Elles sont stockées dans l'UE (Google Firebase, Belgique), supprimées sous 30 jours après la clôture de la séance (sous 90 jours après sa création si elle n'est jamais clôturée) et subsistent dans les sauvegardes jusqu'à 90 jours de plus. Le responsable de traitement est l'organisateur de cette activité : voir la <a href=\"privacy.html\" data-i18n-href=\"privacy\" target=\"_blank\" rel=\"noopener\">politique de confidentialité</a>. Pour exercer vos droits (accès, rectification, effacement, limitation, opposition, réclamation), contactez votre encadrant·e ou écrivez à <a href=\"mailto:canamed-ethics@unicaen.fr\">canamed-ethics@unicaen.fr</a>. Version de la notice : TEACH v1 · 2026-12.",
   "lobby.session-code-label": "Code de la séance",
   "lobby.session-code-placeholder": "ex. ABC-DEF",
   "lobby.name-required-hint": "Saisissez votre prénom.",

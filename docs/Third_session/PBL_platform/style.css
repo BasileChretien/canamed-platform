@@ -3825,7 +3825,9 @@ body.session-ended-shown { overflow: hidden; }
   font-size: 0.78rem;
   color: var(--muted);
 }
-.consent-version a { color: var(--primary); }
+.consent-version a, .teaching-notice a { color: var(--primary); }
+/* The notice a teaching session shows in place of the boxes: sized like them. */
+.teaching-notice p { margin: 0; font-size: 0.92rem; line-height: 1.5; }
 
 /* --- anti-coercion / fairness banner on the Welcome stage --- */
 .grade-note {

@@ -900,6 +900,26 @@ const TTI_LIMIT_MS = onCI ? 6000 : 3000;
 //     its own key's language), first-party 325.75 -> 325.49 KB (-260 B). The
 //     Generate control's wiring is in the lazy section-picker.js and its
 //     markup in index.html, which is not counted. MARGIN ~0.51 KB.
+//   2026-12-03 (seventeenth entry): CAP UNCHANGED (326). Teaching mode: a
+//     session has a purpose ("research" | "teaching") fixed at creation; a
+//     teaching session's join screen shows a notice instead of the consent
+//     boxes, collects less and exports nothing for research. Same method,
+//     against its base at v203 (325.49 KB): i18n.js +190 B (the English
+//     notice; French and Japanese are in the lazy locales), lib.js +96 B
+//     (sessionPurposeOf), style.css +49 B (the notice's links take --primary:
+//     a bare link in an i18n string is browser-blue, ~2:1 on the dark theme;
+//     its text takes the consent rows' size), script.js -314 B. The purpose's
+//     read, its two setters, the join gate, the teaching record and the
+//     auto-resume branch cost ~0.7 KB there, paid for in the same file: the
+//     two pool-row literals became one poolRow(), the four "is there a
+//     linkage id" tests one linkId(), and the comments of the join path
+//     (joinParticipant, the two claims, writeRoster) were cut to what the
+//     code does not say; their history is in git and in the tests they name.
+//     First-party 325.49 -> 325.51 KB (+21 B). The notice's markup, the
+//     create form's "Session type" select and every [data-purpose] tag are in
+//     index.html, which is not counted; the facilitator's disabled exports
+//     and their reason are in the lazy script-admin.js / admin-tools.js.
+//     MARGIN ~0.49 KB.
 const FIRST_PARTY_BYTES_LIMIT_KB = 326;
 
 test.describe("Perf budget — splash", () => {

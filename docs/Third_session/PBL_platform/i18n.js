@@ -299,6 +299,7 @@
       "lobby.consent-version-suffix": ".",
       "lobby.consent-required-hint": "Please read the data-use notice and tick the consent box above to take part.",
       "lobby.consent-required-title": "Tick the workshop-consent box above to enable this button.",
+      "lobby.consent-teaching": "<strong>This session is a course activity.</strong> The platform records your first name or nickname, your university, what you type, your choices and your quiz answers. Your group and the facilitators can see them. They are <strong>not used for research</strong> and are not exported for research. They are stored in the EU (Google Firebase, Belgium), deleted within 30 days of the session closing (within 90 days of its creation if it is never closed), and remain in backups for up to 90 days after that. The data controller is the organiser of this activity: see the <a href=\"privacy.html\" data-i18n-href=\"privacy\" target=\"_blank\" rel=\"noopener\">privacy notice</a>. To exercise your rights (access, correction, deletion, restriction, objection, complaint), contact your facilitator or write to <a href=\"mailto:canamed-ethics@unicaen.fr\">canamed-ethics@unicaen.fr</a>. Notice version TEACH v1 · 2026-12.",
       "lobby.session-code-label": "Session code",
       "lobby.session-code-placeholder": "e.g. ABC-DEF",
       "lobby.name-required-hint": "Enter your name.",
@@ -990,7 +991,7 @@
   // v10s cover DISJOINT locale changes: a browser holding main's v10 would
   // never refetch and would miss the picker's strings entirely. The union
   // therefore needs a number neither side has used.
-  const LOCALE_VERSION = "v31";  // reset.btn{,-title} removed from fr/ja with the "Reset this room's case" control
+  const LOCALE_VERSION = "v32";  // lobby.consent-teaching added to fr/ja (teaching sessions)
   const _localeLoads = {}; // lang -> Promise<table>; de-dupes concurrent loads
 
   function dispatchLangChange(lang) {
