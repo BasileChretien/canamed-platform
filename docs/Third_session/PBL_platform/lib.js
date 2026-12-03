@@ -795,12 +795,16 @@
   // Both are JWTs signed with a secret only the gateway holds: nothing here
   // can verify them, so every field is a HINT, worth what the same text typed
   // by the user would be worth. A ticket or grant is read only when its type,
-  // version and expiry are right and its code is the one in ?s=.
+  // version and expiry are right and its code is the one in ?s= (a 6-character
+  // code and its dashed form are one code, as on the splash).
   //
   // Returns { present, hint, grant }:
   //   present  the fragment carries lti= or ltig= (the caller then removes it
   //            from the address bar, whether or not anything was accepted)
-  //   hint     { role: "student" | "facilitator", name } or null
+  //   hint     { role: "student" | "facilitator", name } or null. The name
+  //            has no control or format character (Unicode Cc and Cf: C0, C1,
+  //            bidi overrides, zero-width marks), no lone surrogate, and is
+  //            at most 40 UTF-16 units, cut at a whole character.
   //   grant    the grant token, verbatim and opaque, or ""
   // Never throws.
   const LTI_FRAGMENT_MAX = 16384;
@@ -823,11 +827,30 @@
     } catch (e) { return null; }
   }
 
+  // "abcdef" and "abc-def" name the same session: the splash retries a
+  // 6-character code in the dashed form generateSessionCode() emits.
+  function ltiCanonCode(raw) {
+    const c = sanitizeCode(raw);
+    return /^[a-z0-9]{6}$/.test(c) ? c.slice(0, 3) + "-" + c.slice(3) : c;
+  }
+
+  function ltiCleanName(raw) {
+    if (typeof raw !== "string") return "";
+    let out = "";
+    for (const ch of raw.replace(/[\p{Cc}\p{Cf}]/gu, "").trim()) {
+      const cp = ch.codePointAt(0);
+      if (cp >= 0xd800 && cp <= 0xdfff) continue;          // lone surrogate
+      if (out.length + ch.length > LTI_NAME_MAX) break;
+      out += ch;
+    }
+    return out.trim();
+  }
+
   function ltiPayloadFor(token, typ, code, nowMs) {
     const p = ltiPayload(token);
     if (!p || p.typ !== typ || p.v !== 1) return null;
     if (typeof p.exp !== "number" || !isFinite(p.exp) || p.exp * 1000 <= nowMs) return null;
-    if (typeof p.code !== "string" || sanitizeCode(p.code) !== code) return null;
+    if (typeof p.code !== "string" || ltiCanonCode(p.code) !== code) return null;
     return p;
   }
 
@@ -844,16 +867,14 @@
       });
       out.present = ("lti" in found) || ("ltig" in found);
       if (!out.present || fragment.length > LTI_FRAGMENT_MAX) return out;
-      const code = (typeof linkCode === "string") ? sanitizeCode(linkCode) : "";
+      const code = (typeof linkCode === "string") ? ltiCanonCode(linkCode) : "";
       if (!code) return out;
       const now = (typeof nowMs === "number" && isFinite(nowMs)) ? nowMs : serverNow();
       const t = ltiPayloadFor(found.lti, "lti-launch", code, now);
       if (t) {
         out.hint = {
           role: t.role === "facilitator" ? "facilitator" : "student",
-          name: (typeof t.name === "string")
-            ? t.name.replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, LTI_NAME_MAX)
-            : ""
+          name: ltiCleanName(t.name)
         };
       }
       if (ltiPayloadFor(found.ltig, "lti-grant", code, now)) out.grant = found.ltig;
@@ -890,6 +911,7 @@
     setServerOffset: setServerOffset,
     readLtiHandoff: readLtiHandoff,
     ltiGrantKey: ltiGrantKey,
+    ltiCanonCode: ltiCanonCode,
     LTI_GRANT_PREFIX: LTI_GRANT_PREFIX,
     computeCohortCounts: computeCohortCounts,
     localCountryName: localCountryName,

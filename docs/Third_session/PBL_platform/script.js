@@ -28,11 +28,20 @@
    Neither token can be verified in a browser (see readLtiHandoff() in lib.js),
    so what is kept is a HINT, held in memory only: a role and a first name to
    pre-fill the join form with, exactly as if the user had typed them. It
-   grants nothing: the admin dashboard still needs the session password. The
-   grant is an opaque string kept for reporting completion to the LMS later;
-   it goes to sessionStorage once its session is entered, never to
-   localStorage and never to the database. */
+   grants nothing: the admin dashboard still needs the session password.
+
+   The grant is an opaque string kept for reporting completion to the LMS
+   later. It names the LMS user who opened the link, and nothing here can tell
+   that person from whoever used this device before, so it is kept only for a
+   join that person makes themself: it waits in memory until joinParticipant()
+   runs from the Join button, and a launch that carries one never rejoins
+   silently as the identity saved on the device (see autoResume()). Then it
+   goes to sessionStorage, never to localStorage and never to the database.
+
+   Codes are compared in the form ltiCanonCode() gives, because the splash
+   enters "abcdef" as "abc-def". */
 let _ltiHandoff = null;        // { code, hint, grant } until the session is entered
+let _ltiPendingGrant = null;   // { code, grant } until the participant joins
 (function captureLtiHandoff() {
   try {
     const fragment = String(window.location.hash || "");
@@ -42,7 +51,7 @@ let _ltiHandoff = null;        // { code, hint, grant } until the session is ent
       const code = sanitizeCode(new URLSearchParams(window.location.search).get("s"));
       read = readLtiHandoff(fragment, code);
       if (read && code && (read.hint || read.grant)) {
-        _ltiHandoff = { code: code, hint: read.hint, grant: read.grant };
+        _ltiHandoff = { code: ltiCanonCode(code), hint: read.hint, grant: read.grant };
       }
     } catch (e) { _ltiHandoff = null; }
     window.history.replaceState(window.history.state, document.title,
@@ -63,25 +72,35 @@ function clearLtiGrants() {
 
 /* Use the hand-off once the lobby of ITS session is on screen. The name goes
    into an EMPTY name field only (.value, never markup); a facilitator hint
-   opens the admin-password panel, which is one click the user could make. */
+   opens the admin-password panel, which is one click the user could make.
+   Returns true when a grant now waits for the participant's own join: the
+   caller must then not join on their behalf. */
 function applyLtiHandoff(code) {
   const h = _ltiHandoff;
   _ltiHandoff = null;
-  if (!h || h.code !== sanitizeCode(code)) return;
-  if (h.grant) {
-    clearLtiGrants();
-    try { sessionStorage.setItem(ltiGrantKey(h.code), h.grant); } catch (e) {}
+  _ltiPendingGrant = null;
+  if (!h || h.code !== ltiCanonCode(code)) return false;
+  if (h.grant) _ltiPendingGrant = { code: sanitizeCode(code), grant: h.grant };
+  if (h.hint) {
+    const nameInput = el("name-input");
+    if (nameInput && !nameInput.value && h.hint.name) nameInput.value = h.hint.name;
+    if (h.hint.role === "facilitator") {
+      const body = el("admin-lobby-body"), toggle = el("admin-toggle");
+      if (body) body.classList.remove("hidden");
+      if (toggle) toggle.setAttribute("aria-expanded", "true");
+    }
   }
-  if (!h.hint) return;
-  const nameInput = el("name-input");
-  if (nameInput && !nameInput.value && h.hint.name) {
-    nameInput.value = h.hint.name.slice(0, 40);
-  }
-  if (h.hint.role === "facilitator") {
-    const body = el("admin-lobby-body"), toggle = el("admin-toggle");
-    if (body) body.classList.remove("hidden");
-    if (toggle) toggle.setAttribute("aria-expanded", "true");
-  }
+  return !!h.grant;
+}
+
+/* The participant has just joined `code` by their own action: keep the grant
+   that came with their launch, if it was for this session. One grant per tab. */
+function keepLtiGrant(code) {
+  const g = _ltiPendingGrant;
+  _ltiPendingGrant = null;
+  if (!g || g.code !== sanitizeCode(code)) return;
+  clearLtiGrants();
+  try { sessionStorage.setItem(ltiGrantKey(g.code), g.grant); } catch (e) {}
 }
 
 /* ===================== LOCAL TEST BACKEND ===================== */
@@ -3449,6 +3468,7 @@ function joinParticipant() {
     return;
   }
   joined = true;
+  keepLtiGrant(sessionNum);    // an LMS launch's completion grant, now confirmed
   myYear = parseInt(el("year-input").value, 10);
   myEnglish = el("english-input").value;
   // pin the consent values to module-level state so the pool write + any
@@ -10348,9 +10368,11 @@ function enterUnlockedSession(code) {
   return loadSessionScenario(code).then(() => {
     initLobby();
     lobbyShowLockedSession();
-    applyLtiHandoff(code);       // LMS launch: name / role hints, completion grant
+    // LMS launch: name / role hints. With a completion grant, the saved
+    // identity is shown for confirmation instead of being rejoined silently.
+    const ltiGrantWaits = applyLtiHandoff(code);
     subscribeClosedListener();   // react to admin "End session" from any view
-    autoResume();
+    autoResume(ltiGrantWaits);
   });
 }
 
@@ -10426,7 +10448,7 @@ function renderFacilitatorPresenceBanner() {
   }
 }
 
-function autoResume() {
+function autoResume(confirmFirst) {
   if (!resumeData || !resumeData.sessionNum || !resumeData.name) return;
   // only auto-rejoin if the resume points at the session we just unlocked
   if (resumeData.sessionNum !== sessionNum) return;
@@ -10435,6 +10457,13 @@ function autoResume() {
   if (resumeData.university) el("uni-input").value = resumeData.university;
   if (resumeData.year) el("year-input").value = String(resumeData.year);
   if (resumeData.english) el("english-input").value = resumeData.english;
+  // An LMS launch brought a completion grant for whoever opened the link. On a
+  // shared machine that may not be the person whose identity is saved here,
+  // and rejoining in silence would report THEIR work under the launcher's LMS
+  // account. Stop on the join form: the saved details are shown to confirm or
+  // correct, and the consent boxes stay unticked, so joining is an act of the
+  // person at the screen. joinParticipant() keeps the grant then.
+  if (confirmFirst) return;
   // Restore the previous consent state ONLY if the notice version still
   // matches. A version bump means the notice text materially changed and we
   // must re-collect consent under the new version.

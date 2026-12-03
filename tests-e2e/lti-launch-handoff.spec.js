@@ -6,8 +6,11 @@
  *
  * The platform reads the ticket as an UNTRUSTED hint (it cannot verify the
  * signature): it pre-fills an empty name field, opens the facilitator's
- * password panel for a facilitator, keeps the grant in sessionStorage for the
- * completion report, and removes the fragment from the address bar. A ticket
+ * password panel for a facilitator, and removes the fragment from the address
+ * bar. The grant (for the completion report) reaches sessionStorage only when
+ * the person presses Join themself: a launch that carries one never rejoins
+ * silently as the identity saved on the device, which on a shared machine may
+ * be somebody else's. A ticket
  * that is forged for another session, or expired, changes nothing: the link
  * behaves as the plain ?s= link it also is.
  *
@@ -62,6 +65,43 @@ async function launch(page, code, fragment) {
   await expect(page.locator("#name-input")).toBeVisible();
 }
 
+/** Press Join as the person in front of the screen would: a university, the
+ *  workshop consent, the button. */
+async function join(page, name) {
+  if (name !== undefined) await page.locator("#name-input").fill(name);
+  await page.locator("#uni-input").selectOption("Caen");
+  await page.locator("#consent-workshop").evaluate((box) => {
+    box.checked = true;
+    box.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  await page.locator("#join-btn").dispatchEvent("click");
+  await expect(page.locator("#waiting")).toBeVisible({ timeout: 15_000 });
+}
+
+/** "This device already joined `code` as `name`, consent at today's notice":
+ *  the state autoResume() rejoins from without asking anything. */
+async function seedIdentity(page, code, name) {
+  await page.evaluate(([c, n]) => {
+    localStorage.setItem("canamed_session", c);
+    localStorage.setItem("canamed_name", n);
+    localStorage.setItem("canamed_resume", JSON.stringify({
+      sessionNum: c, name: n, university: "Caen", year: 1, english: "B2", room: null,
+      consent: { workshop: true, research: false, version: CONSENT_NOTICE_VERSION, at: Date.now() }
+    }));
+  }, [norm(code), name]);
+}
+
+async function grantsOf(page) {
+  return page.evaluate((prefix) => {
+    const out = {};
+    for (let i = 0; i < sessionStorage.length; i++) {
+      const k = sessionStorage.key(i);
+      if (k && k.indexOf(prefix) === 0) out[k] = sessionStorage.getItem(k);
+    }
+    return out;
+  }, GRANT_PREFIX);
+}
+
 /** What the join flow looks like, in one object, so two launches compare. */
 async function joinState(page) {
   return page.evaluate((prefix) => {
@@ -112,12 +152,74 @@ test.describe("LTI launch hand-off", () => {
     expect(s.hash).toBe("");
     expect(s.href).not.toContain("lti");
     expect(s.href).not.toContain("#");
-    // The grant waits for the completion report: sessionStorage, one key for
-    // this session, the token untouched. Nothing of it in localStorage.
-    expect(s.grants).toEqual({ [GRANT_PREFIX + norm(code)]: g });
-    expect(s.leaked).toEqual([]);
-    // Consent is still the participant's to give.
+    // Consent is still the participant's to give, and until they join the
+    // grant is nowhere a later page could find it.
     expect(s.joinDisabled).toBe(true);
+    expect(s.grants).toEqual({});
+    expect(s.leaked).toEqual([]);
+
+    // Once they join: sessionStorage, one key for this session, the token
+    // untouched. Nothing of it in localStorage.
+    await join(page);
+    await expect(page.locator("#waiting-name")).toHaveText("Aiko");
+    expect(await grantsOf(page)).toEqual({ [GRANT_PREFIX + norm(code)]: g });
+    expect((await joinState(page)).leaked).toEqual([]);
+  });
+
+  test("a launch with a grant does not rejoin as the identity saved on the device", async ({ page }) => {
+    // Shared lab machine: A joined this session and never left. B opens the
+    // LMS link for the same session. Without the hold, B is joined as A in
+    // silence and B's grant is kept against A's work.
+    const code = await createSession(page, "LTI shared machine");
+    await seedIdentity(page, code, "A");
+    const g = grant(code);
+    await page.goto("/?s=" + encodeURIComponent(code) +
+      "#lti=" + ticket(code, { name: "B" }) + "&ltig=" + g);
+    await expect(page.locator("#splash")).toBeHidden({ timeout: 15_000 });
+    await expect(page.locator("#name-input")).toBeVisible();
+
+    // On the join form, not in the waiting room; the saved name is shown for
+    // the person to confirm or correct; consent is theirs to give again.
+    await expect(page.locator("#waiting")).toBeHidden();
+    const held = await joinState(page);
+    expect(held.name).toBe("A");
+    expect(held.joinDisabled).toBe(true);
+    expect(held.grants).toEqual({});
+    expect(held.hash).toBe("");
+    expect(await page.locator("#consent-workshop").isChecked()).toBe(false);
+
+    // B corrects the name and joins: B's grant, B's join.
+    await join(page, "B");
+    await expect(page.locator("#waiting-name")).toHaveText("B");
+    expect(await grantsOf(page)).toEqual({ [GRANT_PREFIX + norm(code)]: g });
+  });
+
+  test("without a grant, the saved identity still resumes on its own", async ({ page }) => {
+    // The control for the test above: same device state, a ticket but no
+    // grant. Nothing is at stake for the LMS, so the reload-survival path
+    // (autoResume) is left exactly as it was.
+    const code = await createSession(page, "LTI resume control");
+    await seedIdentity(page, code, "A");
+    await page.goto("/?s=" + encodeURIComponent(code) + "#lti=" + ticket(code, { name: "B" }));
+    await expect(page.locator("#waiting")).toBeVisible({ timeout: 15_000 });
+    await expect(page.locator("#waiting-name")).toHaveText("A");
+    expect(await grantsOf(page)).toEqual({});
+    expect(await page.evaluate(() => location.hash)).toBe("");
+  });
+
+  test("a code typed without its dash keeps the hand-off", async ({ page }) => {
+    // The gateway passes the code on as the teacher typed it in the LMS; the
+    // splash enters "ABCDEF" as "abc-def". Name and grant must follow.
+    const code = await createSession(page, "LTI dashless");
+    const bare = code.replace(/-/g, "");
+    expect(bare).toMatch(/^[A-Z0-9]{6}$/i);
+    const g = grant(bare);
+    await launch(page, bare, "lti=" + ticket(bare, { name: "Aiko" }) + "&ltig=" + g);
+    const s = await joinState(page);
+    expect(norm(s.session)).toBe(norm(code));
+    expect(s.name).toBe("Aiko");
+    await join(page);
+    expect(await grantsOf(page)).toEqual({ [GRANT_PREFIX + norm(code)]: g });
   });
 
   test("a facilitator ticket opens the password panel and grants nothing", async ({ page }) => {
@@ -185,16 +287,12 @@ test.describe("LTI launch hand-off", () => {
 
   test("the grant is forgotten when the participant switches session", async ({ page }) => {
     const code = await createSession(page, "LTI leave");
-    await launch(page, code, "lti=" + ticket(code) + "&ltig=" + grant(code));
-    expect(Object.keys((await joinState(page)).grants)).toHaveLength(1);
+    await launch(page, code, "lti=" + ticket(code, { name: "Aiko" }) + "&ltig=" + grant(code));
+    await join(page);
+    expect(Object.keys(await grantsOf(page))).toHaveLength(1);
 
     await page.evaluate(() => { /* global switchSession */ switchSession(); });
     await expect(page.locator("#splash")).toBeVisible({ timeout: 15_000 });
-    const left = await page.evaluate((prefix) => {
-      const keys = [];
-      for (let i = 0; i < sessionStorage.length; i++) keys.push(sessionStorage.key(i));
-      return keys.filter(k => k.indexOf(prefix) === 0);
-    }, GRANT_PREFIX);
-    expect(left).toEqual([]);
+    expect(await grantsOf(page)).toEqual({});
   });
 });

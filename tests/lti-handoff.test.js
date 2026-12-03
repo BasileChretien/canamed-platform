@@ -18,7 +18,7 @@ const path = require("node:path");
 
 const lib = require(path.join(__dirname, "..", "docs", "Third_session",
   "PBL_platform", "lib.js"));
-const { readLtiHandoff, ltiGrantKey, LTI_GRANT_PREFIX } = lib;
+const { readLtiHandoff, ltiGrantKey, ltiCanonCode, LTI_GRANT_PREFIX } = lib;
 
 const NOW = 1_800_000_000_000;            // ms
 const SOON = NOW / 1000 + 300;            // exp, in seconds
@@ -76,6 +76,41 @@ test("lti handoff: the name is trimmed, stripped of control characters, capped a
   assert.strictEqual(long.hint.name.length, 40);
   const notString = readLtiHandoff("#lti=" + ticket({ name: { toString: 1 } }), "abc-def", NOW);
   assert.strictEqual(notString.hint.name, "");
+});
+
+test("lti handoff: C1 controls and format characters (bidi overrides) are removed from the name", () => {
+  const name = (n) => readLtiHandoff("#lti=" + ticket({ name: n }), "abc-def", NOW).hint.name;
+  assert.strictEqual(name("A\u0085‮b"), "Ab");
+  assert.strictEqual(name("‮⁦A\u009f​‏b﻿⁩"), "Ab");
+  assert.strictEqual(name("‮\u0085"), "");
+});
+
+test("lti handoff: the name is clipped at a whole character, within 40 UTF-16 units", () => {
+  const name = (n) => readLtiHandoff("#lti=" + ticket({ name: n }), "abc-def", NOW).hint.name;
+  assert.strictEqual(name("x".repeat(39) + "\u{1F600}"), "x".repeat(39));
+  assert.strictEqual(name("x".repeat(38) + "\u{1F600}" + "y"), "x".repeat(38) + "\u{1F600}");
+  assert.strictEqual(name("\u{1F600}".repeat(30)), "\u{1F600}".repeat(20));
+  // A lone surrogate is not a character: it is dropped, not passed on.
+  const lone = readLtiHandoff("#lti=" + token('{"v":1,"typ":"lti-launch","code":"abc-def","exp":' +
+    SOON + ',"name":"A\\ud83dB"}'), "abc-def", NOW);
+  assert.strictEqual(lone.hint.name, "AB");
+});
+
+test("lti handoff: a 6-character code matches its dashed form, as on the splash", () => {
+  // The splash retries "abcdef" as "abc-def"; the gateway passes the code on
+  // as the teacher typed it in the LMS.
+  const g = grant({ code: "ABCDEF" });
+  const out = readLtiHandoff("#lti=" + ticket({ code: "ABCDEF", name: "Aiko" }) + "&ltig=" + g,
+    "ABCDEF", NOW);
+  assert.deepStrictEqual(out, { present: true, hint: { role: "student", name: "Aiko" }, grant: g });
+  assert.ok(readLtiHandoff("#lti=" + ticket({ code: "ABCDEF" }), "abc-def", NOW).hint);
+  assert.ok(readLtiHandoff("#lti=" + ticket({ code: "abc-def" }), "ABCDEF", NOW).hint);
+  assert.strictEqual(readLtiHandoff("#lti=" + ticket({ code: "ABCDEG" }), "abc-def", NOW).hint, null);
+  assert.strictEqual(ltiCanonCode("ABCDEF"), "abc-def");
+  assert.strictEqual(ltiCanonCode(" abc-def "), "abc-def");
+  assert.strictEqual(ltiCanonCode("abcdefg"), "abcdefg");
+  assert.strictEqual(ltiCanonCode("ab-cdef"), "ab-cdef");
+  assert.strictEqual(ltiCanonCode(null), "");
 });
 
 test("lti handoff: an unknown role is read as student, never as a privilege", () => {
