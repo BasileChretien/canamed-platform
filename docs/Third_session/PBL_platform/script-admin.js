@@ -122,7 +122,7 @@ function enterAdminApp() {
      session: the read made on the way in runs before the membership claim. */
   paintResearchExports();
   if (typeof readSessionPurpose === "function" && db && sessionNum) {
-    readSessionPurpose(sessionNum).then(v => { setSessionPurpose(v); paintResearchExports(); });
+    readSessionPurpose(sessionNum, 2).then(v => { setSessionPurpose(v); paintResearchExports(); });
   }
   el("admin-mode-line").textContent =
     (role === "superadmin" ? "Super admin" : "Admin") + " · Session " + sessionNum +

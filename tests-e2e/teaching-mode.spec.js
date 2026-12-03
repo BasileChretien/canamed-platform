@@ -29,6 +29,13 @@
  *             assertions, with the opposite expected value, on a session
  *             created the default way.
  *
+ *   UNREADABLE  when the session's purpose cannot be read, NEITHER form is
+ *             shown: a message, a Retry control, and Join disabled. Asking for
+ *             consent would be wrong in a course activity, and waiving it
+ *             wrong in a research workshop. Retry brings up the form the
+ *             session really has. (Rules from before the purpose are told
+ *             apart from that, and are a research platform: last test.)
+ *
  * Every stored value is read from the LocalDB itself, not from the screen.
  *
  * THE LTI GATEWAY DOES NOT EXIST IN THIS RUN. As in
@@ -149,6 +156,42 @@ async function showPostTest(page) {
   await expect(page.locator("#posttest-start-btn")).toBeVisible({ timeout: 15_000 });
 }
 
+/** The Welcome stage of the room the participant is in (after showPostTest). */
+async function showWelcomeStage(page) {
+  await page.evaluate(() => {
+    window._test_setViewStage(0);
+    window.renderStage();
+  });
+  await expect(page.locator("#stage-0")).toBeVisible();
+}
+
+/** Make every read of a session's purpose be REFUSED on this page's later
+ *  loads, the way the database refuses a read (a rejected once()), until the
+ *  test sets window.__purposeRefused = false. With `probeToo` the read of
+ *  `purposeProbe` is refused as well: rules from before the purpose.
+ *  LocalDB has no rules, so the refusal is put where the rules would put it. */
+async function refusePurposeReads(page, probeToo) {
+  await page.addInitScript((alsoProbe) => {
+    window.__purposeRefused = true;
+    let cls;
+    Object.defineProperty(window, "LocalRef", {
+      configurable: true,
+      get: () => cls,
+      set: (v) => {
+        cls = v;
+        const once = v.prototype.once;
+        v.prototype.once = function () {
+          const refused = window.__purposeRefused &&
+            (/\/purpose$/.test(this._path) || (alsoProbe && this._path === "purposeProbe"));
+          return refused
+            ? Promise.reject(Object.assign(new Error("permission_denied"), { code: "PERMISSION_DENIED" }))
+            : once.apply(this, arguments);
+        };
+      }
+    });
+  }, !!probeToo);
+}
+
 /** Take the post-test to its score panel: first option, Submit, Next. */
 async function finishPostTest(page) {
   await page.locator("#posttest-start-btn").dispatchEvent("click");
@@ -176,7 +219,13 @@ test.describe("Teaching session (a course activity)", () => {
     await expect(notice).toBeVisible();
     await expect(notice).toContainText("This session is a course activity");
     await expect(notice).toContainText("not used for research");
-    await expect(notice).toContainText("TEACH v1");
+    await expect(notice).toContainText("TEACH v2");
+    /* What the notice says is seen by whom is what the screens show. */
+    await expect(notice).toContainText("Your name and university are visible to everyone in the session");
+    await expect(notice).toContainText("visible to your group and the facilitators");
+    await expect(notice).toContainText("chat with a simulated patient");
+    await expect(notice).toContainText("a one-way hash of your name and session is kept in a verification registry for up to 5 years");
+    await expect(page.locator("#purpose-unknown")).toBeHidden();
     await expect(notice.locator('a[href*="privacy.html"]')).toBeVisible();
 
     /* The three boxes are gone — not merely unticked — and so is everything
@@ -189,8 +238,15 @@ test.describe("Teaching session (a course activity)", () => {
     await expect(page.locator("#lobby-english-hint")).toBeHidden();
     /* Nothing inside the notice can be ticked or typed into. */
     await expect(notice.locator("input, select, textarea")).toHaveCount(0);
-    /* What the session still needs is still asked. */
+    /* What the session still needs is still asked — and it is no longer
+       described by the hidden hint about year and English level: the
+       attribute is gone, not left empty. */
     await expect(page.locator("#uni-input")).toBeVisible();
+    await expect(page.locator("#lobby-join-hint")).toBeHidden();
+    expect(await page.locator("#uni-input").evaluate((n) => n.hasAttribute("aria-describedby")),
+      "aria-describedby must be removed in a teaching lobby").toBe(false);
+    /* The lobby's "your grade is not affected" note is not shown. */
+    await expect(page.locator(".lobby-grade-note")).toBeHidden();
 
     /* Join is enabled from the start, with no "tick the box" tooltip. */
     const join = page.locator("#join-btn");
@@ -296,6 +352,13 @@ test.describe("Teaching session (a course activity)", () => {
     expect(typeof post.completedAt).toBe("number");
     expect(post.stableId, "the research linkage id was written to a teaching session's post-test")
       .toBeUndefined();
+
+    /* The Welcome stage does not tell a student of a course activity that
+       their grade is not affected (it may well count), and puts no other
+       claim in its place: the note is simply not shown. */
+    await showWelcomeStage(page);
+    await expect(page.locator("#stage-0 .grade-note")).toBeHidden();
+    await expect(page.locator("#stage-0 .vignette").first()).toBeVisible();
   });
 
   test("the facilitator's research exports and e-mail roster are off, and one line says why", async ({ page }) => {
@@ -347,6 +410,9 @@ test.describe("Research session — unchanged by teaching mode", () => {
     await expect(page.locator("#year-input")).toBeVisible();
     await expect(page.locator("#english-input")).toBeVisible();
     await expect(page.locator("#uni-input")).toHaveAttribute("aria-describedby", "lobby-join-hint");
+    await expect(page.locator("#lobby-join-hint")).toBeVisible();
+    await expect(page.locator(".lobby-grade-note")).toBeVisible();
+    await expect(page.locator("#purpose-unknown")).toBeHidden();
 
     /* Join is locked, and says why. */
     const join = page.locator("#join-btn");
@@ -393,6 +459,10 @@ test.describe("Research session — unchanged by teaching mode", () => {
     await showPostTest(page);
     await page.evaluate(() => window.renderSurvey());
     await expect(page.locator("#survey-card")).toBeVisible();
+    /* And the Welcome stage still carries the fairness note, as before. */
+    await showWelcomeStage(page);
+    await expect(page.locator("#stage-0 .grade-note")).toBeVisible();
+    await expect(page.locator("#stage-0 .grade-note")).toContainText("Your grade and your standing are not affected");
   });
 
   test("the facilitator's research exports are available, with no notice", async ({ page }) => {
@@ -421,5 +491,165 @@ test.describe("Research session — unchanged by teaching mode", () => {
     await expect(page.locator("#teaching-notice")).toBeHidden();
     for (const box of BOXES) await expect(page.locator(box), box).toBeVisible();
     await expect(page.locator("#join-btn")).toBeDisabled();
+  });
+});
+
+test.describe("A session whose purpose cannot be read", () => {
+  for (const purpose of ["teaching", "research"]) {
+    test(`a ${purpose} session: neither form is shown, Join is disabled, and Retry brings up the right one`, async ({ page }) => {
+      await pinGateway(page, false);
+      const code = await createSession(page, purpose);
+      await refusePurposeReads(page, false);
+      await openLobby(page, code);
+
+      /* The read was refused, retried, and is still refused: the page does not
+         guess. */
+      const unknown = page.locator("#purpose-unknown");
+      await expect(unknown).toBeVisible({ timeout: 15_000 });
+      await expect(unknown).toContainText("Could not load this session's settings. Check your connection and try again.");
+      expect(await page.evaluate(() => sessionPurpose)).toBe("");
+      /* NEITHER FORM: no consent boxes to tick, and no notice saying none is needed. */
+      for (const box of BOXES) await expect(page.locator(box), box).toBeHidden();
+      await expect(page.locator('.consent-block[data-purpose="research"]')).toBeHidden();
+      await expect(page.locator("#teaching-notice")).toBeHidden();
+      await expect(page.locator("#year-input")).toBeHidden();
+      /* Join is disabled, does not ask for a tick nobody can give, and cannot
+         be gone round: Enter in the name field calls the join directly. */
+      const join = page.locator("#join-btn");
+      await expect(join).toBeDisabled();
+      await expect(join).not.toHaveAttribute("title", /.+/, { timeout: 15_000 });
+      await page.locator("#name-input").fill("Aiko");
+      await page.locator("#uni-input").selectOption("Caen");
+      await page.evaluate(() => {
+        const box = document.getElementById("consent-workshop");
+        box.checked = true;                      // a stale tick, on a box that is not on screen
+        box.dispatchEvent(new Event("change", { bubbles: true }));
+        joinParticipant();
+      });
+      await expect(join).toBeDisabled();
+      await expect(page.locator("#waiting")).toBeHidden();
+      /* (Read from the pool alone: stored() also reads the purpose, which is
+         what is being refused here.) */
+      const rows = await page.evaluate(() => window.db.ref(window.sPath("pool")).once("value")
+        .then((snap) => Object.values(snap.val() || {})));
+      expect(rows, "a row was written for a session whose purpose is unknown").toHaveLength(0);
+      await page.evaluate(() => { document.getElementById("consent-workshop").checked = false; });
+
+      /* Retry while it is still refused: the message stays. */
+      const retry = page.locator("#purpose-retry");
+      await expect(retry).toBeVisible();
+      await retry.dispatchEvent("click");
+      await page.waitForTimeout(2500);           // the read and its two retries
+      await expect(unknown).toBeVisible();
+      await expect(join).toBeDisabled();
+
+      /* The read works again: Retry brings up the form this session has. */
+      await page.evaluate(() => { window.__purposeRefused = false; });
+      await retry.dispatchEvent("click");
+      await expect(unknown).toBeHidden({ timeout: 15_000 });
+      expect(await page.evaluate(() => sessionPurpose)).toBe(purpose);
+      if (purpose === "teaching") {
+        await expect(page.locator("#teaching-notice")).toBeVisible();
+        for (const box of BOXES) await expect(page.locator(box), box).toBeHidden();
+        await expect(join).toBeEnabled();
+      } else {
+        await expect(page.locator("#teaching-notice")).toBeHidden();
+        for (const box of BOXES) await expect(page.locator(box), box).toBeVisible();
+        await expect(join, "a research session still needs the box").toBeDisabled();
+        await page.locator("#consent-workshop").evaluate((b) => {
+          b.checked = true;
+          b.dispatchEvent(new Event("change", { bubbles: true }));
+        });
+        await expect(join).toBeEnabled();
+      }
+      /* And the join goes through, with the record of the session's purpose. */
+      await join.dispatchEvent("click");
+      await expect(page.locator("#waiting")).toBeVisible({ timeout: 15_000 });
+      await expect.poll(async () => (await stored(page)).rows.length).toBe(1);
+      const consent = (await stored(page)).rows[0].consent;
+      if (purpose === "teaching") expect(consent).toMatchObject({ purpose: "teaching", workshop: false, research: false });
+      else expect(consent).toMatchObject({ workshop: true, research: false });
+    });
+  }
+
+  test("rules from before the purpose (the probe is refused too): every session is a research session, at once", async ({ page }) => {
+    /* The deploy ships the pages first and the rules after. Until the rules
+       land, every read of a purpose is refused — and so is the probe, which
+       is how the page knows that no session can have a purpose yet. The
+       platform must go on working as the research platform it was. */
+    await pinGateway(page, false);
+    const code = await createSession(page);
+    await refusePurposeReads(page, true);
+    await openLobby(page, code);
+    expect(await page.evaluate(() => sessionPurpose)).toBe("research");
+    await expect(page.locator("#purpose-unknown")).toBeHidden();
+    await expect(page.locator("#teaching-notice")).toBeHidden();
+    for (const box of BOXES) await expect(page.locator(box), box).toBeVisible();
+    await expect(page.locator("#join-btn")).toBeDisabled();
+    await page.locator("#name-input").fill("Aiko");
+    await page.locator("#uni-input").selectOption("Caen");
+    await page.locator("#consent-workshop").evaluate((b) => {
+      b.checked = true;
+      b.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await page.locator("#join-btn").dispatchEvent("click");
+    await expect(page.locator("#waiting")).toBeVisible({ timeout: 15_000 });
+  });
+});
+
+test.describe("The account dialog, for a past teaching session", () => {
+  test("it offers a deletion request, not a withdrawal of consent — and records the same request", async ({ page }) => {
+    await pinGateway(page, false);
+    await page.goto("/");
+    await page.waitForFunction(() =>
+      typeof dbInit === "function" && !!(window.CanamedLoader && window.CanamedLoader.ensureAccountUI));
+    /* A signed-in participant stood in, as in account-dialog.spec.js (LOCAL
+       mode signs nobody in; the dialog reads only uid and email), with two
+       sessions in their history: a research one and a teaching one. */
+    await page.evaluate(async () => {
+      dbInit();
+      currentUser = { uid: "u_local", email: "local@example.test", isAnonymous: false };
+      const now = Date.now();
+      await db.ref("users/u_local/history/res-111").set({ code: "res-111", joinedAt: now - 2000 });
+      await db.ref("users/u_local/history/tea-222").set({ code: "tea-222", joinedAt: now - 1000, teaching: true });
+      await window.CanamedLoader.ensureAccountUI();
+      openAccountDialog();
+    });
+    await expect(page.locator("#account-dialog")).toBeVisible();
+    const rows = page.locator("#account-history .account-history-row");
+    await expect(rows).toHaveCount(2);
+    const teaching = rows.filter({ hasText: "TEA-222" }).locator(".account-history-withdraw");
+    const research = rows.filter({ hasText: "RES-111" }).locator(".account-history-withdraw");
+    await expect(research).toHaveText("Withdraw consent");
+    await expect(teaching).toHaveText("Request deletion of my data");
+    await expect(teaching).toBeVisible();
+    /* The row still fits the dialog with the longer label. */
+    const overflow = await page.locator("#account-dialog").evaluate((d) => d.scrollWidth - d.clientWidth);
+    expect(overflow, "the dialog overflows horizontally with the deletion label").toBeLessThanOrEqual(2);
+
+    /* The confirmation speaks of deleting data, and of nothing else. */
+    await teaching.dispatchEvent("click");
+    const modal = page.locator("#canamed-modal");
+    await expect(modal).toBeVisible();
+    await expect(page.locator("#canamed-modal-title")).toHaveText("Request deletion of your data?");
+    await expect(page.locator("#canamed-modal-message")).toContainText("Your data from this session will be deleted");
+    await expect(page.locator("#canamed-modal-detail")).toBeHidden();
+    await expect(page.locator("#canamed-modal-confirm")).toHaveText("Request deletion of my data");
+    await expect(modal).not.toContainText(/consent|research|withdraw/i);
+    await page.locator("#canamed-modal-confirm").dispatchEvent("click");
+    await expect(page.locator("#account-action-hint")).toHaveText("Your deletion request is recorded.");
+
+    /* THE SAME REQUEST underneath: the record the erasure job reads, for that
+       session and for no other. */
+    const records = await page.evaluate(() => db.ref("withdrawals").once("value").then((s) => s.val()));
+    expect(Object.keys(records)).toEqual(["tea-222"]);
+    expect(records["tea-222"].u_local).toMatchObject({ research: false, erasure: true });
+
+    /* The research row's dialog is the withdrawal it always was. */
+    await research.dispatchEvent("click");
+    await expect(page.locator("#canamed-modal-title")).toHaveText("Withdraw research consent?");
+    await expect(page.locator("#canamed-modal-confirm")).toHaveText("Withdraw consent");
+    await expect(page.locator("#canamed-modal-detail")).toBeVisible();
+    await page.locator("#canamed-modal-cancel").dispatchEvent("click");
   });
 });

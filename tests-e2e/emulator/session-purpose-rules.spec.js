@@ -27,7 +27,13 @@
  *      marked `purpose: "teaching"` is accepted in a teaching session only, and
  *      never with research consent in it;
  *   4. the product's own writes get through: the real create form with "Course
- *      activity" chosen, and a real join with nothing ticked.
+ *      activity" chosen, and a real join with nothing ticked;
+ *   5. what a browser still on the PREVIOUS shell writes into a teaching
+ *      session: its e-mail roster entry is refused; its pool row — consent
+ *      answers included — is accepted, because that one write IS the
+ *      participant (see the header of section 8 in tests/teaching-mode.test.js);
+ *   6. the probe that lets a client tell rules that predate the purpose from a
+ *      read that really failed is readable by anybody and writable by nobody.
  *
  * ── A denial here is never left to stand alone ──────────────────────────
  * Every refused write or read has its ALLOW: the same payload on the same node
@@ -108,6 +114,28 @@ async function stranger(browser) {
 const uniq = (prefix) => prefix + Date.now().toString(36) + Math.floor(Math.random() * 1e6).toString(36);
 const HEX = "c".repeat(64);          // a well-formed adminPasswordHash
 
+const EMU_DB_REST = "http://127.0.0.1:9000";
+const EMU_NS = "canamed-sim-default-rtdb";
+
+/* Owner write, rules bypassed. Used ONLY to put a roster entry where no client
+   can any longer write one (a teaching session), so that its DELETION can be
+   tried through the rules. Every write under test goes through the rules. */
+async function seedAsOwner(pathNoJson, value) {
+  const res = await fetch(EMU_DB_REST + "/" + pathNoJson + ".json?ns=" + EMU_NS, {
+    method: "PUT",
+    headers: { Authorization: "Bearer owner", "Content-Type": "application/json" },
+    body: JSON.stringify(value)
+  });
+  if (!res.ok) throw new Error("seedAsOwner(" + pathNoJson + ") -> HTTP " + res.status);
+}
+
+/* What the PREVIOUS shell writes for a participant who ticked every box it
+   showed them: no purpose on the record, research and transcript consent. */
+const oldShellConsent = () => ({ workshop: true, research: true, transcript: true,
+  verification: true, version: "PIS-v12-2026-10", at: Date.now() });
+const rosterEntry = () => ({ email: "student@example.test", name: "Emu Student",
+  university: "Caen", at: Date.now() });
+
 const TREES = [
   ["sessions/", (id) => "sessions/" + id],
   ["orgs/<slug>/sessions/", (id) => "orgs/e2e-org/sessions/" + id]
@@ -117,7 +145,7 @@ const TREES = [
 const researchConsent = () => ({ workshop: true, research: false, transcript: false,
   verification: true, version: "PIS-v12-2026-10", at: Date.now() });
 const teachingConsent = () => ({ purpose: "teaching", workshop: false, research: false,
-  transcript: false, verification: true, version: "TEACH-v1-2026-12", at: Date.now() });
+  transcript: false, verification: true, version: "TEACH-v2-2026-12", at: Date.now() });
 const researchRow = (consent) => ({ name: "Emu Student", university: "Caen", year: 3, english: "B2",
   at: Date.now(), room: null, consent: consent || researchConsent(), stableId: "s".repeat(20) });
 const teachingRow = (consent) => ({ name: "Emu Student", university: "Caen",
@@ -286,8 +314,24 @@ for (const [tree, baseOf] of TREES) {
        of a course activity. The research exports leave the whole session out. */
     expect(await tryWrite(page, teaching + "/pool/" + cid, researchRow()),
       "a full row in a teaching session (a stale shell)").toBe("ALLOWED");
+    /* THE PREVIOUS SHELL'S ROW, WITH ITS CONSENT ANSWERS — TOLERATED, and this
+       line is here so that nobody "tightens" it without reading why. That
+       shell sends name, university, year, English level, stableId and the
+       consent record in ONE set(), uncaught, and that row is the participant:
+       it is what the facilitator sees and what a room is assigned to. Refusing
+       research:true would refuse the row and leave the student in the waiting
+       room of a required activity, in no room. The exports leave the whole
+       session out; the next load is the new shell, which replaces the row. */
+    expect(await tryWrite(page, teaching + "/pool/" + cid, researchRow(oldShellConsent())),
+      "the previous shell's row, research and transcript consent included").toBe("ALLOWED");
+    expect((await dbReadAsOwner(teaching + "/pool/" + cid + "/consent")).research,
+      "it landed as sent: the rules cannot rewrite it, only the exports can ignore it").toBe(true);
+    /* …and the new shell's row replaces all of it, in one write. */
     expect(await tryWrite(page, teaching + "/pool/" + cid, teachingRow()),
       "and the minimal row again").toBe("ALLOWED");
+    const replaced = await dbReadAsOwner(teaching + "/pool/" + cid);
+    expect(Object.keys(replaced).sort()).toEqual(["at", "consent", "name", "university"]);
+    expect(replaced.consent.research).toBe(false);
 
     /* ── the consent record ─────────────────────────────────────────────── */
     expectDenied(await tryWrite(page, research + "/pool/" + cid, researchRow(teachingConsent())),
@@ -313,6 +357,78 @@ for (const [tree, baseOf] of TREES) {
     expect((await dbReadAsOwner(research + "/pool/" + cid + "/consent")).purpose).toBeUndefined();
   });
 }
+
+for (const [tree, baseOf] of TREES) {
+  test(`rules: ${tree} — no e-mail roster entry can be written for a teaching session, by anybody`, async ({ page, browser }) => {
+    const creatorUid = await signedInUid(page);
+    const s = await stranger(browser);           // here: a signed-in participant
+    expect(s.uid).not.toBe(creatorUid);
+
+    const teaching = baseOf(uniq("purp-rt-"));
+    expect(await tryWrite(page, teaching + "/creatorUid", creatorUid)).toBe("ALLOWED");
+    expect(await tryWrite(page, teaching + "/purpose", "teaching")).toBe("ALLOWED");
+    const research = baseOf(uniq("purp-rr-"));   // no purpose: a research session
+    expect(await tryWrite(page, research + "/creatorUid", creatorUid)).toBe("ALLOWED");
+
+    /* The previous shell's writeRoster(), from a participant who ticked the
+       research box it showed them — and the session's creator, who may write
+       any entry of a research session's roster. */
+    expectDenied(await tryWrite(s.page, "rosters/" + teaching + "/" + s.uid, rosterEntry()),
+      "a participant writes their own roster entry in a teaching session");
+    expectDenied(await tryWrite(s.page, "rosters/" + teaching + "/" + s.uid + "/email", "student@example.test"),
+      "the same, one field at a time");
+    expectDenied(await tryWrite(page, "rosters/" + teaching + "/" + s.uid, rosterEntry()),
+      "the session's creator writes a roster entry in a teaching session");
+    expectDenied(await tryWrite(page, "rosters/" + teaching + "/" + creatorUid, rosterEntry()),
+      "the session's creator writes their own");
+    expect(await dbReadAsOwner("rosters/" + teaching), "no e-mail address was stored").toBeNull();
+
+    /* THE ALLOW LEG: the same payloads, the same two users, a research session. */
+    expect(await tryWrite(s.page, "rosters/" + research + "/" + s.uid, rosterEntry()),
+      "the same entry in a research session").toBe("ALLOWED");
+    expect(await tryWrite(page, "rosters/" + research + "/" + creatorUid, rosterEntry()),
+      "and the creator's").toBe("ALLOWED");
+    expect((await dbReadAsOwner("rosters/" + research + "/" + s.uid)).email).toBe("student@example.test");
+
+    /* An entry that is there all the same (written before the rule, or by an
+       operator) can still be REMOVED by its owner: the rule refuses new
+       entries, not deletions. */
+    await seedAsOwner("rosters/" + teaching + "/" + s.uid, rosterEntry());
+    expect(await tryWrite(s.page, "rosters/" + teaching + "/" + s.uid, null),
+      "its owner deletes a roster entry of a teaching session").toBe("ALLOWED");
+    expect(await dbReadAsOwner("rosters/" + teaching + "/" + s.uid)).toBeNull();
+
+    await s.ctx.close();
+  });
+}
+
+test("rules: the purpose probe is readable by anybody and holds nothing a client could put there", async ({ page, browser }) => {
+  /* readSessionPurpose() reads this node when a read of a session's purpose
+     is refused: under these rules it answers (so the refusal is a real
+     failure, retried and then reported); under rules from before the purpose
+     it is refused as well (so the session is a research session). */
+  await signedInUid(page);
+  const s = await stranger(browser);
+  for (const who of [page, s.page]) {
+    expect(await tryRead(who, "purposeProbe")).toEqual({ ok: true, val: null });
+    expectDenied(await tryWrite(who, "purposeProbe", true), "a client writes the probe");
+    expectDenied(await tryWrite(who, "purposeProbe/x", "y"), "a client writes under the probe");
+  }
+  expect(await dbReadAsOwner("purposeProbe")).toBeNull();
+  /* The read it stands beside is still closed to a visitor: nothing else at
+     the root became readable with it. */
+  expectReadDenied(await tryRead(s.page, "sessions"), "a visitor reads the sessions tree");
+  expectReadDenied(await tryRead(s.page, "rosters"), "a visitor reads the rosters tree");
+  /* And the product's own read of a purpose it IS allowed to read resolves
+     to the stored value, without touching the probe's fallback. */
+  const code = uniq("purp-probe-");
+  const uid = await page.evaluate(() => firebase.auth().currentUser.uid);
+  expect(await tryWrite(page, "sessions/" + code + "/creatorUid", uid)).toBe("ALLOWED");
+  expect(await tryWrite(page, "sessions/" + code + "/purpose", "teaching")).toBe("ALLOWED");
+  expect(await s.page.evaluate((c) => { dbInit(); return readSessionPurpose(c, 2); }, code)).toBe("teaching");
+  expect(await s.page.evaluate((c) => { dbInit(); return readSessionPurpose(c, 2); }, uniq("purp-none-"))).toBeNull();
+  await s.ctx.close();
+});
 
 /* ── The product's own writes: run, not modelled ───────────────────────────
    If the rules were wrong for what the client really sends — the purpose

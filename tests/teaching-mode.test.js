@@ -14,8 +14,12 @@
  *
  * WHAT A TEACHING SESSION DOES, and what this file pins:
  *   1. the purpose is read as "teaching" only when it is exactly that; a
- *      missing field is "research"; anything else is "" — consent is then asked
- *      as for research and NOTHING is exported for research (fail-closed);
+ *      missing field is "research"; anything else is "" — UNREADABLE. Then
+ *      neither form is shown (asking for consent would be wrong in a course
+ *      activity, waiving it wrong in a research workshop): a message and a
+ *      Retry, Join disabled, and NOTHING exported for research (fail-closed).
+ *      A refused read is retried first, and told apart from rules that
+ *      predate the purpose, under which no session has one;
  *   2. Join works with nothing ticked — and a research session still refuses;
  *   3. the consent record says the purpose, names the notice shown, and holds
  *      no answer, whatever state a hidden box was left in (so an audit can
@@ -88,21 +92,90 @@ test("a session's purpose: missing is research, teaching is teaching, anything e
   }
 });
 
-test("a refused read of the purpose is 'unknown', never 'research'", async () => {
-  const src = extractFn(SCRIPT, "readSessionPurpose");
-  const run = (once) => {
-    const sandbox = { db: { ref: (p) => ({ path: p, once }) }, oPath: (code, p) => "sessions/" + code + "/" + p };
-    vm.createContext(sandbox);
-    vm.runInContext(src, sandbox);
-    return sandbox.readSessionPurpose("abc-def");
+/* The three things a read of the purpose can come back with, and why the third
+ * needs a probe.
+ *
+ * `once("value")` on the Realtime Database does not reject when the network
+ * is down (it waits); it rejects when the RULES refuse it. For a signed-in
+ * visitor the rule on `purpose` refuses nothing — so a refusal means one of
+ * two very different things:
+ *   (a) the rules deployed are from BEFORE the purpose existed. The deploy
+ *       workflow ships hosting first and the rules after, best-effort, so
+ *       this state is real: every session then refuses the read, and none of
+ *       them can have a purpose (the same old rules refuse the write). That
+ *       is a research platform, and must keep working as one;
+ *   (b) something is wrong for THIS visitor (no usable sign-in yet): retry,
+ *       and if it still fails say so — "" — rather than guess a form.
+ * The rules that know the purpose also make `purposeProbe` readable by
+ * anybody; rules from before it refuse that too. One read tells (a) from (b).
+ */
+function purposeReader(answers) {
+  const reads = [], waits = [];
+  const sandbox = {
+    db: { ref: (p) => ({ once: () => {
+      reads.push(p);
+      const a = answers(p, reads.filter((x) => x === p).length);
+      return a === "DENIED"
+        ? Promise.reject(Object.assign(new Error("denied"), { code: "PERMISSION_DENIED" }))
+        : Promise.resolve({ val: () => a });
+    } }) },
+    oPath: (code, p) => "sessions/" + code + "/" + p,
+    /* The backoff, without the wait. */
+    setTimeout: (fn, ms) => { waits.push(ms); fn(); },
+    Promise
   };
-  assert.strictEqual(await run(() => Promise.resolve({ val: () => "teaching" })), "teaching");
-  assert.strictEqual(await run(() => Promise.resolve({ val: () => null })), null);
-  const refused = await run(() => Promise.reject(Object.assign(new Error("denied"), { code: "PERMISSION_DENIED" })));
-  assert.strictEqual(refused, false, "a refused read must resolve, and to something that is not a purpose");
-  assert.strictEqual(lib.sessionPurposeOf(refused), "");
+  vm.createContext(sandbox);
+  vm.runInContext(extractFn(SCRIPT, "readSessionPurpose"), sandbox);
+  return { reads, waits, read: (tries) => sandbox.readSessionPurpose("abc-def", tries) };
+}
+const PURPOSE = "sessions/abc-def/purpose";
+
+test("a purpose that reads is returned as stored, with no probe and no retry", async () => {
+  for (const stored of ["teaching", "research", null]) {
+    const r = purposeReader(() => stored);
+    assert.strictEqual(await r.read(2), stored);
+    assert.deepStrictEqual(r.reads, [PURPOSE]);
+    assert.deepStrictEqual(r.waits, []);
+  }
   assert.strictEqual(lib.sessionPurposeOf(null), "research",
-    "control: a read that SUCCEEDS and finds nothing is a research session");
+    "a read that SUCCEEDS and finds nothing is a research session");
+});
+
+test("a refused read is retried, with a pause, and a retry that succeeds is the answer", async () => {
+  const r = purposeReader((p, nth) => (p === PURPOSE ? (nth < 3 ? "DENIED" : "teaching") : null));
+  assert.strictEqual(await r.read(2), "teaching", "the third attempt read it");
+  assert.strictEqual(r.reads.filter((p) => p === PURPOSE).length, 3);
+  assert.strictEqual(r.waits.length, 2, "one pause before each retry");
+  assert.ok(r.waits.every((ms) => ms >= 300 && ms <= 2000), "a short backoff: " + r.waits);
+});
+
+test("a read still refused after its retries is 'unreadable' — never research, never teaching", async () => {
+  const r = purposeReader((p) => (p === PURPOSE ? "DENIED" : null));     // the probe reads: the rules know the purpose
+  const v = await r.read(2);
+  assert.strictEqual(v, false, "it must resolve, and to something that is not a purpose");
+  assert.strictEqual(lib.sessionPurposeOf(v), "");
+  assert.strictEqual(r.reads.filter((p) => p === PURPOSE).length, 3, "the first attempt and two retries");
+  assert.ok(r.reads.includes("purposeProbe"));
+  /* The callers ask for the retries: a bare call would give up at once. */
+  for (const fn of ["sessionStatus", "loadSessionScenario"]) {
+    assert.match(extractFn(SCRIPT, fn), /readSessionPurpose\(code, 2\)/, fn);
+  }
+  assert.match(read(P, "script-admin.js"), /readSessionPurpose\(sessionNum, 2\)/);
+});
+
+test("rules from before the purpose: the refusal is recognised at once, and the session is a research one", async () => {
+  const r = purposeReader(() => "DENIED");                               // the probe is refused too
+  const v = await r.read(2);
+  assert.strictEqual(v, null);
+  assert.strictEqual(lib.sessionPurposeOf(v), "research",
+    "under rules that predate the purpose every session is a research session: it must stay joinable");
+  assert.deepStrictEqual(r.reads, [PURPOSE, "purposeProbe"], "no retry: nothing would change");
+  assert.deepStrictEqual(r.waits, [], "and no pause on every session entry while the rules are behind");
+});
+
+test("rules: the probe is readable by anybody, writable by nobody, and holds nothing", () => {
+  assert.deepStrictEqual(rules.purposeProbe, { ".read": true, ".write": false });
+  assert.strictEqual(rules[".read"], false, "the root itself must stay closed");
 });
 
 test("the page starts as it always was (research), and every way into a session sets the purpose", () => {
@@ -111,7 +184,7 @@ test("the page starts as it always was (research), and every way into a session 
   const enter = extractFn(SCRIPT, "enterUnlockedSession");
   assert.match(enter, /^function enterUnlockedSession\(code, purpose\) \{\s*setSessionPurpose\(purpose\);\s*setUnlockedSession\(code\);/,
     "the purpose must be set BEFORE the splash is hidden, or a teaching session flashes the consent boxes");
-  assert.match(extractFn(SCRIPT, "sessionStatus"), /readSessionPurpose\(code\)/);
+  assert.match(extractFn(SCRIPT, "sessionStatus"), /readSessionPurpose\(code, 2\)/);
   assert.match(extractFn(SCRIPT, "sessionStatus"), /purpose: snaps\[3\]/);
   const callers = SCRIPT.match(/enterUnlockedSession\([^)]*\);/g) || [];
   assert.strictEqual(callers.length, 3, "a new caller of enterUnlockedSession() must pass the purpose it read");
@@ -119,7 +192,7 @@ test("the page starts as it always was (research), and every way into a session 
   /* …and again with the session's content, which every way in loads (the
      post-create hand-off to the dashboard does not go through the status read). */
   const load = extractFn(SCRIPT, "loadSessionScenario");
-  assert.match(load, /readSessionPurpose\(code\)\s*\]\)\)\.then\(res => \{\s*setSessionPurpose\(res\[6\]\);/);
+  assert.match(load, /readSessionPurpose\(code, 2\)\s*\]\)\)\.then\(res => \{\s*setSessionPurpose\(res\[6\]\);/);
 });
 
 // ==================================================== the page, for 2 to 5
@@ -195,28 +268,80 @@ test("a teaching session is joined with nothing ticked", () => {
 });
 
 test("a research session still refuses a join without the workshop box — the regression this change must not cause", () => {
-  for (const purpose of ["research", ""]) {
-    const refused = joinPage(purpose).press();
-    assert.strictEqual(refused.sandbox.joined, false,
-      JSON.stringify(purpose) + ": joined with the workshop-consent box unticked");
-    assert.strictEqual(refused.record(), null, "and no consent record may be built");
-    assert.match(refused.el("lobby-hint").textContent, /tick the consent box/);
-    assert.strictEqual(refused.el("consent-workshop").focused, 1, "the box is focused, as before");
+  const refused = joinPage("research").press();
+  assert.strictEqual(refused.sandbox.joined, false, "joined with the workshop-consent box unticked");
+  assert.strictEqual(refused.record(), null, "and no consent record may be built");
+  assert.match(refused.el("lobby-hint").textContent, /tick the consent box/);
+  assert.strictEqual(refused.el("consent-workshop").focused, 1, "the box is focused, as before");
 
-    /* The other two boxes do not open the gate. */
-    assert.strictEqual(joinPage(purpose, { b: true, c: true }).press().sandbox.joined, false);
+  /* The other two boxes do not open the gate. */
+  assert.strictEqual(joinPage("research", { b: true, c: true }).press().sandbox.joined, false);
 
-    /* THE ALLOW LEG: the same page, the same press, with the box ticked. */
-    assert.strictEqual(joinPage(purpose, { a: true }).press().sandbox.joined, true,
-      JSON.stringify(purpose) + ": a research join with the box ticked must still work");
+  /* THE ALLOW LEG: the same page, the same press, with the box ticked. */
+  assert.strictEqual(joinPage("research", { a: true }).press().sandbox.joined, true,
+    "a research join with the box ticked must still work");
+});
+
+test("a session whose purpose could not be read is joined by nobody, whatever is ticked", () => {
+  /* Neither form is on screen in that state, so a tick can only be a stale
+     one (an earlier session in this tab) — and Enter in the name field calls
+     joinParticipant() without going through the disabled button. */
+  for (const boxes of [undefined, { a: true }, { a: true, b: true, c: true }]) {
+    const page = joinPage("", boxes).press();
+    assert.strictEqual(page.sandbox.joined, false, "joined a session whose purpose is unknown");
+    assert.strictEqual(page.record(), null, "a consent record was built for a session whose purpose is unknown");
+    assert.strictEqual(page.sandbox.role, null);
   }
 });
 
-test("the Join button follows the same rule as the join itself", () => {
-  /* refreshJoinBtnState is a closure inside initLobby(); the e2e spec presses
-     the real button. Here: the one expression that decides it. */
-  assert.match(extractFn(SCRIPT, "initLobby"),
-    /const ok = sessionPurpose === "teaching" \|\| !!\(cWorkshop && cWorkshop\.checked\);\s*joinBtn\.disabled = !ok;/);
+/* The Join button's own rule: refreshJoinBtnState, a closure inside
+   initLobby(), lifted out as text and run. */
+function joinButton(purpose, ticked) {
+  const src = extractFn(SCRIPT, "initLobby");
+  const a = src.indexOf("const refreshJoinBtnState = () => {");
+  assert.notStrictEqual(a, -1, "initLobby() no longer defines refreshJoinBtnState");
+  const closure = src.slice(a, src.indexOf("\n  };", a) + "\n  };".length);
+  const joinBtn = fakeNode("join-btn");
+  joinBtn.disabled = true;
+  joinBtn.attrs.title = "Tick the workshop-consent box above to enable this button.";
+  const sandbox = {
+    sessionPurpose: purpose, joinBtn, cWorkshop: { checked: !!ticked },
+    tt: (key, fallback) => fallback, CanamedI18n: { langOf: () => "en" }
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(closure + "\nrefreshJoinBtnState();", sandbox);
+  return joinBtn;
+}
+
+test("the Join button: enabled in a teaching session, by the box in a research one, never when the purpose is unreadable", () => {
+  /* TEACHING: enabled with nothing ticked, and no "tick the box" tooltip. */
+  const teaching = joinButton("teaching", false);
+  assert.strictEqual(teaching.disabled, false);
+  assert.ok(!("title" in teaching.attrs));
+
+  /* RESEARCH: locked until the box is ticked, and it says why. */
+  const locked = joinButton("research", false);
+  assert.strictEqual(locked.disabled, true);
+  assert.match(locked.attrs.title, /Tick the workshop-consent box/);
+  const open = joinButton("research", true);
+  assert.strictEqual(open.disabled, false);
+  assert.ok(!("title" in open.attrs));
+
+  /* UNREADABLE: locked whatever a (hidden) box holds — and it must not tell
+     the participant to tick a box that is not on screen. */
+  for (const ticked of [false, true]) {
+    const unknown = joinButton("", ticked);
+    assert.strictEqual(unknown.disabled, true, "Join was enabled with the purpose unread (ticked: " + ticked + ")");
+    assert.ok(!("title" in unknown.attrs), "the tooltip asks for a tick nobody can give");
+  }
+});
+
+test("Retry reads the purpose again, with its retries, and re-applies it to the lobby and to the Join button", () => {
+  const lobby = extractFn(SCRIPT, "initLobby");
+  assert.match(lobby, /const retry = el\("purpose-retry"\);\s*if \(retry\) retry\.onclick = \(\) => readSessionPurpose\(sessionNum, 2\)\s*\.then\(v => \{ setSessionPurpose\(v\); refreshJoinBtnState\(\); \}\);/,
+    "an in-page retry, not a reload: an LMS launch's completion grant lives in this page until the join");
+  /* The control it is wired to, shown only in that state, with the message. */
+  assert.match(INDEX, /<div class="consent-block hidden" id="purpose-unknown" data-purpose="unknown" role="alert">\s*<p>Could not load this session's settings\. Check your connection and try again\.<\/p>\s*<button type="button" class="splash-link" id="purpose-retry">Retry<\/button>\s*<\/div>/);
 });
 
 // ===================================================== 3. the consent record
@@ -373,12 +498,13 @@ test("a teaching session writes no e-mail roster entry, even for a signed-in par
 // ============================================== 5. what the participant sees
 
 test("setSessionPurpose() shows the nodes of the session's purpose and hides the others", () => {
-  const nodes = ["research", "research", "teaching"].map((p, i) => {
+  const nodes = ["research", "research", "teaching", "unknown"].map((p, i) => {
     const n = fakeNode("n" + i);
     n.dataset.purpose = p;
     return n;
   });
   const uni = fakeNode("uni-input");
+  uni.attrs["aria-describedby"] = "lobby-join-hint";          // as index.html ships it
   const sandbox = {
     sessionPurpose: "research", sessionPurposeOf: lib.sessionPurposeOf,
     document: { querySelectorAll: (sel) => { assert.strictEqual(sel, "[data-purpose]"); return nodes; } },
@@ -390,20 +516,28 @@ test("setSessionPurpose() shows the nodes of the session's purpose and hides the
 
   sandbox.setSessionPurpose("teaching");
   assert.strictEqual(sandbox.sessionPurpose, "teaching");
-  assert.deepStrictEqual(hidden(), [true, true, false]);
-  assert.strictEqual(uni.attrs["aria-describedby"], "",
-    "the hint that says rooms are balanced by year and English level must not describe the field");
+  assert.deepStrictEqual(hidden(), [true, true, false, true]);
+  /* The hint that says rooms are balanced by year and English level is hidden
+     in a teaching lobby, and a hidden node still describes a field that
+     points at it. The attribute is REMOVED: an empty aria-describedby is an
+     IDREF list that names nothing. */
+  assert.ok(!("aria-describedby" in uni.attrs), "aria-describedby must be removed, not emptied");
 
   /* Back to a research session in the same tab: everything returns. */
   sandbox.setSessionPurpose(undefined);
   assert.strictEqual(sandbox.sessionPurpose, "research");
-  assert.deepStrictEqual(hidden(), [false, false, true]);
+  assert.deepStrictEqual(hidden(), [false, false, true, true]);
   assert.strictEqual(uni.attrs["aria-describedby"], "lobby-join-hint");
 
-  /* Unreadable: the consent boxes are shown — a join then needs a tick. */
+  /* UNREADABLE: neither form — only the message and its Retry. */
   sandbox.setSessionPurpose(false);
   assert.strictEqual(sandbox.sessionPurpose, "");
-  assert.deepStrictEqual(hidden(), [false, false, true]);
+  assert.deepStrictEqual(hidden(), [true, true, true, false]);
+  assert.ok(!("aria-describedby" in uni.attrs));
+
+  /* …and a retry that reads it brings the right form up. */
+  sandbox.setSessionPurpose("teaching");
+  assert.deepStrictEqual(hidden(), [true, true, false, true]);
 });
 
 test("index.html tags what belongs to a research session, and the notice that replaces it", () => {
@@ -416,6 +550,18 @@ test("index.html tags what belongs to a research session, and the notice that re
   tagged(/id="lobby-join-hint" data-i18n="lobby\.join-hint" data-purpose="research"/, "the room-balancing hint");
   tagged(/<p class="data-rights-row" data-purpose="research">\s*<button type="button" id="gdpr-withdraw-btn"/,
     "the research-consent withdrawal button");
+  /* BOTH copies of "Your grade and your standing are not affected by this
+     workshop": the one above the consent boxes and the one on the Welcome
+     stage. A course activity may well count, and the platform cannot know:
+     in a teaching session neither is shown, and nothing about grades is said
+     in their place. */
+  const gradeNotes = INDEX.split('data-i18n="stage.welcome.grade-note"').length - 1;
+  assert.strictEqual(gradeNotes, 2, "expected the lobby copy and the Welcome-stage copy of the grade note");
+  const taggedNotes = INDEX.match(/<div class="card grade-note[^"]*" data-purpose="research">\s*<p data-i18n="stage\.welcome\.grade-note">/g) || [];
+  assert.strictEqual(taggedNotes.length, 2,
+    "a copy of the grade note is not tagged data-purpose=\"research\": it would be shown in a course activity");
+  assert.doesNotMatch(i18n._T.en["lobby.consent-teaching"], /grade|standing/i,
+    "the teaching notice must not make a claim about grades either");
   /* All three boxes are inside the tagged block (hidden together). */
   const block = INDEX.slice(INDEX.indexOf('<div class="consent-block" data-purpose="research">'),
     INDEX.indexOf('id="teaching-notice"'));
@@ -515,7 +661,7 @@ test("the notice exists in English, French and Japanese, and follows the partici
 });
 
 test("every copy of the notice declares the version the consent record names", () => {
-  /* "TEACH-v1-2026-12" in the record is shown as "TEACH v1 · 2026-12". If the
+  /* "TEACH-v2-2026-12" in the record is shown as "TEACH v2 · 2026-12". If the
      wording changes materially, both move, and a participant who rejoins is
      left on the lobby to read the new one (tests/consent-records.test.js). */
   const m = /^TEACH-v(\d+)-(\d{4}-\d{2})$/.exec(TEACH_NOTICE);
@@ -539,14 +685,23 @@ test("every copy states the retention the cleanup job enforces", () => {
 
 test("every copy says what the design asks of it — and does not name a legal basis", () => {
   const must = {
-    en: [/course activity/i, /first name/i, /university/i, /quiz/i, /facilitators/i,
+    en: [/course activity/i, /first name/i, /university/i, /quiz/i,
+      /name and university are visible to everyone in the session/i,
+      /what you type, your choices and your answers are visible to your group and the facilitators/i,
+      /chat with a simulated patient/i, /that chat's processors/i, /its own notice/i,
       /not used for research/i, /not exported for research/i, /\bEU\b/, /backups/i,
+      /download a certificate/i, /one-way hash/i, /verification registry/i,
       /organiser of this activity/i, /rights/i],
-    fr: [/activité de cours/i, /prénom/i, /université/i, /quiz/i, /encadrant/i,
+    fr: [/activité de cours/i, /prénom/i, /université/i, /quiz/i,
+      /visibles par toutes les personnes de la séance/i, /visibles par votre groupe et par les encadrant/i,
+      /patient simulé/i, /sous-traitants de ce dialogue/i, /sa propre notice/i,
       /pas utilisées pour la recherche/i, /pas exportées/i, /l'UE/, /sauvegardes/i,
+      /téléchargez une attestation/i, /empreinte unidirectionnelle/i, /registre de vérification/i,
       /organisateur de cette activité/i, /droits/i],
-    ja: [/授業/, /名前/, /大学/, /クイズ/, /ファシリテーター/, /研究には使用されず/, /書き出される/, /EU/,
-      /バックアップ/, /主催者/, /権利/]
+    ja: [/授業/, /名前/, /大学/, /クイズ/, /参加者全員に表示/, /同じグループの参加者とファシリテーターが閲覧/,
+      /模擬患者とのチャット/, /処理委託先/, /チャット内の説明/,
+      /研究には使用されず/, /書き出される/, /EU域内/, /バックアップ/,
+      /参加証明書をダウンロード/, /一方向ハッシュ/, /登録簿/, /主催者/, /権利/]
   };
   must["index.html"] = must.en;
   for (const [where, text] of noticeTexts()) {
@@ -561,6 +716,70 @@ test("every copy says what the design asks of it — and does not name a legal b
       where + ": the notice names a legal basis or an article");
     /* And nothing here asks for, or thanks for, consent. */
     assert.doesNotMatch(body, /\bconsent|consentement|同意/i, where + ": a teaching notice must not speak of consent");
+    /* The first version said only "your group and the facilitators can see
+       them". The waiting list shows every participant's name and university
+       to everyone in the session (renderWaitingList): the notice must not
+       say less than the screen shows. */
+    assert.doesNotMatch(body, /Your group and the facilitators can see them|Votre groupe et les encadrant·e·s peuvent les voir|これらは同じグループの参加者とファシリテーターが閲覧できます/,
+      where + ": the notice still says only the group sees the data");
+  }
+});
+
+test("what the notice says is visible to whom is what the screens show", () => {
+  /* NAME + UNIVERSITY -> everyone in the session: the waiting list paints
+     both for every row of the pool, and every member can read the pool. */
+  const list = extractFn(SCRIPT, "renderWaitingList");
+  assert.match(list, /Object\.keys\(pool\)\.map\(cid => pool\[cid\]\)/, "the waiting list no longer lists the whole pool");
+  assert.match(list, /makeChip\(p\.name,\s*\[p\.name, p\.university,/, "the waiting list no longer shows name and university");
+  /* THE SIMULATED-PATIENT CHAT has a notice of its own, which names its
+     processors: the clause in the teaching notice points at something real. */
+  for (const lang of ["en", "fr", "ja"]) {
+    assert.match(i18n._T[lang]["modA.chat.disclosure"], /Scaleway/, lang + ": the chat's own notice no longer names its processors");
+  }
+});
+
+test("the certificate clause is true: one can be issued in a teaching session, and its registry entry is kept no longer than stated", () => {
+  const takehome = read(P, "takehome.js");
+  /* Nothing in the take-home chunk looks at the session's purpose or at a
+     consent answer: a certificate is offered in a teaching session too. */
+  assert.doesNotMatch(takehome, /sessionPurpose|consent\.verification|myConsent/,
+    "the certificate now depends on the purpose or on consent: re-read the notice's certificate clause");
+  const m = takehome.match(/retentionUntil: serverNow\(\) \+ \((\d+) \* 365 - (\d+)\) \* 24 \* 60 \* 60 \* 1000/);
+  assert.ok(m, "takehome.js no longer sets retentionUntil as (<years> * 365 - <days>) days");
+  const keptDays = Number(m[1]) * 365 - Number(m[2]);
+  const stated = { en: /for up to (\d+) years/, fr: /pendant (\d+) ans au plus/, ja: /最長(\d+)年間保存/ };
+  stated["index.html"] = stated.en;
+  for (const [where, text] of noticeTexts()) {
+    const y = text.match(stated[where]);
+    assert.ok(y, where + ": the notice does not state how long the registry entry is kept");
+    assert.ok(keptDays <= Number(y[1]) * 365 && keptDays > (Number(y[1]) - 1) * 365,
+      where + ": says " + y[1] + " years; the code keeps the entry " + keptDays + " days");
+  }
+  /* The rule caps it at the same horizon. */
+  assert.match(rules.credentials.$certId[".validate"], /retentionUntil'\)\.val\(\) <= now \+ 157680000000/);
+  assert.strictEqual(157680000000, 5 * 365 * 24 * 60 * 60 * 1000);
+});
+
+test("the Japanese notice follows the house style", () => {
+  const ja = i18n._T.ja[NOTICE_KEY].replace(/<[^>]+>/g, "");
+  const J = "\\u3040-\\u30ff\\u3400-\\u9fff";
+  assert.doesNotMatch(ja, /[()]/, "half-width parentheses: use （）");
+  assert.doesNotMatch(ja, new RegExp("[A-Za-z0-9] [" + J + "]|[" + J + "] [A-Za-z0-9]"),
+    "a half-width space between Latin and Japanese text");
+  assert.doesNotMatch(ja, /[—―–]/, "a dash");
+  assert.match(ja, /EU域内（Google Firebase、ベルギー）/);
+  /* Plain です/ます: every sentence ends politely. */
+  const sentences = ja.split("。").map((x) => x.trim()).filter(Boolean)
+    .filter((x) => !/^説明文書のバージョン/.test(x));
+  for (const x of sentences) {
+    assert.match(x, /(です|ます|ません|ください|ます（[^）]*）)$/, "not です/ます: 「" + x + "」");
+  }
+  assert.doesNotMatch(ja, /である|だ。|いたします|申し上げ|賜り/, "plain です/ます only");
+  /* The deletion-request strings too. */
+  for (const k of ["btn", "title", "confirm", "done", "err"]) {
+    const v = i18n._T.ja["data-rights.delete-" + k];
+    assert.doesNotMatch(v, /[()—―–]/, "data-rights.delete-" + k);
+    assert.doesNotMatch(v, new RegExp("[A-Za-z0-9] [" + J + "]|[" + J + "] [A-Za-z0-9]"), "data-rights.delete-" + k);
   }
 });
 
@@ -617,4 +836,184 @@ test("rules: the two trees say the same thing about the purpose, the pool row an
   same(s.purpose, o.purpose, "purpose");
   same(s.pool.$clientId[".validate"], o.pool.$clientId[".validate"], "pool/$clientId .validate");
   same(s.pool.$clientId.consent, o.pool.$clientId.consent, "pool/$clientId/consent");
+});
+
+// ================================== 8. a browser still on the previous shell
+/* A returning browser runs the cached PREVIOUS shell on its first load after a
+ * deploy. That shell knows nothing of a session's purpose: in a teaching
+ * session it shows the consent boxes, and writes what it always wrote — an
+ * e-mail roster entry for a signed-in participant who ticked research, and a
+ * pool row with year, English level, stableId and the consent answers. The
+ * rules are the only place that can stand in its way.
+ *
+ * WHAT THE RULES REFUSE, AND WHAT THEY CANNOT.
+ *   - THE ROSTER ENTRY is refused in a teaching session. The old shell's
+ *     writeRoster() is best-effort (a refused write is caught and the join goes
+ *     on), so nothing is lost and no e-mail address is stored.
+ *   - THE POOL ROW is tolerated, consent answers and all. The old shell sends
+ *     it in ONE set(): name, university, year, English level, stableId and the
+ *     consent record together, with no catch — and that row is the
+ *     participant. It is what puts them on the facilitator's list and what
+ *     startSession() assigns a room to. A rule that refused a consent record
+ *     saying research:true would refuse the whole row, and a student who had
+ *     ticked a box their stale page offered them would sit in the waiting room
+ *     of a required course activity, in no room, with no message. So a record
+ *     with NO `purpose` is accepted as it is; a record that says
+ *     purpose "teaching" (what this shell writes) may never carry consent.
+ *   What makes the tolerated row harmless: every research export leaves a
+ *   teaching session out whole, whatever a row says (sections above and the
+ *   export tests); and the participant's next load is the new shell, which
+ *   stops at the lobby (the saved record names the other notice) and replaces
+ *   the row on Join — tests/consent-records.test.js.
+ * Each of these is run against the real rules in
+ * tests-e2e/emulator/session-purpose-rules.spec.js.
+ */
+
+test("rules: a roster entry is refused in a teaching session, and can still be deleted", () => {
+  for (const [label, tree, prefix] of [
+    ["rosters/sessions", rules.rosters.sessions.$sessionId, "root.child('sessions').child($sessionId)"],
+    ["rosters/orgs", rules.rosters.orgs.$orgSlug.sessions.$sessionId,
+      "root.child('orgs').child($orgSlug).child('sessions').child($sessionId)"]
+  ]) {
+    assert.strictEqual(tree.$uid[".write"],
+      "auth != null && (auth.uid === $uid || " + prefix + ".child('creatorUid').val() === auth.uid) && !" +
+      prefix + ".child('closed').exists() && (newData.val() == null || " + prefix +
+      ".child('purpose').val() != 'teaching')", label);
+  }
+});
+
+test("rules: a consent record without a purpose is accepted in a teaching session — the previous shell's row, tolerated on purpose", () => {
+  for (const tree of [rules.sessions.$sessionId, rules.orgs.$orgSlug.sessions.$sessionId]) {
+    const v = tree.pool.$clientId.consent[".validate"];
+    /* The only clause that looks at research / transcript is the one a record
+       enters by carrying `purpose`. If a clause refusing them outright is ever
+       added, read the header above first: it locks a stale-shell participant
+       out of the session. */
+    const clauses = v.split("newData.child('research').val()").length - 1;
+    assert.strictEqual(clauses, 1, "research consent is now refused somewhere else in the consent rule");
+    assert.match(v, /\(!newData\.hasChild\('purpose'\) \|\| \(newData\.child\('purpose'\)\.val\(\) == 'teaching' && /);
+  }
+  /* And the previous shell's roster write really is best-effort: the same
+     function, still caught, in this shell. */
+  const roster = extractFn(SCRIPT, "writeRoster");
+  assert.match(roster, /\.set\(entry\)\.catch\(e => \{/);
+});
+
+// ============================================ 9. asking for one's data to be deleted
+/* The account dialog lists every session a signed-in participant has joined,
+ * each with a button. For a research session it withdraws research consent
+ * (and asks for deletion). For a TEACHING session there is no consent to
+ * withdraw: the same request is offered there as what it is — "Request
+ * deletion of my data" — with a dialog that says nothing about consent or
+ * research. Underneath it is the same record: withdrawals/<code>/<uid> with
+ * `erasure: true`, which is what the operator's erasure job reads.
+ */
+
+function withdrawalFlow(o) {
+  const shown = [], said = [], calls = [];
+  const sandbox = {
+    currentUser: o.signedIn === false ? null : { uid: "uidAiko" },
+    t: (key) => (key ? "T(" + key + ")" : ""),
+    CanamedI18n: { langOf: (key) => "lang:" + key },
+    sayIn: (node, key) => { said.push(key); },
+    splashHintOk: (node, text) => { said.push("ok:" + text); },
+    splashHintErr: (node, text) => { said.push("err:" + text); },
+    canamedConfirm: (opts) => { shown.push(plain(opts)); return Promise.resolve(o.confirm !== false); },
+    withdrawResearchConsent: (code, uid, opts) => {
+      calls.push([code, uid, plain(opts)]);
+      return o.fails ? Promise.reject(new Error("denied")) : Promise.resolve();
+    },
+    Promise
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(extractFn(SCRIPT, "runWithdrawalFlow"), sandbox);
+  return { shown, said, calls, run: (deletion) => sandbox.runWithdrawalFlow("abc-def", { id: "hint" }, deletion) };
+}
+
+test("a teaching session: the dialog asks about deleting data, and says nothing of consent or research", async () => {
+  const f = withdrawalFlow({});
+  assert.strictEqual(await f.run(true), true);
+  assert.deepStrictEqual(f.shown, [{
+    title: "T(data-rights.delete-title)", message: "T(data-rights.delete-confirm)", detail: "",
+    okLabel: "T(data-rights.delete-btn)",
+    lang: ["lang:data-rights.delete-title", "lang:data-rights.delete-confirm", "lang:", "lang:data-rights.delete-btn"],
+    danger: true
+  }]);
+  assert.deepStrictEqual(f.said, ["ok:T(data-rights.delete-done)", "data-rights.delete-done"]);
+  /* THE SAME REQUEST underneath: the record the erasure job reads. */
+  assert.deepStrictEqual(f.calls, [["abc-def", "uidAiko", { alsoRequestErasure: true }]]);
+
+  for (const lang of ["en", "fr", "ja"]) {
+    for (const k of ["btn", "title", "confirm", "done", "err"]) {
+      const v = i18n._T[lang]["data-rights.delete-" + k];
+      assert.ok(typeof v === "string" && v.length > 5, lang + ": data-rights.delete-" + k + " is missing");
+      assert.doesNotMatch(v, /consent|research|withdraw|consentement|recherche|retrait|retirer|同意|研究|撤回/i,
+        lang + ": data-rights.delete-" + k + " speaks of consent, research or withdrawal: " + v);
+    }
+  }
+  assert.strictEqual(i18n._T.en["data-rights.delete-btn"], "Request deletion of my data");
+  assert.strictEqual(i18n.isLocalizedKey("data-rights.delete-btn"), true, "it must follow the participant's language");
+});
+
+test("a teaching session: a refused request says so in the same words, and a cancelled one records nothing", async () => {
+  const failed = withdrawalFlow({ fails: true });
+  assert.strictEqual(await failed.run(true), false);
+  assert.deepStrictEqual(failed.said, ["err:T(data-rights.delete-err)", "data-rights.delete-err"]);
+  const cancelled = withdrawalFlow({ confirm: false });
+  assert.strictEqual(await cancelled.run(true), false);
+  assert.deepStrictEqual(cancelled.calls, []);
+});
+
+test("a research session: the withdrawal dialog is word for word what it was", async () => {
+  for (const arg of [undefined, false]) {
+    const f = withdrawalFlow({});
+    assert.strictEqual(await f.run(arg), true);
+    assert.deepStrictEqual(f.shown, [{
+      title: "T(data-rights.withdraw-title)", message: "T(data-rights.withdraw-confirm)",
+      detail: "T(data-rights.withdraw-detail)", okLabel: "T(data-rights.withdraw-ok)",
+      lang: ["lang:data-rights.withdraw-title", "lang:data-rights.withdraw-confirm",
+        "lang:data-rights.withdraw-detail", "lang:data-rights.withdraw-ok"],
+      danger: true
+    }]);
+    assert.deepStrictEqual(f.said, ["ok:T(data-rights.withdraw-done)", "data-rights.withdraw-done"]);
+    assert.deepStrictEqual(f.calls, [["abc-def", "uidAiko", { alsoRequestErasure: true }]]);
+  }
+  const failed = withdrawalFlow({ fails: true });
+  await failed.run();
+  assert.deepStrictEqual(failed.said, ["err:T(data-rights.withdraw-err)", "data-rights.withdraw-err"]);
+  /* The waiting-screen button exists in a research session only, and asks for
+     the withdrawal: it passes no third argument. */
+  assert.match(extractFn(SCRIPT, "joinParticipant"), /runWithdrawalFlow\(sessionNum, el\("gdpr-withdraw-hint"\)\);/);
+});
+
+test("the history entry of a teaching session says so, and a research one is what it was", async () => {
+  const run = async (purpose) => {
+    const writes = [];
+    const sandbox = {
+      sessionPurpose: purpose,
+      currentUser: { uid: "uidAiko", isAnonymous: false },
+      db: { ref: (p) => ({ set: (v) => { writes.push([p, plain(v)]); return Promise.resolve(); } }) },
+      CFG: { workshopName: "CaNaMED" }, window: { CURRENT_SCENARIO_NAME: "A case" },
+      pickedSections: () => null, tc: (n) => n, serverNow: () => NOW,
+      console: { warn() {} }, CanamedTelemetry: { record() {} }, Object
+    };
+    vm.createContext(sandbox);
+    vm.runInContext(extractFn(SCRIPT, "pushSessionToHistory"), sandbox);
+    await sandbox.pushSessionToHistory("abc-def");
+    return writes;
+  };
+  const base = { code: "abc-def", workshopName: "CaNaMED", scenarioName: "A case", joinedAt: NOW };
+  assert.deepStrictEqual(await run("research"), [["users/uidAiko/history/abc-def", base]]);
+  assert.deepStrictEqual(await run("teaching"),
+    [["users/uidAiko/history/abc-def", Object.assign({}, base, { teaching: true })]]);
+});
+
+test("the account dialog labels a teaching session's button as a deletion request, and only that one", () => {
+  const ui = read(P, "account-ui.js");
+  /* Research rows first, exactly as before (tests/html-lang.test.js pins the two lines)… */
+  assert.match(ui, /wd\.textContent = t\("data-rights\.withdraw-btn-short"\);\s*wd\.lang = CanamedI18n\.langOf\("data-rights\.withdraw-btn-short"\);/);
+  /* …then the teaching row's own wording, in its own language, and the flag
+     passed on to the flow. Only an entry that SAYS teaching (a boolean true). */
+  assert.match(ui, /const deletion = it\.teaching === true;\s*if \(deletion\) \{\s*wd\.textContent = t\("data-rights\.delete-btn"\);\s*wd\.lang = CanamedI18n\.langOf\("data-rights\.delete-btn"\);\s*\}/);
+  assert.match(ui, /runWithdrawalFlow\(it\.code, el\("account-action-hint"\), deletion\);/);
 });

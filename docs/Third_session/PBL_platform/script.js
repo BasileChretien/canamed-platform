@@ -457,7 +457,7 @@ function loadSessionScenario(code) {
     db.ref(oPath(code, "modules")).once("value"),
     db.ref(oPath(code, "sections")).once("value"),
     db.ref(oPath(code, "sectionBodies")).once("value"),
-    readSessionPurpose(code)
+    readSessionPurpose(code, 2)
   ])).then(res => {
     setSessionPurpose(res[6]);
     const id = res[0] && res[0].val();
@@ -2130,7 +2130,7 @@ function withdrawResearchConsent(code, uid, opts) {
 
 /* Confirm, write, and report — shared by the waiting-screen button and the
    per-session rows in the account dialog. */
-function runWithdrawalFlow(code, hintNode) {
+function runWithdrawalFlow(code, hintNode, deletion) {
   const uid = (typeof currentUser !== "undefined" && currentUser) ? currentUser.uid : null;
   /* These strings follow the participant's language while the page stays
      English, so each says which language IT is in (sayIn, below). */
@@ -2139,8 +2139,9 @@ function runWithdrawalFlow(code, hintNode) {
     say(splashHintErr, "data-rights.withdraw-err-auth");
     return Promise.resolve(false);
   }
-  const keys = ["data-rights.withdraw-title", "data-rights.withdraw-confirm",
-                "data-rights.withdraw-detail", "data-rights.withdraw-ok"];
+  // deletion: a teaching session, where there is no consent to withdraw.
+  const p = "data-rights." + (deletion ? "delete-" : "withdraw-");
+  const keys = [p + "title", p + "confirm", deletion ? "" : p + "detail", p + (deletion ? "btn" : "ok")];
   return canamedConfirm({
     title: t(keys[0]), message: t(keys[1]), detail: t(keys[2]), okLabel: t(keys[3]),
     lang: keys.map(CanamedI18n.langOf),
@@ -2148,8 +2149,8 @@ function runWithdrawalFlow(code, hintNode) {
   }).then(ok => {
     if (!ok) return false;
     return withdrawResearchConsent(code, uid, { alsoRequestErasure: true })
-      .then(() => { say(splashHintOk, "data-rights.withdraw-done"); return true; })
-      .catch(() => { say(splashHintErr, "data-rights.withdraw-err"); return false; });
+      .then(() => { say(splashHintOk, p + "done"); return true; })
+      .catch(() => { say(splashHintErr, p + "err"); return false; });
   });
 }
 
@@ -2189,17 +2190,25 @@ let started = false, roomCount = 4;
    "research", "teaching" (no consent asked, nothing exported for research),
    or "" when unreadable. */
 let sessionPurpose = "research";
-const TEACHING_NOTICE_VERSION = "TEACH-v1-2026-12";
-function readSessionPurpose(code) {
-  return db.ref(oPath(code, "purpose")).once("value").then(s => s.val(), () => false);
+const TEACHING_NOTICE_VERSION = "TEACH-v2-2026-12";
+/* false = unreadable after `tries` more attempts. Rules from before the purpose
+   refuse the probe too: null (tests/teaching-mode.test.js). */
+function readSessionPurpose(code, tries) {
+  return db.ref(oPath(code, "purpose")).once("value").then(s => s.val(), () =>
+    db.ref("purposeProbe").once("value").then(() => tries > 0
+      ? new Promise(r => setTimeout(r, 600)).then(() => readSessionPurpose(code, tries - 1))
+      : false, () => null));
 }
 function setSessionPurpose(v) {
   sessionPurpose = sessionPurposeOf(v);
-  const teaching = sessionPurpose === "teaching";
+  const show = sessionPurpose || "unknown";
   document.querySelectorAll("[data-purpose]").forEach(n =>
-    n.classList.toggle("hidden", (n.dataset.purpose === "teaching") !== teaching));
+    n.classList.toggle("hidden", n.dataset.purpose !== show));
   const uni = el("uni-input");
-  if (uni) uni.setAttribute("aria-describedby", teaching ? "" : "lobby-join-hint");
+  if (uni) {
+    if (show === "research") uni.setAttribute("aria-describedby", "lobby-join-hint");
+    else uni.removeAttribute("aria-describedby");
+  }
 }
 /* The research linkage id (one person across tabs and reloads); falsy in a
    teaching session, which writes it nowhere. */
@@ -3254,17 +3263,19 @@ function initLobby() {
 
   el("join-btn").addEventListener("click", joinParticipant);
   nameInput.addEventListener("keydown", e => { if (e.key === "Enter") joinParticipant(); });
-  // The workshop-consent box enables Join; a teaching session asks for none.
+  // The workshop-consent box enables Join; a teaching session asks for none;
+  // a session whose purpose could not be read stays locked, with a Retry.
   const cWorkshop = el("consent-workshop");
   const joinBtn = el("join-btn");
   const refreshJoinBtnState = () => {
     if (!joinBtn) return;
-    const ok = sessionPurpose === "teaching" || !!(cWorkshop && cWorkshop.checked);
+    const ok = sessionPurpose === "teaching" ||
+      (sessionPurpose === "research" && !!(cWorkshop && cWorkshop.checked));
     joinBtn.disabled = !ok;
     /* The lock tooltip: only while disabled, in the participant's language
        (the button says which; its English label is a <span lang="en">). */
     const k = "lobby.consent-required-title";
-    if (ok) {
+    if (ok || !sessionPurpose) {
       joinBtn.removeAttribute("title");
       joinBtn.removeAttribute("lang");
     } else {
@@ -3277,6 +3288,9 @@ function initLobby() {
   // re-applied on a language switch.
   document.addEventListener("canamed:langchange", refreshJoinBtnState);
   refreshJoinBtnState();
+  const retry = el("purpose-retry");
+  if (retry) retry.onclick = () => readSessionPurpose(sessionNum, 2)
+    .then(v => { setSessionPurpose(v); refreshJoinBtnState(); });
   el("join-admin-btn").addEventListener("click", joinAdmin);
   el("admin-pass-input").addEventListener("keydown", e => {
     if (e.key === "Enter") joinAdmin();
@@ -3445,7 +3459,7 @@ const CONSENT_NOTICE_VERSION = "PIS-v12-2026-10";
 
 /* ===================== PARTICIPANT: JOIN -> WAITING -> ROOM ===================== */
 function joinParticipant() {
-  if (joined) return;
+  if (joined || !sessionPurpose) return;   // "": unreadable, nothing to join under
   if (sharedExpectedButBroken()) { el("lobby-hint").textContent = SDK_BROKEN_MSG; return; }
   el("lobby-hint").textContent = "";
   // The workshop box is required (in a research session); the research box
@@ -10258,31 +10272,12 @@ function _wireTakeHomeButton(id, fnName) {
 
 // generateSessionCode and sanitizeCode are in lib.js (covered by tests/).
 
-/* a valid session is one a facilitator has actually CREATED (the `created`
-   node is written together with `adminPasswordHash` in the create flow). */
-function sessionExists(code) {
-  try { dbInit(); } catch (e) {}
-  if (!db) return Promise.resolve(false);
-  // session subtree .read requires auth != null under Round-2 rules
-  return ensureSignedIn()
-    .then(() => db.ref(oPath(code, "created")).once("value"))
-    .then(snap => (snap.val() != null)).catch(() => false);
-}
-
-/* Tri-state session status — used by the splash + auto-resume to reject
- * closed (finished) sessions BEFORE the student fills in name + consent
- * and gets kicked to the "session ended" screen anyway. Returns:
- *   { exists: bool, closed: bool }
- * User report (2026-05-18): "It should not be possible for a student to
- * join a finished session anyway." Right — the old sessionExists() only
- * checked `created`, so students could pass the splash and waste
- * effort on a session that's already over. */
-// How long to wait on the existence/closed reads before declaring the DB
-// unreachable. A realtime `once("value")` against a down connection never
-// rejects — it just never resolves — so without this race the splash would
-// sit on "Checking…" forever (the 2026-05-30 long-poll/App-Check wedge). 12s
-// is comfortably above a normal cold read (~250ms) yet short enough that a
-// genuinely wedged client gets a real error + retry instead of a dead UI.
+/* What the splash and auto-resume ask before a session is entered:
+ *   { exists, closed, purpose } — or { unreachable: true }.
+ * A session exists once a facilitator has CREATED it; a closed one is refused
+ * here, before the student fills anything in (user report, 2026-05-18). */
+// A realtime once("value") on a down connection never rejects, it just never
+// resolves: past this, the read is reported unreachable (the 2026-05-30 wedge).
 const SESSION_STATUS_TIMEOUT_MS = 12000;
 
 function sessionStatus(code) {
@@ -10293,16 +10288,13 @@ function sessionStatus(code) {
       db.ref(oPath(code, "created")).once("value"),
       db.ref(oPath(code, "closed")).once("value"),
       db.ref(oPath(code, "controller")).once("value"),
-      readSessionPurpose(code)
+      readSessionPurpose(code, 2)
     ]))
     .then(snaps => {
-      /* WHO IS THE CONTROLLER OF THIS SESSION (Annex VI L1). Read here because
-         this is the first thing that runs when a participant enters a code —
-         before the lobby renders, so the notice never paints the wrong
-         institution and then corrects itself. i18n substitutes it into
-         lobby.privacy.p1 and escapes it; when the session has none (every
-         session predating this field) the sentence keeps the per-language
-         default it has always had. */
+      /* WHO IS THE CONTROLLER OF THIS SESSION (Annex VI L1). Read here, before
+         the lobby renders, so the notice never paints the wrong institution.
+         i18n substitutes it into lobby.privacy.p1, escaped; a session with
+         none keeps the per-language default. */
       const ctrl = snaps[2].val();
       window.CANAMED_SESSION_CONTROLLER =
         (typeof ctrl === "string" && ctrl.trim()) ? ctrl.trim() : "";
@@ -10338,11 +10330,8 @@ function setUnlockedSession(code) {
 function enterUnlockedSession(code, purpose) {
   setSessionPurpose(purpose);
   setUnlockedSession(code);
-  // Warm the lazy room stylesheet as soon as a session is entered: the user is
-  // now committed to a room, but the lobby/waiting room still has to render
-  // first, so room.css has ample time to land before the room paints. Entering
-  // a room re-calls this (idempotent) as a backstop. Deliberately NOT on the
-  // splash — keeping it out of the eager CSS is the whole point.
+  // Warm the lazy room stylesheet now, not on the splash: the lobby renders
+  // first, so room.css lands before the room paints (enterRoom re-calls this).
   try { CanamedLoader.ensureRoomStyles().catch(function () {}); } catch (e) {}
   return loadSessionScenario(code).then(() => {
     initLobby();
@@ -10438,8 +10427,10 @@ function autoResume(confirmFirst) {
   // (shared machine). Show it, leave consent unticked, let them join.
   if (confirmFirst) return;
   // Teaching: nothing to tick. Rejoin only under the notice now shown.
-  if (sessionPurpose === "teaching") {
-    if (resumeData.consent && resumeData.consent.version === TEACHING_NOTICE_VERSION) joinParticipant();
+  // Unreadable purpose (""): nothing is restored, nobody is rejoined.
+  if (sessionPurpose !== "research") {
+    if (sessionPurpose && resumeData.consent &&
+        resumeData.consent.version === TEACHING_NOTICE_VERSION) joinParticipant();
     return;
   }
   // Restore the previous consent state ONLY if the notice version still
@@ -12271,13 +12262,13 @@ function pushSessionToHistory(code) {
      sectionsLabel(), lazy section-registry.js). A failed write is recorded: what failed, never whose. */
   const fit = names => (typeof sectionsLabel === "function")
     ? sectionsLabel(names, 80) : names.join(" + ").slice(0, 80);
-  return db.ref(path).set({
+  return db.ref(path).set(Object.assign({
     code: code,
     workshopName: fit([CFG.workshopName]),
     scenarioName: fit((pickedSections() || [{ name: window.CURRENT_SCENARIO_NAME }])
       .map(s => tc(s.name, "en"))),
     joinedAt: serverNow()
-  }).then(() => true, e => {
+  }, sessionPurpose === "teaching" && { teaching: true })).then(() => true, e => {
     console.warn("Could not write session history", e);
     try { CanamedTelemetry.record("history-write-failed", { code: String(e && e.code) }); } catch (_) {}
     return false;

@@ -50,7 +50,7 @@
         "$sessionId": {
           ".read": "auth != null && root.child('sessions').child($sessionId).child('creatorUid').val() === auth.uid",
           "$uid": {
-            ".write": "auth != null && (auth.uid === $uid || root.child('sessions').child($sessionId).child('creatorUid').val() === auth.uid) && !root.child('sessions').child($sessionId).child('closed').exists()",
+            ".write": "auth != null && (auth.uid === $uid || root.child('sessions').child($sessionId).child('creatorUid').val() === auth.uid) && !root.child('sessions').child($sessionId).child('closed').exists() && (newData.val() == null || root.child('sessions').child($sessionId).child('purpose').val() != 'teaching')",
             "email":      { ".validate": "newData.isString() && newData.val().length <= 254" },
             "name":       { ".validate": "newData.isString() && newData.val().length <= 120" },
             "university": { ".validate": "newData.isString() && newData.val().length <= 120" },
@@ -65,7 +65,7 @@
             "$sessionId": {
               ".read": "auth != null && root.child('orgs').child($orgSlug).child('sessions').child($sessionId).child('creatorUid').val() === auth.uid",
               "$uid": {
-                ".write": "auth != null && (auth.uid === $uid || root.child('orgs').child($orgSlug).child('sessions').child($sessionId).child('creatorUid').val() === auth.uid) && !root.child('orgs').child($orgSlug).child('sessions').child($sessionId).child('closed').exists()",
+                ".write": "auth != null && (auth.uid === $uid || root.child('orgs').child($orgSlug).child('sessions').child($sessionId).child('creatorUid').val() === auth.uid) && !root.child('orgs').child($orgSlug).child('sessions').child($sessionId).child('closed').exists() && (newData.val() == null || root.child('orgs').child($orgSlug).child('sessions').child($sessionId).child('purpose').val() != 'teaching')",
                 "email":      { ".validate": "newData.isString() && newData.val().length <= 254" },
                 "name":       { ".validate": "newData.isString() && newData.val().length <= 120" },
                 "university": { ".validate": "newData.isString() && newData.val().length <= 120" },
@@ -76,6 +76,11 @@
           }
         }
       }
+    },
+
+    "purposeProbe": {
+      ".read": true,
+      ".write": false
     },
 
     "credentials": {

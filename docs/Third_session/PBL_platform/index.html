@@ -1210,19 +1210,32 @@
              in script.js shows every [data-purpose] node of the session's
              purpose and hides the others. The version in the last sentence is
              TEACHING_NOTICE_VERSION (tests/teaching-mode.test.js). -->
+        <!-- THE PURPOSE COULD NOT BE READ (a refused or failed read, after its
+             retries). Neither form is shown: asking for consent would be wrong
+             in a course activity, and waiving it wrong in a research workshop.
+             Join stays disabled until Retry reads it (initLobby in script.js). -->
+        <div class="consent-block hidden" id="purpose-unknown" data-purpose="unknown" role="alert">
+          <p>Could not load this session's settings. Check your connection and try again.</p>
+          <button type="button" class="splash-link" id="purpose-retry">Retry</button>
+        </div>
         <div class="consent-block teaching-notice hidden" id="teaching-notice" data-purpose="teaching">
           <p data-i18n-html="lobby.consent-teaching"><strong>This session is a course activity.</strong> The platform records
             your first name or nickname, your university, what you type, your choices and
-            your quiz answers. Your group and the facilitators can see them. They are
-            <strong>not used for research</strong> and are not exported for research. They
-            are stored in the EU (Google Firebase, Belgium), deleted within 30 days of the
-            session closing (within 90 days of its creation if it is never closed), and
-            remain in backups for up to 90 days after that. The data controller is the
-            organiser of this activity: see the <a href="/privacy.html" data-i18n-href="privacy" target="_blank" rel="noopener">privacy
+            your quiz answers. Your name and university are visible to everyone in the
+            session; what you type, your choices and your answers are visible to your group
+            and the facilitators. If the session includes the chat with a simulated patient,
+            what you type there is also sent to that chat's processors: its own notice names
+            them. This data is <strong>not used for research</strong> and is not exported
+            for research. It is stored in the EU (Google Firebase, Belgium), deleted within
+            30 days of the session closing (within 90 days of its creation if it is never
+            closed), and remains in backups for up to 90 days after that. If you download a
+            certificate, a one-way hash of your name and session is kept in a verification
+            registry for up to 5 years. The data controller is the organiser of this
+            activity: see the <a href="/privacy.html" data-i18n-href="privacy" target="_blank" rel="noopener">privacy
             notice</a>. To exercise your rights (access, correction, deletion, restriction,
             objection, complaint), contact your facilitator or write to
             <a href="mailto:canamed-ethics@unicaen.fr">canamed-ethics@unicaen.fr</a>.
-            Notice version TEACH v1 &middot; 2026-12.</p>
+            Notice version TEACH v2 &middot; 2026-12.</p>
         </div>
 
         <!-- The title (lock-tooltip) is set + cleared dynamically by
@@ -1506,8 +1519,10 @@
         </div>
         <!-- explicit anti-coercion / fairness note, addresses the curricular
              power-imbalance finding from the research-ethics audit. Visible
-             every time a student lands on the Welcome stage. -->
-        <div class="card grade-note">
+             every time a student lands on the Welcome stage of a RESEARCH
+             workshop. Not shown in a teaching session (a course activity may
+             well count), and nothing about grades is said there instead. -->
+        <div class="card grade-note" data-purpose="research">
           <p data-i18n="stage.welcome.grade-note"><strong>Your grade and your standing are not
             affected by this workshop.</strong> The points the platform awards are for
             in-session learning only &mdash; they do not contribute to your

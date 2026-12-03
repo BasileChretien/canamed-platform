@@ -139,6 +139,9 @@ const NO_SESSION_KEY_IN_RULES = {
     "its own retentionUntil; the job that acts on it (cleanup-expired-credentials) is " +
     "scheduled as a DRY RUN, so nothing deletes them on a timer yet (DPA Annex VI G6)",
   facilitatorGate: "one admin-only switch and an allowlist of uids",
+  purposeProbe: "holds NOTHING and never will (`.write`: false): a node anybody can read, " +
+    "which exists so that a client whose read of a session's purpose was refused can tell " +
+    "rules that predate the purpose (they refuse this read too) from a real failure",
   scenarios: "authored scenarios, keyed by their owner's uid",
   sharedScenarios: "published scenarios, keyed by share id",
   moderators: "an admin-only allowlist of uids",

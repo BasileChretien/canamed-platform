@@ -1068,3 +1068,35 @@ test("research: a reload still resumes with the three answers, exactly as before
   assert.deepStrictEqual(withoutAt(tab.record()), withoutAt(first.record()));
   assert.ok(!("purpose" in tab.record()));
 });
+
+// ============================================ 6. a purpose that could not be read
+/* When the session's purpose cannot be read (a refused read, after its
+ * retries), the lobby shows neither form: asking for consent would be wrong in
+ * a course activity, and waiving it wrong in a research workshop. So nothing
+ * the browser remembers may be acted on either — no box ticked from saved
+ * data, nobody rejoined — until a Retry has read the purpose.
+ */
+const UNREAD = { purpose: "" };
+
+test("unreadable purpose: a saved research join is neither restored nor rejoined", () => {
+  const storage = {};
+  openPage(storage, { inSession: HERE }).join(ALL);                 // a research join, saved
+  const tab = openPage(storage, Object.assign({ inSession: HERE }, UNREAD));
+  assert.strictEqual(tab.sandbox.joins, 0, "rejoined a session whose purpose is unknown");
+  assert.strictEqual(tab.record(), null);
+  for (const id of ["consent-workshop", "consent-research", "consent-transcript"]) {
+    assert.strictEqual(tab.box(id), false, id + " was ticked from saved data though no form is shown");
+  }
+  /* (That the Join button stays locked behind the message is the button's own
+     rule: tests/teaching-mode.test.js.) */
+  /* THE ALLOW LEG: the same storage, the purpose read — rejoined, as before. */
+  assert.strictEqual(openPage(storage, { inSession: HERE }).sandbox.joins, 1);
+});
+
+test("unreadable purpose: a saved teaching join is not rejoined either", () => {
+  const storage = {};
+  openPage(storage, Object.assign({ inSession: HERE }, TEACHING)).join(NONE);
+  assert.strictEqual(openPage(storage, Object.assign({ inSession: HERE }, UNREAD)).sandbox.joins, 0);
+  /* THE ALLOW LEG. */
+  assert.strictEqual(openPage(storage, Object.assign({ inSession: HERE }, TEACHING)).sandbox.joins, 1);
+});

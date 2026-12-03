@@ -903,23 +903,26 @@ const TTI_LIMIT_MS = onCI ? 6000 : 3000;
 //   2026-12-03 (seventeenth entry): CAP UNCHANGED (326). Teaching mode: a
 //     session has a purpose ("research" | "teaching") fixed at creation; a
 //     teaching session's join screen shows a notice instead of the consent
-//     boxes, collects less and exports nothing for research. Same method,
-//     against its base at v203 (325.49 KB): i18n.js +190 B (the English
-//     notice; French and Japanese are in the lazy locales), lib.js +96 B
-//     (sessionPurposeOf), style.css +49 B (the notice's links take --primary:
-//     a bare link in an i18n string is browser-blue, ~2:1 on the dark theme;
-//     its text takes the consent rows' size), script.js -314 B. The purpose's
-//     read, its two setters, the join gate, the teaching record and the
-//     auto-resume branch cost ~0.7 KB there, paid for in the same file: the
-//     two pool-row literals became one poolRow(), the four "is there a
-//     linkage id" tests one linkId(), and the comments of the join path
-//     (joinParticipant, the two claims, writeRoster) were cut to what the
-//     code does not say; their history is in git and in the tests they name.
-//     First-party 325.49 -> 325.51 KB (+21 B). The notice's markup, the
-//     create form's "Session type" select and every [data-purpose] tag are in
-//     index.html, which is not counted; the facilitator's disabled exports
-//     and their reason are in the lazy script-admin.js / admin-tools.js.
-//     MARGIN ~0.49 KB.
+//     boxes, collects less and exports nothing for research; a purpose that
+//     cannot be read is retried and then shows neither form. Same method,
+//     against its base at v203 (325.49 KB): i18n.js +359 B (the English
+//     notice and the five "request deletion" strings; French and Japanese
+//     are in the lazy locales), lib.js +96 B (sessionPurposeOf), style.css
+//     +49 B (the notice's links take --primary: a bare link in an i18n
+//     string is browser-blue, ~2:1 on the dark theme; its text takes the
+//     consent rows' size), script.js -445 B. The purpose's read with its
+//     retries and probe, its setter, the join gate, the teaching record, the
+//     auto-resume branch and the deletion wording cost ~1.1 KB there, paid
+//     for in the same file: the two pool-row literals became one poolRow(),
+//     the four "is there a linkage id" tests one linkId(), sessionExists()
+//     (no caller since 2026-05-18) is gone, and the comments of the join and
+//     session-entry paths were cut to what the code does not say; their
+//     history is in git and in the tests they name. First-party 325.49 ->
+//     325.55 KB (+59 B). The notice's markup, the "could not load" message,
+//     the create form's "Session type" select and every [data-purpose] tag
+//     are in index.html, which is not counted; the facilitator's disabled
+//     exports and the account dialog's wording are in the lazy
+//     script-admin.js / admin-tools.js / account-ui.js. MARGIN ~0.45 KB.
 const FIRST_PARTY_BYTES_LIMIT_KB = 326;
 
 test.describe("Perf budget — splash", () => {
