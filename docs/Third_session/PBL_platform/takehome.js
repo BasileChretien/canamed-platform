@@ -35,7 +35,7 @@
  * ever loads from a wrap-up click, long after that, so the ordering is safe.
  *
  * The block below is moved VERBATIM. Its outbound dependencies on script.js —
- * el, toast, tc, getLang, _curLang, sPath, entriesSorted, itemById, scoreTotal,
+ * el, toast, tc, _curLang, sPath, entriesSorted, itemById, scoreTotal,
  * scoreEventMeta, penaltyMeta, moduleSet, stageForModule, roomNames,
  * sessionRunsCaseWork — resolve the same way, as do the ones on other chunks
  * (canamedCertId / randomCredentialId / credentialNameHash / certIdPath in
@@ -177,15 +177,15 @@ function downloadCertificatePdf() {
         name: myName || "",
         sessionCode: sessionNum || "",
         sessionLabel: "",
-        lang: (typeof getLang === "function") ? getLang() : "en",
         // The record's `at` is the server's clock, so the PDF's date is taken
         // from it too. Same day as verify.html on a first download only: the
         // record is write-once and keeps the day it was first published.
         dateStr: new Date(serverNow()).toLocaleDateString(),
         partnership: "Université de Caen Normandie × Nagoya University",
-        // Competencies omitted on purpose: the builder localizes its own
-        // default set to data.lang. (A caller may still pass competencies to
-        // override.)
+        // Competencies omitted on purpose: the builder has its own default
+        // set. (A caller may still pass competencies to override.) No `lang`
+        // either: both PDFs are built in English whatever language is selected
+        // (student-pdf.js says why).
         certId: id.certId,
         verifyUrl: id.verifyUrl
       };
@@ -319,7 +319,6 @@ function downloadStudyBookletPdf() {
   const data = {
     name: myName || "",
     sessionCode: sessionNum || "",
-    lang: (typeof getLang === "function") ? getLang() : "en",
     dateStr: new Date().toLocaleDateString(),
     partnership: "Université de Caen Normandie × Nagoya University",
     sections: _collectBookletSections(),

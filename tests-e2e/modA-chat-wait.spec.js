@@ -45,7 +45,7 @@ async function reachStage1(page, context) {
   await page.goto("/");
   await page.locator("#splash-go-create").click();
   await page.locator("#splash-create-name").fill("Wait Fac");
-  await page.locator("#splash-create-pass").fill("wait-pw");
+  await page.locator("#splash-create-pass").fill("wait-pw-long");
   await page.locator("#splash-create-submit").click();
   const codeNode = page.locator("#splash-shown-code");
   await expect(codeNode).toHaveText(/^[A-Z0-9]{3}-[A-Z0-9]{3}$/i, { timeout: 10_000 });

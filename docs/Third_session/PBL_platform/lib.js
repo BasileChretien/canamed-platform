@@ -662,57 +662,41 @@
   }
 
   // ---------------------------------------------------------------
-  // generateSessionCode
+  // generateSessionCode / generateRecoveryCode / generateSessionPass
   // ---------------------------------------------------------------
-  // A short, easy-to-read code from a 31-char alphabet (skips visually
-  // ambiguous chars i/l/o/0/1). Formatted "abc-def". 31^6 ≈ 887M.
-  // Uses crypto.getRandomValues with modulo-bias rejection so codes
-  // cannot be predicted from PRNG state.
-  function generateSessionCode() {
+  // One construction for all three: n characters from a 31-char alphabet
+  // (no i/l/o/0/1), drawn with crypto.getRandomValues and modulo-bias
+  // rejection, in dash-separated groups of g.
+  function _code(n, g) {
     const alphabet = "abcdefghjkmnpqrstuvwxyz23456789";
     const cutoff = Math.floor(256 / alphabet.length) * alphabet.length;
     const chars = [];
-    while (chars.length < 6) {
-      const buf = new Uint8Array(6 - chars.length);
+    while (chars.length < n) {
+      const buf = new Uint8Array(n - chars.length);
       crypto.getRandomValues(buf);
-      for (let i = 0; i < buf.length && chars.length < 6; i++) {
+      for (let i = 0; i < buf.length && chars.length < n; i++) {
         if (buf[i] < cutoff) chars.push(alphabet[buf[i] % alphabet.length]);
       }
     }
-    const s = chars.join("");
-    return s.slice(0, 3) + "-" + s.slice(3);
+    return chars.join("").replace(new RegExp(".{" + g + "}(?=.)", "g"), "$&-");
   }
-
-  // ---------------------------------------------------------------
-  // generateRecoveryCode
-  // ---------------------------------------------------------------
-  // A one-time per-session SECRET shown to the facilitator at creation
-  // time and never again (it is stored under the unreadable top-level
-  // /recovery subtree, so no client can read it back). Possession of
-  // this code is the ONLY way to overwrite a forgotten admin password:
-  // the database rules require the code written with the reset flag
-  // to equal /recovery/.../code before adminPasswordHash may be replaced.
-  //
-  // Same construction as generateSessionCode (crypto.getRandomValues +
-  // modulo-bias rejection over the unambiguous 31-char alphabet), but
-  // 12 characters formatted as "xxxx-xxxx-xxxx" (14 incl. dashes — well
-  // within the rule's 8..60-char bound). 31^12 ≈ 7.9e17 ≈ 59.5 bits of
-  // entropy — a value an attacker cannot feasibly guess inside the 30 s
-  // overwrite window the rule allows, and far stronger than the 6-char
-  // session code (which is NOT a secret — it is read aloud to a room).
-  function generateRecoveryCode() {
-    const alphabet = "abcdefghjkmnpqrstuvwxyz23456789";
-    const cutoff = Math.floor(256 / alphabet.length) * alphabet.length;
-    const chars = [];
-    while (chars.length < 12) {
-      const buf = new Uint8Array(12 - chars.length);
-      crypto.getRandomValues(buf);
-      for (let i = 0; i < buf.length && chars.length < 12; i++) {
-        if (buf[i] < cutoff) chars.push(alphabet[buf[i] % alphabet.length]);
-      }
-    }
-    const s = chars.join("");
-    return s.slice(0, 4) + "-" + s.slice(4, 8) + "-" + s.slice(8, 12);
+  // "abc-def", 31^6 ≈ 887M. Read aloud to a room: NOT a secret.
+  function generateSessionCode() { return _code(6, 3); }
+  // "xxxx-xxxx-xxxx", 31^12 ≈ 59.5 bits (the rule bounds it to 8..60 chars).
+  // Shown once at creation and stored where no client can read it; the rules
+  // require it before a forgotten admin password may be replaced.
+  function generateRecoveryCode() { return _code(12, 4); }
+  // "xxxx-xxxx-xxxx-xxxx", 31^16 ≈ 79 bits: the session password offered on
+  // the create form. The rules cannot limit guesses (an attacker mints
+  // anonymous uids at will), so the password's strength is the defence.
+  function generateSessionPass() { return _code(16, 4); }
+  // The rule for a session password being SET (create, reset). "" when it is
+  // acceptable. Never applied to one being entered: older sessions have
+  // shorter ones and must still open.
+  const SESSION_PASS_MIN = 12;
+  function sessionPassError(pass) {
+    return String(pass == null ? "" : pass).length < SESSION_PASS_MIN
+      ? "A session password needs at least " + SESSION_PASS_MIN + " characters." : "";
   }
 
   // ---------------------------------------------------------------
@@ -899,6 +883,9 @@
     verifyPassword: verifyPassword,
     generateSessionCode: generateSessionCode,
     generateRecoveryCode: generateRecoveryCode,
+    generateSessionPass: generateSessionPass,
+    sessionPassError: sessionPassError,
+    SESSION_PASS_MIN: SESSION_PASS_MIN,
     serverNow: serverNow,
     setServerOffset: setServerOffset,
     readLtiHandoff: readLtiHandoff,

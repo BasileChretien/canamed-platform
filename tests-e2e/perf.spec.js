@@ -886,6 +886,19 @@ const TTI_LIMIT_MS = onCI ? 6000 : 3000;
 //     is eager and the function's only caller is the lazy dashboard; moving
 //     it out would be a reclaim of its own. The explanation lives in
 //     tests/lib.test.js, not lib.js. MARGIN ~2.9 KB.
+//   2026-12-03 (sixteenth entry): CAP UNCHANGED (326). Main at v202 measured
+//     325.75 KB, 261 B under the cap (v199 to v202 left no entry here). This
+//     change: a session password being set needs 12 characters and the create
+//     form offers a generated one; <html lang> stays "en" and the consent
+//     strings carry their own `lang`; the PDFs are English. Same method,
+//     against main at v202: lib.js -2 B (the two code generators and the new
+//     password generator are one helper; the rule is three lines), i18n.js
+//     -746 B (its header described a translated interface that no longer
+//     exists, and t() shares langOf()), script.js +264 B (the rule at two
+//     call sites, `lang` on the withdrawal dialog and hints), first-party
+//     325.75 -> 325.27 KB (-484 B). The Generate control's wiring is in the
+//     lazy section-picker.js and its markup in index.html, which is not
+//     counted. MARGIN ~0.73 KB.
 const FIRST_PARTY_BYTES_LIMIT_KB = 326;
 
 test.describe("Perf budget — splash", () => {

@@ -170,7 +170,7 @@ test.describe("Accessibility (axe-core)", () => {
     await page.locator("#splash-go-create").click();
     await page.locator("#splash-create-name").fill("A11y Fac");
     await page.locator("#splash-create-label").fill("A11y lobby check");
-    await page.locator("#splash-create-pass").fill("a11y-pw");
+    await page.locator("#splash-create-pass").fill("a11y-pw-long");
     await page.locator("#splash-create-submit").click();
     const codeNode = page.locator("#splash-shown-code");
     await expect(codeNode).toHaveText(/^[A-Z0-9]{3}-[A-Z0-9]{3}$/i, { timeout: 10_000 });
@@ -360,7 +360,7 @@ test.describe("Accessibility (axe-core)", () => {
     await page.locator("#splash-go-create").click();
     await page.locator("#splash-create-name").fill("A11y Fac 2");
     await page.locator("#splash-create-label").fill("A11y room check");
-    await page.locator("#splash-create-pass").fill("a11y-pw-2");
+    await page.locator("#splash-create-pass").fill("a11y-pw-2-long");
     await page.locator("#splash-create-submit").click();
     const codeNode = page.locator("#splash-shown-code");
     await expect(codeNode).toHaveText(/^[A-Z0-9]{3}-[A-Z0-9]{3}$/i, { timeout: 10_000 });

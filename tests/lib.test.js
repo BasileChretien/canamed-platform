@@ -666,10 +666,17 @@ function withStubbedCrypto(getRandomValues, body) {
  * sampling is unbiased. It is also the higher-stakes of the two: the session
  * code is read aloud to a room and is not a secret, whereas the recovery code
  * is the only way to overwrite a forgotten admin password. So drive both from
- * one table; the shared invariant is the point. */
+ * one table; the shared invariant is the point.
+ *
+ * A third joined them: generateSessionPass(), the session password the create
+ * form offers. It matters most of the three — nothing limits how often a
+ * session password can be guessed online — and all three are now one helper
+ * in lib.js (_code), so the table checks that helper at each length it is
+ * called with. More on the password: tests/session-password.test.js. */
 const GENERATORS = [
   { name: "generateSessionCode", fn: () => lib.generateSessionCode(), chars: 6, allZero: "aaa-aaa" },
-  { name: "generateRecoveryCode", fn: () => lib.generateRecoveryCode(), chars: 12, allZero: "aaaa-aaaa-aaaa" }
+  { name: "generateRecoveryCode", fn: () => lib.generateRecoveryCode(), chars: 12, allZero: "aaaa-aaaa-aaaa" },
+  { name: "generateSessionPass", fn: () => lib.generateSessionPass(), chars: 16, allZero: "aaaa-aaaa-aaaa-aaaa" }
 ];
 
 for (const g of GENERATORS) {
@@ -683,13 +690,15 @@ for (const g of GENERATORS) {
     // back onto the first 8 characters, making them 9/256 likely against 8/256
     // for the rest.
     //
-    // CYCLES = 3 makes the accounting exact for both generators: 3 x 256 bytes
-    // served, 3 x 248 = 744 accepted, and 744 divides by both 6 and 12 — so a
-    // whole number of codes consumes a whole number of cycles and every
-    // character must appear EXACTLY 8 x 3 = 24 times. No tolerance needed.
-    const CYCLES = 3;
-    const ACCEPTED = SESSION_CUTOFF * CYCLES;            // 744
-    const PER_CHAR = (SESSION_CUTOFF / SESSION_ALPHABET.length) * CYCLES; // 24
+    // CYCLES = 6 makes the accounting exact for all three generators: 6 x 256
+    // bytes served, 6 x 248 = 1488 accepted, and 1488 divides by 6, 12 and 16
+    // — so a whole number of codes consumes a whole number of cycles and every
+    // character must appear EXACTLY 8 x 6 = 48 times. No tolerance needed.
+    // (It was 3 while the longest code was 12 characters: 744 is not a
+    // multiple of 16.)
+    const CYCLES = 6;
+    const ACCEPTED = SESSION_CUTOFF * CYCLES;            // 1488
+    const PER_CHAR = (SESSION_CUTOFF / SESSION_ALPHABET.length) * CYCLES; // 48
     assert.strictEqual(ACCEPTED % g.chars, 0, "CYCLES must yield whole codes");
 
     const counts = Object.create(null);
@@ -712,7 +721,7 @@ for (const g of GENERATORS) {
         // Strictly MORE bytes consumed than characters produced — i.e. some
         // were thrown away. Not an exact count: the generator stops the moment
         // it has its last character, so the final run of rejected bytes may go
-        // unconsumed (760 rather than 768 here). Equality would mean nothing
+        // unconsumed (1528 rather than 1536 here). Equality would mean nothing
         // was ever rejected.
         assert.ok(
           served > ACCEPTED,

@@ -92,7 +92,7 @@ async function createSession(adminPage) {
   await adminPage.locator("#splash-go-create").click();
   await adminPage.locator("#splash-create-name").fill("E2E Fac");
   await adminPage.locator("#splash-create-label").fill("E2E adv/close test");
-  await adminPage.locator("#splash-create-pass").fill("e2e-adv-pw");
+  await adminPage.locator("#splash-create-pass").fill("e2e-adv-pw-long");
   await adminPage.locator("#splash-create-submit").click();
 
   const codeNode = adminPage.locator("#splash-shown-code");

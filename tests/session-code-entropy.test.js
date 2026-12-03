@@ -27,19 +27,24 @@ const PLATFORM = path.join(__dirname, "..", "docs", "Third_session", "PBL_platfo
 const libSrc = fs.readFileSync(path.join(PLATFORM, "lib.js"), "utf8");
 const dpa = fs.readFileSync(path.join(PLATFORM, "legal", "dpa-draft.md"), "utf8");
 
-/** The alphabet and length, read out of the generator itself. */
+/** The alphabet and length, read out of the generator itself.
+ *  generateSessionCode() is `_code(6, 3)`: the alphabet and the sampling are in
+ *  the helper the three generators of lib.js share (session code, recovery
+ *  code, session password), and the length is the argument it is called with. */
 function generatorFacts() {
-  const fn = libSrc.slice(libSrc.indexOf("function generateSessionCode"));
-  const body = fn.slice(0, fn.indexOf("\n  }"));
+  const helper = libSrc.slice(libSrc.indexOf("function _code(n, g)"));
+  const body = helper.slice(0, helper.indexOf("\n  }"));
   const alpha = body.match(/const alphabet = "([^"]+)"/);
-  const len = body.match(/chars\.length < (\d+)/);
-  assert.ok(alpha, "could not find the alphabet in generateSessionCode()");
+  const len = libSrc.match(/function generateSessionCode\(\) \{ return _code\((\d+), \d+\); \}/);
+  assert.ok(alpha, "could not find the alphabet in the generators' _code()");
   assert.ok(len, "could not find the code length in generateSessionCode()");
-  return { alphabet: alpha[1], length: Number(len[1]) };
+  assert.match(body, /while \(chars\.length < n\)/,
+    "_code() no longer draws the n characters it is asked for");
+  return { alphabet: alpha[1], length: Number(len[1]), body };
 }
 
 test("the generator's alphabet is unambiguous and uniformly sampled", () => {
-  const { alphabet, length } = generatorFacts();
+  const { alphabet, length, body } = generatorFacts();
   assert.strictEqual(new Set(alphabet).size, alphabet.length,
     "the alphabet contains a duplicate, which skews the distribution");
   for (const c of "ilo01") {
@@ -51,11 +56,10 @@ test("the generator's alphabet is unambiguous and uniformly sampled", () => {
   /* Rejection sampling, not a bare modulo: without the cutoff the low symbols
      of the alphabet would be more likely than the high ones, and the real
      strength would be below the figure this test then certifies. */
-  const fn = libSrc.slice(libSrc.indexOf("function generateSessionCode"));
-  assert.match(fn.slice(0, 600), /cutoff/,
+  assert.match(body, /buf\[i\] < cutoff/,
     "generateSessionCode no longer rejection-samples, so the keyspace is no " +
     "longer uniform and the entropy figure below overstates it");
-  assert.match(fn.slice(0, 600), /crypto\.getRandomValues/,
+  assert.match(body, /crypto\.getRandomValues/,
     "generateSessionCode no longer uses a CSPRNG");
 });
 

@@ -93,7 +93,7 @@ async function startSessionWithOneParticipant(page, browser) {
   await page.locator("#splash-go-create").click();
   await page.locator("#splash-create-name").fill("Dash Fac");
   await page.locator("#splash-create-label").fill("dashboard-after-room-visit");
-  await page.locator("#splash-create-pass").fill("emu-dash-pw");
+  await page.locator("#splash-create-pass").fill("emu-dash-pw-long");
   await page.locator("#splash-create-submit").click();
   const codeNode = page.locator("#splash-shown-code");
   await expect(codeNode).toHaveText(/^[A-Z0-9]{3}-[A-Z0-9]{3}$/i, { timeout: 20_000 });

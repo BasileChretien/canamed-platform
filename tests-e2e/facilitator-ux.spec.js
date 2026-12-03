@@ -62,8 +62,11 @@ test.describe("Facilitator UX — SIMULATION_FACILITATOR.md fixes", () => {
     const passHint = page.locator("#splash-create-pass-hint");
     await expect(passHint).toBeVisible();
     await expect(passHint).toContainText(/students never see it/i);
+    /* …and so is the rule for the password itself (12 characters when typed,
+       a generated one offered): tests-e2e/session-password.spec.js. */
     await expect(page.locator("#splash-create-pass"))
-      .toHaveAttribute("aria-describedby", "splash-create-pass-hint");
+      .toHaveAttribute("aria-describedby", "splash-create-pass-hint splash-create-pass-rule");
+    await expect(page.locator("#splash-create-pass-rule")).toContainText("at least 12 characters");
 
     /* S7 CUTOVER — there is NO raw-JSON surface on the create form any more.
        This block used to drive the "advanced" toggle that revealed a paste-JSON
@@ -113,7 +116,7 @@ test.describe("Facilitator UX — SIMULATION_FACILITATOR.md fixes", () => {
     await page.locator("#splash-go-create").click();
     await page.locator("#splash-create-name").fill("UX Facilitator");
     await page.locator("#splash-create-label").fill("UX run");
-    await page.locator("#splash-create-pass").fill("ux-pw-2026");
+    await page.locator("#splash-create-pass").fill("ux-pw-2026-long");
     await page.locator("#splash-create-submit").click();
 
     const codeNode = page.locator("#splash-shown-code");
@@ -197,7 +200,7 @@ test.describe("Facilitator UX — SIMULATION_FACILITATOR.md fixes", () => {
     await page.goto("/");
     await page.locator("#splash-go-create").click();
     await page.locator("#splash-create-name").fill("Modal Facilitator");
-    await page.locator("#splash-create-pass").fill("modal-pw");
+    await page.locator("#splash-create-pass").fill("modal-pw-long");
     await page.locator("#splash-create-submit").click();
     const codeNode = page.locator("#splash-shown-code");
     await expect(codeNode).toHaveText(/^[A-Z0-9]{3}-[A-Z0-9]{3}$/i, { timeout: 10_000 });

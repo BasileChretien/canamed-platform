@@ -49,7 +49,7 @@ async function createTwoSectionSession(page) {
   }
   await expect(page.locator("#splash-section-list .splash-section-row")).toHaveCount(2);
   await page.locator("#splash-create-name").fill("Per-slot Fac");
-  await page.locator("#splash-create-pass").fill("slot-pw");
+  await page.locator("#splash-create-pass").fill("slot-pw-long");
   await page.locator("#splash-create-submit").click();
   const codeNode = page.locator("#splash-shown-code");
   await expect(codeNode).toHaveText(/^[A-Z0-9]{3}-[A-Z0-9]{3}$/i, { timeout: 10_000 });

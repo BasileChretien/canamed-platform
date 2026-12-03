@@ -75,7 +75,7 @@ test.describe("D21 recovery code — create + reset", () => {
   });
 
   test("reset with the CORRECT recovery code enters the admin app", async ({ page }) => {
-    const code = await createSession(page, { name: "Reset Fac", pass: "old-pw-2026" });
+    const code = await createSession(page, { name: "Reset Fac", pass: "old-pw-2026-long" });
     const recovery = (await page.locator("#splash-recovery-code").textContent()).trim();
     expect(recovery).toMatch(RECOVERY_FORMAT);
 
@@ -111,7 +111,7 @@ test.describe("D21 recovery code — create + reset", () => {
   });
 
   test("reset with NO recovery code is rejected client-side (stays in lobby)", async ({ page }) => {
-    const code = await createSession(page, { name: "Block Fac", pass: "old-pw-2026" });
+    const code = await createSession(page, { name: "Block Fac", pass: "old-pw-2026-long" });
 
     await page.goto("/");
     await page.locator("#splash-code").fill(code);
@@ -144,7 +144,7 @@ test.describe("D21 recovery code — create + reset", () => {
     // present that session's recovery code. We first enter as superadmin via
     // the lobby recovery flow, then change the SAME session's password again
     // from the card.
-    const code = await createSession(page, { name: "Card Fac", pass: "old-pw-2026" });
+    const code = await createSession(page, { name: "Card Fac", pass: "old-pw-2026-long" });
     const recovery = (await page.locator("#splash-recovery-code").textContent()).trim();
 
     await page.goto("/");

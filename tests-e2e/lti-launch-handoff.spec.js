@@ -51,7 +51,7 @@ async function createSession(page, label) {
   await page.locator("#splash-go-create").dispatchEvent("click");
   await page.locator("#splash-create-name").fill("E2E Fac");
   await page.locator("#splash-create-label").fill(label);
-  await page.locator("#splash-create-pass").fill("e2e-lti-pw");
+  await page.locator("#splash-create-pass").fill("e2e-lti-pw-long");
   await page.locator("#splash-create-submit").dispatchEvent("click");
   const codeNode = page.locator("#splash-shown-code");
   await expect(codeNode).toHaveText(/^[A-Z0-9]{3}-[A-Z0-9]{3}$/i, { timeout: 15_000 });

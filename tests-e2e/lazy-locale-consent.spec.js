@@ -55,7 +55,7 @@ async function createSession(page, label) {
   await page.locator("#splash-go-create").click();
   await page.locator("#splash-create-name").fill("E2E Fac");
   await page.locator("#splash-create-label").fill(label);
-  await page.locator("#splash-create-pass").fill("e2e-lazy-pw");
+  await page.locator("#splash-create-pass").fill("e2e-lazy-pw-long");
   await page.locator("#splash-create-submit").click();
   const codeNode = page.locator("#splash-shown-code");
   // Generous timeout: WebKit-iPad emulation does anonymous-auth init + the
@@ -134,14 +134,43 @@ test.describe("Lazy-loaded locales — consent first-paint safety (#48)", () => 
     // Starts English.
     await expect(tab.locator("#consent-version")).toContainText(/Notice version/i);
 
-    // Switch the picker to French and wait for the langchange re-render to settle.
+    /* Before any switch the page is English and says so. The consent strings
+       are English too, and marked as such. */
+    const consent = tab.locator('.consent-block [data-i18n="lobby.consent-workshop"]');
+    const notice = tab.locator('[data-i18n-html="lobby.privacy.p1"]');
+    await expect(tab.locator("html")).toHaveAttribute("lang", "en");
+    await expect(consent).toHaveAttribute("lang", "en");
+
+    // Switch the picker to French; setLang() resolves once the locale chunk is
+    // in and the re-render has run.
     await tab.evaluate(() => window.setLang("fr"));
-    await expect(tab.locator("html")).toHaveAttribute("lang", "fr");
 
     // The consent surface IS in French now — this is the L7 fix.
     await expect(tab.locator("#consent-version")).toContainText(/Version de la notice/i);
-    await expect(tab.locator('[data-i18n="lobby.consent-workshop"]'))
-      .toContainText(/consens|donn/i);
+    await expect(consent).toContainText(/consens|donn/i);
+
+    /* WCAG 3.1.1 / 3.1.2. The page is still an English page, so <html lang>
+       stays "en" (it used to become "fr", and a screen reader then read the
+       whole English interface with French pronunciation). What IS French says
+       so itself: the consent rows and the privacy notice carry lang="fr". */
+    await expect(tab.locator("html")).toHaveAttribute("lang", "en");
+    await expect(consent).toHaveAttribute("lang", "fr");
+    await expect(notice).toHaveAttribute("lang", "fr");
+    await expect(tab.locator('#consent-version [data-i18n="lobby.consent-version"]'))
+      .toHaveAttribute("lang", "fr");
+    /* …and the English chrome is not marked as anything else. */
+    await expect(tab.locator("#join-btn")).not.toHaveAttribute("lang", /.*/);
+
+    // Japanese, the other cohort language: same rule.
+    await tab.evaluate(() => window.setLang("ja"));
+    await expect(tab.locator("html")).toHaveAttribute("lang", "en");
+    await expect(consent).toHaveAttribute("lang", "ja");
+    await expect(notice).toHaveAttribute("lang", "ja");
+    await expect(consent).toContainText(/同意/);
+
+    // Back to French for the rest of the test.
+    await tab.evaluate(() => window.setLang("fr"));
+    await expect(consent).toHaveAttribute("lang", "fr");
 
     /* …and the workshop UI is NOT. `waiting.leave` is chrome, so it must still
        read English even with the picker on French. Without this the test would

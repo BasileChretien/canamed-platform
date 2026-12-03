@@ -126,3 +126,26 @@ test("the control is labelled for assistive tech and reads as an action", async 
   expect(await hint.getAttribute("role")).toBe("status");
   expect(await hint.getAttribute("aria-live")).toBe("polite");
 });
+
+test("the withdrawal texts say which language they are in, while the page stays English", async ({ page }) => {
+  await joinAsParticipant(page);
+  const btn = page.locator("#gdpr-withdraw-btn");
+  const hint = page.locator("#gdpr-withdraw-hint");
+
+  /* The data-rights strings follow the participant's language; the interface
+     does not. So <html lang> stays "en" (WCAG 3.1.1) and the control and its
+     message carry their own lang (3.1.2) — the message is set from script, not
+     by applyI18n(), which is why it is checked here as well. */
+  await page.evaluate(() => window.setLang("fr"));
+  await expect(btn).toHaveAttribute("lang", "fr");
+  await btn.click();
+  await expect(hint).not.toBeEmpty({ timeout: 10_000 });
+  await expect(hint).toHaveAttribute("lang", "fr");
+  await expect(page.locator("html")).toHaveAttribute("lang", "en");
+
+  await page.evaluate(() => window.setLang("ja"));
+  await expect(btn).toHaveAttribute("lang", "ja");
+  await btn.click();
+  await expect(hint).toHaveAttribute("lang", "ja");
+  await expect(page.locator("html")).toHaveAttribute("lang", "en");
+});

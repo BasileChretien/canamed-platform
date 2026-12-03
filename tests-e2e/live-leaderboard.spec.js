@@ -32,7 +32,7 @@ test.describe("Live leaderboard + dashboard update without facilitator refresh",
     await page.locator("#splash-go-create").click();
     await page.locator("#splash-create-name").fill("E2E Live Fac");
     await page.locator("#splash-create-label").fill("Live leaderboard test");
-    await page.locator("#splash-create-pass").fill("e2e-live-pw");
+    await page.locator("#splash-create-pass").fill("e2e-live-pw-long");
     await page.locator("#splash-create-submit").click();
 
     const codeNode = page.locator("#splash-shown-code");

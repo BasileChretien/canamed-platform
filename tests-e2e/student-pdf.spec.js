@@ -201,7 +201,10 @@ test.describe("Student PDFs — study booklet", () => {
     expect(doc).toContain("Truth-telling norms changed over time.");
     expect(doc).toContain("autonomy first");
     expect(doc).toContain("Your team");
-    expect(doc).toContain("your team");                 // the "← your team" marker
+    // The marker on the team's own row. It used to open with an arrow the font
+    // has no glyph for, which every English booklet drew as a box.
+    expect(doc).toContain("(your team)");
+    expect(doc).not.toContain("←");
     expect(doc).toContain("Committed your working hypotheses");
   });
 
@@ -279,50 +282,138 @@ test.describe("Student PDFs — study booklet", () => {
   });
 });
 
-test.describe("Student PDFs — localization + clickable links (per-device)", () => {
-  test("the certificate localizes (en/fr/ja) and always carries the extra-curricular / no-credit disclaimer", async ({ page }) => {
+/* Both PDFs are built in ENGLISH whatever language is selected. The interface is
+   English-only, and the embedded font (Roboto) has no Japanese glyphs: the
+   Japanese certificate these tests used to expect came out as a page of
+   "missing glyph" boxes. A name or an answer typed in a script the font lacks
+   is replaced by a note in words, never drawn as boxes. */
+test.describe("Student PDFs — always English, clickable links (per-device)", () => {
+  test("the certificate is English whatever language is selected, with the extra-curricular / no-credit disclaimer", async ({ page }) => {
     await page.goto("/");
     const out = await page.evaluate(async () => {
       await window.CanamedLoader.ensureStudentPdf();
       const B = window.CanamedPdf.buildCertificateDocDefinition;
-      return {
-        en: JSON.stringify(B({ name: "A", lang: "en" })),
-        fr: JSON.stringify(B({ name: "A", lang: "fr" })),
-        ja: JSON.stringify(B({ name: "A", lang: "ja" }))
-      };
+      const fixed = { name: "A", dateStr: "2026-05-27" };
+      const built = {};
+      for (const lang of ["en", "fr", "ja"]) {
+        await window.setLang(lang);
+        built[lang] = JSON.stringify(B(Object.assign({ lang }, fixed)));
+      }
+      await window.setLang("en");
+      return built;
     });
-    // Localized title chrome
     expect(out.en).toContain("CERTIFICATE OF ATTENDANCE");
-    expect(out.fr).toContain("ATTESTATION DE PARTICIPATION");
-    expect(out.ja).toContain("参加証明書");
-    // The extra-curricular / no-academic-credit disclaimer in each language
     expect(out.en).toContain("extra-curricular");
     expect(out.en).toContain("does not award any academic credit");
-    expect(out.fr).toContain("extra-curriculaire");
-    expect(out.fr).toContain("aucun crédit universitaire");
-    expect(out.ja).toContain("正課外");
-    expect(out.ja).toContain("単位");
+    // Neither the selected language nor a `lang` passed in changes a character.
+    expect(out.fr).toBe(out.en);
+    expect(out.ja).toBe(out.en);
   });
 
-  test("the booklet localizes and renders DOIs/links as clickable runs", async ({ page }) => {
+  test("the booklet is English whatever language is selected and renders DOIs/links as clickable runs", async ({ page }) => {
     await page.goto("/");
     const out = await page.evaluate(async () => {
       await window.CanamedLoader.ensureStudentPdf();
       const B = window.CanamedPdf.buildBookletDocDefinition;
-      const fr = JSON.stringify(B({ name: "A", sessionCode: "S", lang: "fr",
-        sections: [{ title: "Refs", blocks: [{ type: "p", text: "voir doi.org/10.1007/s40122-018-0097-6 ici" }] }],
-        team: {} }));
-      return { fr };
+      const data = (lang) => ({ name: "A", sessionCode: "S", lang, dateStr: "2026-05-27",
+        sections: [{ title: "Refs", blocks: [{ type: "p", text: "see doi.org/10.1007/s40122-018-0097-6 here" }] }],
+        team: {} });
+      await window.setLang("ja");
+      const ja = JSON.stringify(B(data("ja")));
+      await window.setLang("en");
+      return { ja, en: JSON.stringify(B(data("en"))) };
     });
-    // Localized booklet chrome + new pages
-    expect(out.fr).toContain("Livret d");
-    expect(out.fr).toContain("Objectifs d'apprentissage");
-    expect(out.fr).toContain("Glossaire");
-    expect(out.fr).toContain("Références");
+    expect(out.ja).toBe(out.en);
+    expect(out.en).toContain("Session study booklet");
+    expect(out.en).toContain("Learning objectives");
+    expect(out.en).toContain("Glossary");
+    expect(out.en).toContain("References & further reading");
     // A DOI in collected section text becomes a clickable link run, and the
     // curated references include a clickable DOI.
-    expect(out.fr).toContain('"link":"https://doi.org/10.1007/s40122-018-0097-6"');
-    expect(out.fr).toContain("https://doi.org/10.1634/theoncologist.5-4-302");
+    expect(out.en).toContain('"link":"https://doi.org/10.1007/s40122-018-0097-6"');
+    expect(out.en).toContain("https://doi.org/10.1634/theoncologist.5-4-302");
+  });
+
+  test("a name or an answer in a script the font lacks becomes a note in words, and Latin text is kept", async ({ page }) => {
+    await page.goto("/");
+    const out = await page.evaluate(async () => {
+      await window.CanamedLoader.ensureStudentPdf();
+      const Pdf = window.CanamedPdf;
+      return {
+        note: Pdf.showable("田中"),
+        cert: JSON.stringify(Pdf.buildCertificateDocDefinition({ name: "田中 明里", sessionCode: "ABC-DEF" })),
+        mixed: JSON.stringify(Pdf.buildCertificateDocDefinition({ name: "Akari 田中" })),
+        fullWidth: JSON.stringify(Pdf.buildCertificateDocDefinition({ name: "Ｔａｎａｋａ　Ａｋａｒｉ" })),
+        booklet: JSON.stringify(Pdf.buildBookletDocDefinition({ name: "田中", sessionCode: "S",
+          sections: [{ title: "Your answers", blocks: [
+            { type: "p", text: "患者さんの痛みは慢性的です。 opioid は避ける" },
+            { type: "ul", items: ["痛み", "red flags: なし"] },
+            { type: "table", header: true, rows: [["国", "Norm"], ["日本", "family first"]] }
+          ] }],
+          team: { name: "チーム1", score: 1, wins: ["よくできました"], cohort: [{ label: "チーム1", score: 1, you: true }] } }))
+      };
+    });
+    const cjk = /[　-鿿＀-￯]/;
+    expect(out.note).toMatch(/^\[.*cannot show\]$/);
+    // The certificate names the gap instead of drawing boxes where the name is.
+    expect(out.cert).toContain(out.note);
+    expect(cjk.test(out.cert), "no character the font lacks is left in the certificate").toBe(false);
+    // What the font CAN draw is kept: the Latin part of a mixed name, and
+    // full-width Latin (a Japanese keyboard's default) folded to ASCII.
+    expect(out.mixed).toContain("Akari " + out.note);
+    expect(out.fullWidth).toContain("Tanaka Akari");
+    expect(out.fullWidth).not.toContain(out.note);
+    // The booklet: every surface that carries participants' text.
+    expect(cjk.test(out.booklet), "no character the font lacks is left in the booklet").toBe(false);
+    expect(out.booklet).toContain(out.note + " opioid " + out.note);
+    expect(out.booklet).toContain("red flags: " + out.note);
+    expect(out.booklet).toContain("family first");
+  });
+
+  test("pdfmake draws no missing-glyph box for a Japanese name (chromium render)", async ({ page, browserName }) => {
+    test.skip(browserName !== "chromium", "2 MB pdfmake render runs on chromium only");
+    await page.goto("/");
+    const out = await page.evaluate(async () => {
+      await window.CanamedLoader.ensurePdfmake();
+      await window.CanamedLoader.ensureStudentPdf();
+      /* A character the font lacks is drawn as glyph 0 (the "missing glyph"
+         box). With compression off the page's text operators are readable:
+         `[<00010002> 0] TJ`, four hex digits per glyph. Count the 0000s. */
+      const boxes = (doc) => new Promise((resolve, reject) => {
+        doc.compress = false;
+        try {
+          window.pdfMake.createPdf(doc).getBuffer((buf) => {
+            let s = "";
+            for (let i = 0; i < buf.length; i++) s += String.fromCharCode(buf[i]);
+            let missing = 0, shown = 0;
+            s.split("\n").forEach((line) => {
+              if (!/\] TJ\s*$/.test(line)) return;
+              (line.match(/<[0-9a-fA-F]+>/g) || []).forEach((hex) => {
+                for (let i = 1; i + 4 < hex.length; i += 4) {   // between "<" and ">"
+                  shown++;
+                  if (hex.slice(i, i + 4) === "0000") missing++;
+                }
+              });
+            });
+            resolve({ missing, shown });
+          });
+        } catch (e) { reject(e); }
+      });
+      return {
+        /* The control: the same text given to pdfmake as it is. If this stops
+           counting boxes, the reader above no longer sees them. */
+        raw: await boxes({ content: [{ text: "AB田中 明里CD" }] }),
+        cert: await boxes(window.CanamedPdf.buildCertificateDocDefinition({ name: "田中 明里", sessionCode: "ABC-DEF" })),
+        booklet: await boxes(window.CanamedPdf.buildBookletDocDefinition({ name: "田中", sessionCode: "S",
+          sections: [{ title: "回答", blocks: [{ type: "p", text: "痛みは慢性的です" }] }],
+          team: { name: "R1", score: 1, wins: [], cohort: [{ label: "R1", score: 1, you: true }] } }))
+      };
+    });
+    expect(out.raw.missing, "control: raw kanji is drawn as missing-glyph boxes").toBe(4);
+    expect(out.cert.shown).toBeGreaterThan(100);
+    expect(out.cert.missing).toBe(0);
+    expect(out.booklet.shown).toBeGreaterThan(100);
+    expect(out.booklet.missing).toBe(0);
   });
 
   test("the lobby presents certificate verification as an informational note, not an opt-in checkbox", async ({ page }) => {

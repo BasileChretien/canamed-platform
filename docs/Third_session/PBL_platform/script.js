@@ -1725,6 +1725,10 @@ function canamedConfirm(opts) {
   if (cancelBtn) {
     cancelBtn.textContent = opts.cancelLabel || (window.t ? window.t("modal.cancel") : "Cancel");
   }
+  /* opts.lang: the language of the caller's strings when it is not the page's. */
+  [titleNode, msgNode, detailNode, okBtn].forEach(n => {
+    if (n) opts.lang ? n.setAttribute("lang", opts.lang) : n.removeAttribute("lang");
+  });
   return new Promise(resolve => {
     let settled = false;
     const finish = (val) => {
@@ -2123,8 +2127,14 @@ function withdrawResearchConsent(code, uid, opts) {
    per-session rows in the account dialog. */
 function runWithdrawalFlow(code, hintNode) {
   const uid = (typeof currentUser !== "undefined" && currentUser) ? currentUser.uid : null;
+  /* These strings follow the participant's language while the page stays
+     English, so what shows them says which language it is. */
+  const lang = CanamedI18n.langOf("data-rights.withdraw-title");
+  const say = (fn, key) => {
+    if (hintNode) { fn(hintNode, t(key)); hintNode.setAttribute("lang", lang); }
+  };
   if (!uid) {
-    if (hintNode) splashHintErr(hintNode, t("data-rights.withdraw-err-auth"));
+    say(splashHintErr, "data-rights.withdraw-err-auth");
     return Promise.resolve(false);
   }
   return canamedConfirm({
@@ -2132,18 +2142,13 @@ function runWithdrawalFlow(code, hintNode) {
     message: t("data-rights.withdraw-confirm"),
     detail: t("data-rights.withdraw-detail"),
     okLabel: t("data-rights.withdraw-ok"),
+    lang: lang,
     danger: true
   }).then(ok => {
     if (!ok) return false;
     return withdrawResearchConsent(code, uid, { alsoRequestErasure: true })
-      .then(() => {
-        if (hintNode) splashHintOk(hintNode, t("data-rights.withdraw-done"));
-        return true;
-      })
-      .catch(() => {
-        if (hintNode) splashHintErr(hintNode, t("data-rights.withdraw-err"));
-        return false;
-      });
+      .then(() => { say(splashHintOk, "data-rights.withdraw-done"); return true; })
+      .catch(() => { say(splashHintErr, "data-rights.withdraw-err"); return false; });
   });
 }
 
@@ -5688,6 +5693,8 @@ function joinSuperAdmin() {
       tFallback("lobby.superadmin.no-new-pass", "Enter a new session password to set.");
     return;
   }
+  const passErr = sessionPassError(newPass);
+  if (passErr) { el("admin-hint").textContent = passErr; return; }
   // R3-D3 — confirm field guards against a silent typo in the new password.
   if (confirmEl && confirmPass !== newPass) {
     el("admin-hint").textContent =
@@ -11529,7 +11536,8 @@ function wireSplash() {
     const pass = cPass.value || "";
     if (!name) { cHint.textContent = "Enter your name."; cHint.className = "splash-hint err"; cName.focus(); return; }
     if (!pass) { cHint.textContent = "Set a session password."; cHint.className = "splash-hint err"; cPass.focus(); return; }
-    if (pass.length < 4) { cHint.textContent = "Password should be at least 4 characters."; cHint.className = "splash-hint err"; cPass.focus(); return; }
+    const _passErr = sessionPassError(pass);
+    if (_passErr) { splashHintErr(cHint, _passErr); cPass.focus(); return; }
     /* S7 CUTOVER — the SECTION PICK is now the only description of what a
        session runs. The Scenario select is gone, so there is no longer any
        shape to fall back to: an empty pick would create a session with no
@@ -12084,12 +12092,12 @@ function createSession(creatorName, workshopLabel, password, scenarioId, customJ
   });
 }
 
-function splashHintErr(node, msg) {
-  if (!node) return; node.textContent = msg || ""; node.className = "splash-hint" + (msg ? " err" : "");
+function splashHintErr(node, msg, kind) {
+  if (!node) return;
+  node.removeAttribute("lang");   // English, unless the caller then says otherwise
+  node.textContent = msg || ""; node.className = "splash-hint" + (msg ? " " + (kind || "err") : "");
 }
-function splashHintOk(node, msg) {
-  if (!node) return; node.textContent = msg || ""; node.className = "splash-hint" + (msg ? " ok" : "");
-}
+function splashHintOk(node, msg) { splashHintErr(node, msg, "ok"); }
 
 /* Resolves once somebody is signed in, signing in anonymously if nobody is
    (first load, or after a sign-out). Concurrent callers share one promise. In

@@ -209,7 +209,7 @@ test("the REAL client still creates and closes a session, and the purge keeps wh
   await page.locator("#splash-go-create").click();
   await page.locator("#splash-create-name").fill("Emu Date Fac");
   await page.locator("#splash-create-label").fill("date-bounds");
-  await page.locator("#splash-create-pass").fill("emu-date-pw");
+  await page.locator("#splash-create-pass").fill("emu-date-pw-long");
   await page.locator("#splash-create-submit").click();
   const codeNode = page.locator("#splash-shown-code");
   await expect(codeNode, "the session must be created — a refused `created` write stops here")
