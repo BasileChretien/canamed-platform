@@ -790,23 +790,10 @@
   // ---------------------------------------------------------------
   // readLtiHandoff
   // ---------------------------------------------------------------
-  // After an LMS launch the LTI gateway (lti/) sends the browser to
-  //   /?s=<code>#lti=<ticket>[&ltig=<grant>]
-  // Both are JWTs signed with a secret only the gateway holds: nothing here
-  // can verify them, so every field is a HINT, worth what the same text typed
-  // by the user would be worth. A ticket or grant is read only when its type,
-  // version and expiry are right and its code is the one in ?s= (a 6-character
-  // code and its dashed form are one code, as on the splash).
-  //
-  // Returns { present, hint, grant }:
-  //   present  the fragment carries lti= or ltig= (the caller then removes it
-  //            from the address bar, whether or not anything was accepted)
-  //   hint     { role: "student" | "facilitator", name } or null. The name
-  //            has no control or format character (Unicode Cc and Cf: C0, C1,
-  //            bidi overrides, zero-width marks), no lone surrogate, and is
-  //            at most 40 UTF-16 units, cut at a whole character.
-  //   grant    the grant token, verbatim and opaque, or ""
-  // Never throws.
+  // LMS launch fragment: #lti=<ticket>[&ltig=<grant>], two JWTs nothing here
+  // can verify, so every field is an untrusted HINT. One is read only when its
+  // type, version and expiry are right and its code is the ?s= one (canonical
+  // form). Returns { present, hint: { role, name } | null, grant }; never throws.
   const LTI_FRAGMENT_MAX = 16384;
   const LTI_TOKEN_MAX = 4096;
   const LTI_NAME_MAX = 40;
@@ -827,8 +814,7 @@
     } catch (e) { return null; }
   }
 
-  // "abcdef" and "abc-def" name the same session: the splash retries a
-  // 6-character code in the dashed form generateSessionCode() emits.
+  // "abcdef" and "abc-def" are one code, as on the splash.
   function ltiCanonCode(raw) {
     const c = sanitizeCode(raw);
     return /^[a-z0-9]{6}$/.test(c) ? c.slice(0, 3) + "-" + c.slice(3) : c;

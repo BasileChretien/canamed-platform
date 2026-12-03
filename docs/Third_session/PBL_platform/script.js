@@ -19,27 +19,10 @@
  */
 
 /* ===================== LTI LAUNCH HAND-OFF ===================== */
-/* An LMS launch through the LTI gateway (lti/) arrives as
-     /?s=<code>#lti=<ticket>[&ltig=<grant>]
-   This runs FIRST, before any other code in this file can read or report the
-   address: the fragment is read once, then removed from the address bar (the
-   ?s= part stays for tryConsumeDeepLink()).
-
-   Neither token can be verified in a browser (see readLtiHandoff() in lib.js),
-   so what is kept is a HINT, held in memory only: a role and a first name to
-   pre-fill the join form with, exactly as if the user had typed them. It
-   grants nothing: the admin dashboard still needs the session password.
-
-   The grant is an opaque string kept for reporting completion to the LMS
-   later. It names the LMS user who opened the link, and nothing here can tell
-   that person from whoever used this device before, so it is kept only for a
-   join that person makes themself: it waits in memory until joinParticipant()
-   runs from the Join button, and a launch that carries one never rejoins
-   silently as the identity saved on the device (see autoResume()). Then it
-   goes to sessionStorage, never to localStorage and never to the database.
-
-   Codes are compared in the form ltiCanonCode() gives, because the splash
-   enters "abcdef" as "abc-def". */
+/* LMS launch: /?s=<code>#lti=<ticket>[&ltig=<grant>]. Runs first; the fragment
+   is read once and removed. The ticket is an untrusted hint and grants nothing.
+   The grant is kept only for a join made at the screen (joinParticipant()),
+   in sessionStorage. Codes are compared in ltiCanonCode() form. */
 let _ltiHandoff = null;        // { code, hint, grant } until the session is entered
 let _ltiPendingGrant = null;   // { code, grant } until the participant joins
 (function captureLtiHandoff() {
@@ -59,8 +42,7 @@ let _ltiPendingGrant = null;   // { code, grant } until the participant joins
   } catch (e) { /* no history API: nothing more can be done */ }
 })();
 
-/* Forget every LTI grant this tab holds. Called when the participant leaves
-   or switches session, and before the grant of another session is stored. */
+/* Forget every LTI grant this tab holds. */
 function clearLtiGrants() {
   try {
     for (let i = sessionStorage.length - 1; i >= 0; i--) {
@@ -70,11 +52,8 @@ function clearLtiGrants() {
   } catch (e) { /* sessionStorage blocked: there is nothing stored */ }
 }
 
-/* Use the hand-off once the lobby of ITS session is on screen. The name goes
-   into an EMPTY name field only (.value, never markup); a facilitator hint
-   opens the admin-password panel, which is one click the user could make.
-   Returns true when a grant now waits for the participant's own join: the
-   caller must then not join on their behalf. */
+/* Name into an EMPTY field only (.value). Returns true when a grant waits
+   for the participant's own join: the caller must then not join for them. */
 function applyLtiHandoff(code) {
   const h = _ltiHandoff;
   _ltiHandoff = null;
@@ -93,8 +72,7 @@ function applyLtiHandoff(code) {
   return !!h.grant;
 }
 
-/* The participant has just joined `code` by their own action: keep the grant
-   that came with their launch, if it was for this session. One grant per tab. */
+/* The participant has just joined `code` themself: keep their grant. */
 function keepLtiGrant(code) {
   const g = _ltiPendingGrant;
   _ltiPendingGrant = null;
@@ -10368,8 +10346,6 @@ function enterUnlockedSession(code) {
   return loadSessionScenario(code).then(() => {
     initLobby();
     lobbyShowLockedSession();
-    // LMS launch: name / role hints. With a completion grant, the saved
-    // identity is shown for confirmation instead of being rejoined silently.
     const ltiGrantWaits = applyLtiHandoff(code);
     subscribeClosedListener();   // react to admin "End session" from any view
     autoResume(ltiGrantWaits);
@@ -10457,12 +10433,8 @@ function autoResume(confirmFirst) {
   if (resumeData.university) el("uni-input").value = resumeData.university;
   if (resumeData.year) el("year-input").value = String(resumeData.year);
   if (resumeData.english) el("english-input").value = resumeData.english;
-  // An LMS launch brought a completion grant for whoever opened the link. On a
-  // shared machine that may not be the person whose identity is saved here,
-  // and rejoining in silence would report THEIR work under the launcher's LMS
-  // account. Stop on the join form: the saved details are shown to confirm or
-  // correct, and the consent boxes stay unticked, so joining is an act of the
-  // person at the screen. joinParticipant() keeps the grant then.
+  // LMS launch with a grant: the saved identity may not be the launcher's
+  // (shared machine). Show it, leave consent unticked, let them join.
   if (confirmFirst) return;
   // Restore the previous consent state ONLY if the notice version still
   // matches. A version bump means the notice text materially changed and we
