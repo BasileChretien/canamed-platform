@@ -73,7 +73,7 @@ asserts:
   fail the build.
 - No axe rule is disabled. A node that has to be left out of one scan
   is excluded by selector, with a reason and a follow-up link, and
-  listed under §3.3 "Known issues" (none at the moment).
+  listed under §3.3 "Known issues" (no node is excluded at the moment; one page and theme is not scanned, see there).
 
 States scanned (`a11y.spec.js`):
 
@@ -108,7 +108,8 @@ text only, a participant enters a code, fills the lobby and joins. It
 asserts a visible focus indicator (non-zero outline or a box-shadow) on
 every element focused, the visual order of the main path's controls,
 exactly one main landmark visible on the splash, lobby, waiting room and
-dashboard, a working skip link on each, and for the Start confirmation,
+dashboard, a working skip link on the splash, lobby and waiting room (the
+dashboard's is not exercised), and for the Start confirmation,
 the account dialog and the withdrawal confirmation inside it: focus moves
 in on open, Tab / Shift+Tab never reach an element outside, Escape closes
 the top dialog only, and focus returns to the opener. WebKit is not run
@@ -250,6 +251,11 @@ figure was the dark theme's #2e9fdf; the real dark-theme failures were the
 two rows above.
 
 **Known issues** (excluded node by node, with the axe rule id): none.
+
+**Not scanned, and known to fail:** `healthcheck.html` in the dark theme. Its body text
+uses `--n-900` on the dark `--bg`, so axe `color-contrast` would fail there. It is a
+developer page scanned in the light theme only; a dark-theme pass of its stylesheet is
+a follow-up, and the scan should be added with it.
 
 ---
 

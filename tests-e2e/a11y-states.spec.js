@@ -11,7 +11,7 @@
  *     Module A chat with a question asked and answered (stub patient), Module
  *     B (role picked, then the exchange phase), the wrap-up with the
  *     post-test and survey cards, a post-test question, and the survey form;
- *   - the room view (stage 1) in the dark theme;
+ *   - the room view (stages 0 to 2) in the dark theme;
  *   - the account dialog, and the withdrawal and deletion confirmations
  *     opened from it (each scanned with the dialog open);
  *   - the teaching-session lobby (information notice instead of consent
@@ -87,7 +87,7 @@ test.describe("Accessibility (axe-core) — in-room states and dialogs", () => {
       await tab2.close();
     });
 
-  test("the room view (stage 1) in the dark theme", async ({ page, context }, testInfo) => {
+  test("the room view (stages 0 to 2) in the dark theme", async ({ page, context }, testInfo) => {
     test.setTimeout(120_000);
     await participantInit(page);
     const code = await createAndOpenAdmin(page, "A11y dark room");

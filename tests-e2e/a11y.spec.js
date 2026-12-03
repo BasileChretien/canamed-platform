@@ -20,10 +20,7 @@
  * a11y-reduced-motion.spec.js; the keyboard-only journey by
  * keyboard-journey.spec.js. ACCESSIBILITY_AUDIT.md §1.3 lists them all.
  *
- * Rules disabled:
- *   - color-contrast on dynamic chips that depend on team colour
- *     assignment (chips are checked separately in the audit report).
- *   None at this time; we run with axe's default WCAG21AA ruleset.
+ * Rules disabled: none; we run with axe's default WCAG21AA ruleset.
  *
  * Selector strategy: by-ID, same as the other specs.
  */

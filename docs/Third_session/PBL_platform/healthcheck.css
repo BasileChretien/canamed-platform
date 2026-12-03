@@ -108,8 +108,9 @@ body {
   font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   font-size: 12px;
   background: var(--n-100, #f1ece0);
-  /* the inherited --n-600 is 4.48:1 on this chip (axe color-contrast) */
-  color: var(--n-800, #2a323b);
+  /* the inherited --n-600 is 4.48:1 on this chip (axe color-contrast).
+     --ink flips with the theme, as the chip's --n-100 background does. */
+  color: var(--ink, #2a323b);
   padding: 1px 5px;
   border-radius: 3px;
 }
