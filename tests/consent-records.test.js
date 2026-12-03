@@ -192,10 +192,15 @@ const ALL = { a: true, b: true, c: true };
      org:          the deployment's org slug (default: the legacy sessions/ tree)
      refuse:       a pattern of database paths whose write is rejected
      brokenStore:  every localStorage call throws (Safari private mode)
+     lmsGrant:     the page was opened by an LMS launch that carries a
+                   completion grant for the session it enters
    Entering a session is what enterUnlockedSession() does: set the session,
-   then let autoResume() rejoin if the saved data is for it. */
+   then let autoResume() rejoin if the saved data is for it. It passes
+   autoResume() what applyLtiHandoff() returned: true when a grant waits for
+   the participant's own join, and then nothing is rejoined for them. */
 function openPage(storage, o) {
-  o = Object.assign({ inSession: "", org: "caen-nagoya", refuse: null, brokenStore: false }, o || {});
+  o = Object.assign({ inSession: "", org: "caen-nagoya", refuse: null, brokenStore: false,
+    lmsGrant: false }, o || {});
   const nodes = Object.create(null);
   const { db, writes } = recordingDb(o.refuse);
   const broken = () => { throw new Error("storage is unavailable"); };
@@ -227,11 +232,14 @@ function openPage(storage, o) {
     sandbox, writes,
     paths: () => writes.map((w) => w.path),
     box: (id) => el(id).checked,
-    /* The session code is entered (typed, linked, or restored at load). */
+    /* The session code is entered (typed, linked, or restored at load). The
+       hand-off is used up by the first session entered, as on the page. */
     enter(code) {
       const before = sandbox.joins;
+      const grantWaits = o.lmsGrant;
+      o.lmsGrant = false;
       sandbox.sessionNum = code;
-      run("autoResume();");
+      run("autoResume(" + (grantWaits ? "true" : "false") + ");");
       if (sandbox.joins > before) page.finishJoin();
       return page;
     },
@@ -305,8 +313,15 @@ test("the pieces of the harness are the ones the page runs", () => {
   /* The two saves the harness models, and the call that enters a session. */
   assert.match(SCRIPT, /if \(!asAdmin\) saveResume\(roomName\);/,
     "enterRoom() no longer saves the join data; place() models that save");
-  assert.match(extractFn(SCRIPT, "enterUnlockedSession"), /autoResume\(\);/,
-    "entering a session no longer runs autoResume(); enter() models that");
+  assert.match(extractFn(SCRIPT, "enterUnlockedSession"),
+    /const ltiGrantWaits = applyLtiHandoff\(code\);\s+subscribeClosedListener\(\);[^\n]*\s+autoResume\(ltiGrantWaits\);/,
+    "entering a session no longer runs autoResume(ltiGrantWaits); enter() models that");
+  /* What enter() passes: false with no hand-off for the session, otherwise
+     whether a grant came with it. */
+  const handoff = extractFn(SCRIPT, "applyLtiHandoff");
+  assert.match(handoff, /if \(!h \|\| h\.code !== ltiCanonCode\(code\)\) return false;/);
+  assert.match(handoff, /return !!h\.grant;\s*\}$/,
+    "applyLtiHandoff() no longer returns whether a grant waits; enter() models that");
   /* A page really starts where openPage() starts it. */
   const fresh = openPage({});
   assert.strictEqual(fresh.sandbox.sessionNum, "");
@@ -636,6 +651,31 @@ test("saved join data for a DIFFERENT session is left alone by a withdrawal from
   assert.strictEqual(openPage(storage, { inSession: OTHER }).record().research, true);
   assert.strictEqual(tab.enter(OTHER).record().research, true,
     "the copy parsed at load was lowered for a session that was not withdrawn from");
+});
+
+test("an LMS launch with a completion grant shows the saved join and restores no consent", () => {
+  /* The grant names whoever opened the link in the LMS. On a shared machine
+     that need not be the person whose join is saved here, so the page stops on
+     the form: saved details shown, every box unticked, nobody joined. */
+  const { storage } = joinThenReload(ALL);
+  const tab = openPage(storage, { inSession: HERE, lmsGrant: true });
+  assert.strictEqual(tab.sandbox.joins, 0, "the saved identity was rejoined under an LMS grant");
+  assert.strictEqual(tab.record(), null);
+  assert.strictEqual(tab.sandbox.el("name-input").value, "Aiko");
+  assert.deepStrictEqual(
+    ["consent-workshop", "consent-research", "consent-transcript"].map(tab.box),
+    [false, false, false], "consent was restored without the person at the screen");
+
+  /* The record is the one the person at the screen then gives. */
+  tab.join({ a: true, b: false, c: false });
+  assert.strictEqual(tab.sandbox.joins, 1);
+  assert.strictEqual(tab.record().research, false);
+  assert.strictEqual(saved(storage).consent.research, false);
+
+  /* Without a grant the same saved data resumes on its own, as before. */
+  const plain = joinThenReload(ALL);
+  assert.strictEqual(plain.tab.sandbox.joins, 1);
+  assert.strictEqual(plain.tab.record().research, true);
 });
 
 test("in the lobby with an auto-resume that was declined, a withdrawal invents no consent", async () => {

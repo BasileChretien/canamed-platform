@@ -18,6 +18,69 @@
  * 'storage' event, syncing across tabs of one browser). Vanilla JS, no build step.
  */
 
+/* ===================== LTI LAUNCH HAND-OFF ===================== */
+/* LMS launch: /?s=<code>#lti=<ticket>[&ltig=<grant>]. Runs first; the fragment
+   is read once and removed. The ticket is an untrusted hint and grants nothing.
+   The grant is kept only for a join made at the screen (joinParticipant()),
+   in sessionStorage. Codes are compared in ltiCanonCode() form. */
+let _ltiHandoff = null;        // { code, hint, grant } until the session is entered
+let _ltiPendingGrant = null;   // { code, grant } until the participant joins
+(function captureLtiHandoff() {
+  try {
+    const fragment = String(window.location.hash || "");
+    if (!/(^#?|&)ltig?=/.test(fragment)) return;
+    let read = null;
+    try {
+      const code = sanitizeCode(new URLSearchParams(window.location.search).get("s"));
+      read = readLtiHandoff(fragment, code);
+      if (read && code && (read.hint || read.grant)) {
+        _ltiHandoff = { code: ltiCanonCode(code), hint: read.hint, grant: read.grant };
+      }
+    } catch (e) { _ltiHandoff = null; }
+    window.history.replaceState(window.history.state, document.title,
+      window.location.pathname + window.location.search);
+  } catch (e) { /* no history API: nothing more can be done */ }
+})();
+
+/* Forget every LTI grant this tab holds. */
+function clearLtiGrants() {
+  try {
+    for (let i = sessionStorage.length - 1; i >= 0; i--) {
+      const k = sessionStorage.key(i);
+      if (k && k.indexOf(LTI_GRANT_PREFIX) === 0) sessionStorage.removeItem(k);
+    }
+  } catch (e) { /* sessionStorage blocked: there is nothing stored */ }
+}
+
+/* Name into an EMPTY field only (.value). Returns true when a grant waits
+   for the participant's own join: the caller must then not join for them. */
+function applyLtiHandoff(code) {
+  const h = _ltiHandoff;
+  _ltiHandoff = null;
+  _ltiPendingGrant = null;
+  if (!h || h.code !== ltiCanonCode(code)) return false;
+  if (h.grant) _ltiPendingGrant = { code: sanitizeCode(code), grant: h.grant };
+  if (h.hint) {
+    const nameInput = el("name-input");
+    if (nameInput && !nameInput.value && h.hint.name) nameInput.value = h.hint.name;
+    if (h.hint.role === "facilitator") {
+      const body = el("admin-lobby-body"), toggle = el("admin-toggle");
+      if (body) body.classList.remove("hidden");
+      if (toggle) toggle.setAttribute("aria-expanded", "true");
+    }
+  }
+  return !!h.grant;
+}
+
+/* The participant has just joined `code` themself: keep their grant. */
+function keepLtiGrant(code) {
+  const g = _ltiPendingGrant;
+  _ltiPendingGrant = null;
+  if (!g || g.code !== sanitizeCode(code)) return;
+  clearLtiGrants();
+  try { sessionStorage.setItem(ltiGrantKey(g.code), g.grant); } catch (e) {}
+}
+
 /* ===================== LOCAL TEST BACKEND ===================== */
 /* The LocalDB + LocalRef classes (a localStorage-backed Firebase
    Realtime Database mock used in MODE === "local") were extracted to
@@ -3383,6 +3446,7 @@ function joinParticipant() {
     return;
   }
   joined = true;
+  keepLtiGrant(sessionNum);    // an LMS launch's completion grant, now confirmed
   myYear = parseInt(el("year-input").value, 10);
   myEnglish = el("english-input").value;
   // pin the consent values to module-level state so the pool write + any
@@ -9971,6 +10035,7 @@ function leaveAndReload() {
     localStorage.removeItem("canamed_name");
     localStorage.removeItem("canamed_session");
     localStorage.removeItem("canamed_client");
+    clearLtiGrants();
     // R2-24/25: also clear the localStorage-backed stableId on leave so a
     // shared lab machine doesn't carry the previous student's persistent
     // id into the next student. The next page load will mint a fresh one.
@@ -10281,8 +10346,9 @@ function enterUnlockedSession(code) {
   return loadSessionScenario(code).then(() => {
     initLobby();
     lobbyShowLockedSession();
+    const ltiGrantWaits = applyLtiHandoff(code);
     subscribeClosedListener();   // react to admin "End session" from any view
-    autoResume();
+    autoResume(ltiGrantWaits);
   });
 }
 
@@ -10358,7 +10424,7 @@ function renderFacilitatorPresenceBanner() {
   }
 }
 
-function autoResume() {
+function autoResume(confirmFirst) {
   if (!resumeData || !resumeData.sessionNum || !resumeData.name) return;
   // only auto-rejoin if the resume points at the session we just unlocked
   if (resumeData.sessionNum !== sessionNum) return;
@@ -10367,6 +10433,9 @@ function autoResume() {
   if (resumeData.university) el("uni-input").value = resumeData.university;
   if (resumeData.year) el("year-input").value = String(resumeData.year);
   if (resumeData.english) el("english-input").value = resumeData.english;
+  // LMS launch with a grant: the saved identity may not be the launcher's
+  // (shared machine). Show it, leave consent unticked, let them join.
+  if (confirmFirst) return;
   // Restore the previous consent state ONLY if the notice version still
   // matches. A version bump means the notice text materially changed and we
   // must re-collect consent under the new version.
@@ -11111,6 +11180,7 @@ function switchSession() {
     localStorage.removeItem("canamed_name");
     localStorage.removeItem("canamed_session");
     localStorage.removeItem("canamed_client");
+    clearLtiGrants();
     if (typeof STABLE_ID_KEY === "string") localStorage.removeItem(STABLE_ID_KEY);
   } catch (e) { /* ignore */ }
   location.reload();
@@ -11301,6 +11371,7 @@ function forgetSavedSession() {
     localStorage.removeItem("canamed_name");
     localStorage.removeItem("canamed_session");
     localStorage.removeItem("canamed_client");
+    clearLtiGrants();
     // Match leaveAndReload(): drop the persistent stableId too so a shared
     // lab machine doesn't carry the previous student's identity forward.
     if (typeof STABLE_ID_KEY === "string") localStorage.removeItem(STABLE_ID_KEY);
