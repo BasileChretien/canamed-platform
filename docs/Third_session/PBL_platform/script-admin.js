@@ -313,6 +313,9 @@ function enterAdminApp() {
     const targetSession = (el("change-session-input").value || "").trim()
       .replace(/[^a-zA-Z0-9_-]/g, "");
     if (!np || !targetSession) return;
+    /* The same rule as at creation (lib.js): a password being SET is long. */
+    const passErr = sessionPassError(np);
+    if (passErr) { alert(passErr); return; }
     const recoveryEl = el("change-recovery-input");
     // Normalise (trim + lowercase) — the recovery alphabet is lowercase.
     const recoveryCode = recoveryEl ? (recoveryEl.value || "").trim().toLowerCase() : "";

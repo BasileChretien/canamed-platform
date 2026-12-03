@@ -36,14 +36,14 @@
        whenever the deploy bumps the string. Procedure when shipping a
        schema-affecting change:
          1. Bump SHELL_VERSION in sw.js (e.g. "canamed-shell-v2" -> "v3").
-         2. Update every "?v=v202" below to the matching new string.
+         2. Update every "?v=v203" below to the matching new string.
          3. Deploy together so service-worker pre-cache and browser
             in-memory cache invalidate in lockstep.
        Third-party Firebase scripts already cache-bust via the version
        segment in their own URL, so they don't need a query string.
        (Version deliberately not repeated here — this comment named a
        long-obsolete 10.x release for years after the SDK moved on.) -->
-  <script src="/theme-init.js?v=v202"></script>
+  <script src="/theme-init.js?v=v203"></script>
   <!-- Design tokens + self-hosted variable fonts (Clinical Editorial).
        tokens.css MUST precede style.css: it is the single source of truth
        for every custom property style.css consumes. Fonts are same-origin
@@ -51,14 +51,14 @@
        first — crossorigin is required for font preloads even same-origin. -->
   <link rel="preload" href="/fonts/source-sans-3-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin />
   <link rel="preload" href="/fonts/source-serif-4-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin />
-  <link rel="stylesheet" href="/tokens.css?v=v202" />
-  <link rel="stylesheet" href="/style.css?v=v202" />
+  <link rel="stylesheet" href="/tokens.css?v=v203" />
+  <link rel="stylesheet" href="/style.css?v=v203" />
   <!-- PWA manifest + service worker for offline tolerance (a wifi blip mid-
        workshop is a non-event). The SW registers itself on window.load and
        caches the platform shell; Firebase API calls go to network always. -->
-  <link rel="manifest" href="/manifest.webmanifest?v=v202" />
+  <link rel="manifest" href="/manifest.webmanifest?v=v203" />
   <meta name="theme-color" content="#1763a6" />
-  <script src="/sw-register.js?v=v202" defer></script>
+  <script src="/sw-register.js?v=v203" defer></script>
 </head>
 <body class="locked">
   <!-- ============ INLINE SVG ICON SPRITE (2026-07-17) ============
@@ -699,13 +699,29 @@
                    data-i18n="splash.create.password-placeholder" data-i18n-attr="placeholder"
                    placeholder="something only the facilitators will know"
                    required aria-required="true"
-                   aria-describedby="splash-create-pass-hint" />
+                   aria-describedby="splash-create-pass-hint splash-create-pass-rule" />
             <!-- Inline purpose explanation so the facilitator doesn't have
                  to leave the form to find out what this password is for. -->
             <p class="splash-sublabel splash-field-hint"
                id="splash-create-pass-hint"
                data-i18n="splash.create.password-hint">
               You'll need this to re-open the admin dashboard if you reload the page. Students never see it. Use a fresh password — not your university one.
+            </p>
+            <!-- Nothing limits how often this password can be guessed online,
+                 so its strength is the defence. A random one is filled in when
+                 the form opens and shown in clear, to be copied (wired in the
+                 lazy section-picker.js); a typed one needs 12 characters, 5
+                 of them different, and no space at either end
+                 (sessionPassError in lib.js). Plain English, no i18n key: the
+                 interface is English-only. -->
+            <p class="splash-sublabel splash-field-hint">
+              <span id="splash-create-pass-rule">A random password is suggested
+              and shown so that you can copy it: keep it somewhere safe before
+              you create the session. If you type your own, it needs
+              at least 12 characters, 5 of them different.</span>
+              <button type="button" class="splash-link" id="splash-create-pass-gen">
+                Generate another
+              </button>
             </p>
           </div>
           <div class="splash-row">
@@ -1164,10 +1180,13 @@
              script.js (refreshJoinBtnState) so language changes AND
              consent-toggle changes both stay in sync. Don't attach a
              data-i18n-title here — applyI18n would otherwise re-add
-             the locked-tooltip after the user unlocks the button. -->
+             the locked-tooltip after the user unlocks the button.
+             The tooltip follows the participant's language and the label
+             does not, so the button carries the tooltip's `lang` while it
+             is locked (same function) and the label states its own. -->
         <button id="join-btn" disabled
-                data-i18n="lobby.join-btn"
-                title="Tick the workshop-consent box above to enable this button.">Join the waiting room</button>
+                title="Tick the workshop-consent box above to enable this button."><span
+                data-i18n="lobby.join-btn" lang="en">Join the waiting room</span></button>
       </div>
 
       <div class="lobby-section" id="admin-lobby">
@@ -3108,7 +3127,7 @@
       <label class="inline-label">Session number
         <input type="text" id="change-session-input" maxlength="20" />
       </label>
-      <input type="password" id="change-pass-input" placeholder="new session password"
+      <input type="password" id="change-pass-input" placeholder="new session password (12+ characters)"
              aria-label="New session password" />
       <!-- D21 — overwriting an EXISTING session's password requires that
            session's one-time recovery code (the rules gate the reset on it).
@@ -3356,26 +3375,26 @@
   <!-- if a Firebase config is provided but the SDK above did not load (CDN
        blocked, offline), script.js detects it via sharedExpectedButBroken()
        and refuses to start instead of silently running in isolated local mode -->
-  <script src="/firebase-config.js?v=v202" defer></script>
+  <script src="/firebase-config.js?v=v203" defer></script>
   <!-- orgs.js: the MULTI-TENANT registry. window.CANAMED_ORGS lists every
        partnership this deployment hosts; /o/{slug}/ URLs select one of them.
        MUST load before platform-config.js + script.js. -->
-  <script src="/orgs.js?v=v202" defer></script>
+  <script src="/orgs.js?v=v203" defer></script>
   <!-- platform-config.js: the LEGACY single-tenant fallback (kept for the
        default org's branding strings). For new partnerships, add an entry
        in orgs.js instead. -->
-  <script src="/platform-config.js?v=v202" defer></script>
+  <script src="/platform-config.js?v=v203" defer></script>
   <!-- telemetry.js — installs error + CSP-violation listeners. Loads
        (deferred) BEFORE script.js so its window.onerror handler is in
        place by the time the boot path runs. Buffers up to 50 events in
        sessionStorage; exposes window.CanamedTelemetry.{getErrors,download,
        clear,record}. -->
-  <script src="/telemetry.js?v=v202" defer></script>
+  <script src="/telemetry.js?v=v203" defer></script>
   <!-- purify.min.js — vendored DOMPurify (Cure53), local copy so it complies
        with the script-src 'self' CSP (no CDN at runtime). MUST load BEFORE
        i18n.js so window.DOMPurify exists when i18n sanitises the
        data-i18n-html innerHTML sinks. defer so it runs in document order. -->
-  <script src="/purify.min.js?v=v202" defer></script>
+  <script src="/purify.min.js?v=v203" defer></script>
   <!-- lib.js holds the pure utility functions (safeHref, hashPassword,
        generateSessionCode, sanitizeResume, scoreTotal, …) that have their
        own Node-based unit tests under tests/. Must load BEFORE script.js
@@ -3391,22 +3410,22 @@
        no Firebase, no i18n), so nothing here depends on load order the other
        way round. Found by a live test 2026-08-12; pinned by
        tests/i18n-load-order.test.js. -->
-  <script src="/lib.js?v=v202" defer></script>
+  <script src="/lib.js?v=v203" defer></script>
   <!-- i18n.js — EN / FR / JA translations for splash + lobby + waiting room.
        Loads BEFORE script.js so the language switcher exposes window.setLang.
        defer so it doesn't block HTML parsing; runs in document order before
        script.js because both are deferred. AFTER lib.js — see above. -->
-  <script src="/i18n.js?v=v202" defer></script>
+  <script src="/i18n.js?v=v203" defer></script>
   <!-- localdb.js — the localStorage-backed Firebase mock used in
        MODE === "local" (when window.CANAMED_FIREBASE is null). Exposes
        window.LocalDB / window.LocalRef so script.js can `new LocalDB()`
        without import boilerplate. Must load BEFORE script.js. -->
-  <script src="/localdb.js?v=v202" defer></script>
+  <script src="/localdb.js?v=v203" defer></script>
   <!-- pure-utils.js — pure presentation/util helpers (colour assignment,
        room names, time-since, reduced-motion) carved out of script.js for
        unit-testability. Must load BEFORE script.js so the helpers are
        global by the time the engine runs. -->
-  <script src="/pure-utils.js?v=v202" defer></script>
+  <script src="/pure-utils.js?v=v203" defer></script>
   <!-- glossary.js — tiny clinical glossary (EN + JP) used by
        _annotateButtonWithGlossary() to attach tooltips to any case-content
        button whose text contains a glossed term. It is NOT needed on the
@@ -3417,7 +3436,7 @@
        glossary.js, qrcode.js, tour.js and scenario-author.js on demand so
        the splash boot stays under the perf budget (see tests-e2e/perf.spec.js).
        Exposes window.CanamedLoader.ensure*(). -->
-  <script src="/script-loader.js?v=v202" defer></script>
+  <script src="/script-loader.js?v=v203" defer></script>
   <!-- Module A LLM-patient pilot (2026-05-28): the four scripts
        (modA-question-scoring, modA-llm-prompts, modA-llm-bridge, modA-llm-init)
        were LAZY-SPLIT out of the eager bundle 2026-06-01 to reclaim splash
@@ -3427,7 +3446,7 @@
        CanamedLoader.modALLMFlagOn() is true. The ?llm=1 → localStorage
        promotion that must survive the join flow is done eagerly in
        script-loader.js (see its header). -->
-  <script src="/script.js?v=v202" defer></script>
+  <script src="/script.js?v=v203" defer></script>
   <!-- case-content.js, qrcode.js, tour.js, scenario-author.js and the four
        modA-llm pilot scripts are NOT in the initial HTML on purpose — they're
        injected by script-loader.js on demand. See that file's header for the

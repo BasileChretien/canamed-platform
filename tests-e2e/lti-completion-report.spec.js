@@ -83,7 +83,7 @@ async function createSession(page) {
   await page.locator("#splash-go-create").dispatchEvent("click");
   await page.locator("#splash-create-name").fill("E2E Fac");
   await page.locator("#splash-create-label").fill("LTI completion");
-  await page.locator("#splash-create-pass").fill("e2e-lti-pw");
+  await page.locator("#splash-create-pass").fill("e2e-lti-pw-long");
   await page.locator("#splash-create-submit").dispatchEvent("click");
   const codeNode = page.locator("#splash-shown-code");
   await expect(codeNode).toHaveText(/^[A-Z0-9]{3}-[A-Z0-9]{3}$/i, { timeout: 15_000 });
@@ -299,8 +299,10 @@ test.describe("LTI completion report", () => {
     /* Three attempts are all this load gets. A language change redraws the
        score panel, which saves the completion and asks for the report again;
        so does entering the room again. Nothing more is sent. */
+    /* setLang() resolves once the locale is in and the re-render has run.
+       (<html lang> is no signal of it: the page stays "en" by design.) */
     await page.evaluate(() => window.setLang("fr"));
-    await expect(page.locator("html")).toHaveAttribute("lang", "fr");
+    expect(await page.evaluate(() => window.getLang())).toBe("fr");
     await page.evaluate(() => window.setLang("en"));
     await page.evaluate(() => window.ltiReportCompletion());
     await runReporter(page);

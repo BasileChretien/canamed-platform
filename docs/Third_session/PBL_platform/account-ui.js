@@ -398,6 +398,7 @@ function loadHistoryForDialog() {
       wd.type = "button";
       wd.className = "splash-link account-history-withdraw";
       wd.textContent = t("data-rights.withdraw-btn-short");
+      wd.lang = CanamedI18n.langOf("data-rights.withdraw-btn-short");
       wd.addEventListener("click", () => {
         runWithdrawalFlow(it.code, el("account-action-hint"));
       });

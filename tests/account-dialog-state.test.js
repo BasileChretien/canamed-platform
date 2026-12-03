@@ -476,6 +476,8 @@ function makeWorld(opts) {
     serverNow: lib.serverNow,
     COHORTS: [{ id: "Caen", label: "Caen" }, { id: "Nagoya", label: "Nagoya" }],
     CFG: {}, tc: (x) => x, t: (k) => k,
+    /* i18n.js's export, as on the page: the language a string is shown in. */
+    CanamedI18n: { langOf: () => "en" },
     resetStableId() {},
     dialogShow(dlg) { dialogShows++; dlg.open = true; },
     dialogClose(dlg) { dlg.open = false; },

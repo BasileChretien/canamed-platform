@@ -48,7 +48,7 @@ test("rules: create → join → advance round-trips through the real emulator",
   await page.locator("#splash-go-create").click();
   await page.locator("#splash-create-name").fill("Emu Fac");
   await page.locator("#splash-create-label").fill("rules-smoke");
-  await page.locator("#splash-create-pass").fill("emu-pw");
+  await page.locator("#splash-create-pass").fill("emu-pw-long-enough");
   await page.locator("#splash-create-submit").click();
   const codeNode = page.locator("#splash-shown-code");
   await expect(codeNode).toHaveText(/^[A-Z0-9]{3}-[A-Z0-9]{3}$/i, { timeout: 20_000 });

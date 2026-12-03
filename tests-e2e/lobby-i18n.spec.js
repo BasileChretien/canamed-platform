@@ -32,7 +32,7 @@ async function openLobbyInLanguage(page, context, lang) {
   await page.locator("#splash-go-create").click();
   await page.locator("#splash-create-name").fill("E2E Fac");
   await page.locator("#splash-create-label").fill("E2E i18n run");
-  await page.locator("#splash-create-pass").fill("e2e-i18n-pw");
+  await page.locator("#splash-create-pass").fill("e2e-i18n-pw-long");
   await page.locator("#splash-create-submit").click();
   const codeNode = page.locator("#splash-shown-code");
   await expect(codeNode).toHaveText(/^[A-Z0-9]{3}-[A-Z0-9]{3}$/i, { timeout: 10_000 });

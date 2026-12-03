@@ -666,10 +666,27 @@ function withStubbedCrypto(getRandomValues, body) {
  * sampling is unbiased. It is also the higher-stakes of the two: the session
  * code is read aloud to a room and is not a secret, whereas the recovery code
  * is the only way to overwrite a forgotten admin password. So drive both from
- * one table; the shared invariant is the point. */
+ * one table; the shared invariant is the point.
+ *
+ * A third joined them: generateSessionPass(), the session password the create
+ * form offers. It matters most of the three — nothing limits how often a
+ * session password can be guessed online — and all three are now one helper
+ * in lib.js (_code), so the table checks that helper at each length it is
+ * called with. More on the password: tests/session-password.test.js.
+ *
+ * `accepted` is the byte served once the rejected stretch is over, and
+ * `expected` what it must spell. Zeros for the two codes ("aaa-aaa"). Not for
+ * the password: one repeated character fails the rule a password must pass
+ * (five different characters), so the generator draws again, and on a source
+ * that only ever says zero it gives up — which is right, and is its own test
+ * in session-password.test.js. It is fed 0, 1, 2, … instead. */
 const GENERATORS = [
-  { name: "generateSessionCode", fn: () => lib.generateSessionCode(), chars: 6, allZero: "aaa-aaa" },
-  { name: "generateRecoveryCode", fn: () => lib.generateRecoveryCode(), chars: 12, allZero: "aaaa-aaaa-aaaa" }
+  { name: "generateSessionCode", fn: () => lib.generateSessionCode(), chars: 6,
+    accepted: () => 0, expected: "aaa-aaa" },
+  { name: "generateRecoveryCode", fn: () => lib.generateRecoveryCode(), chars: 12,
+    accepted: () => 0, expected: "aaaa-aaaa-aaaa" },
+  { name: "generateSessionPass", fn: () => lib.generateSessionPass(), chars: 16,
+    accepted: (k) => k % 31, expected: "abcd-efgh-jkmn-pqrs" }
 ];
 
 for (const g of GENERATORS) {
@@ -683,13 +700,15 @@ for (const g of GENERATORS) {
     // back onto the first 8 characters, making them 9/256 likely against 8/256
     // for the rest.
     //
-    // CYCLES = 3 makes the accounting exact for both generators: 3 x 256 bytes
-    // served, 3 x 248 = 744 accepted, and 744 divides by both 6 and 12 — so a
-    // whole number of codes consumes a whole number of cycles and every
-    // character must appear EXACTLY 8 x 3 = 24 times. No tolerance needed.
-    const CYCLES = 3;
-    const ACCEPTED = SESSION_CUTOFF * CYCLES;            // 744
-    const PER_CHAR = (SESSION_CUTOFF / SESSION_ALPHABET.length) * CYCLES; // 24
+    // CYCLES = 6 makes the accounting exact for all three generators: 6 x 256
+    // bytes served, 6 x 248 = 1488 accepted, and 1488 divides by 6, 12 and 16
+    // — so a whole number of codes consumes a whole number of cycles and every
+    // character must appear EXACTLY 8 x 6 = 48 times. No tolerance needed.
+    // (It was 3 while the longest code was 12 characters: 744 is not a
+    // multiple of 16.)
+    const CYCLES = 6;
+    const ACCEPTED = SESSION_CUTOFF * CYCLES;            // 1488
+    const PER_CHAR = (SESSION_CUTOFF / SESSION_ALPHABET.length) * CYCLES; // 48
     assert.strictEqual(ACCEPTED % g.chars, 0, "CYCLES must yield whole codes");
 
     const counts = Object.create(null);
@@ -712,7 +731,7 @@ for (const g of GENERATORS) {
         // Strictly MORE bytes consumed than characters produced — i.e. some
         // were thrown away. Not an exact count: the generator stops the moment
         // it has its last character, so the final run of rejected bytes may go
-        // unconsumed (760 rather than 768 here). Equality would mean nothing
+        // unconsumed (1528 rather than 1536 here). Equality would mean nothing
         // was ever rejected.
         assert.ok(
           served > ACCEPTED,
@@ -740,7 +759,7 @@ for (const g of GENERATORS) {
     const code = withStubbedCrypto(
       (buf) => {
         for (let i = 0; i < buf.length; i++) {
-          buf[i] = served < 600 ? 248 + (served % 8) : 0;
+          buf[i] = served < 600 ? 248 + (served % 8) : g.accepted(served - 600);
           served++;
         }
         return buf;
@@ -749,8 +768,8 @@ for (const g of GENERATORS) {
     );
     assert.ok(served > 600, "the rejected bytes must have been consumed and dropped");
     assert.strictEqual(
-      code, g.allZero,
-      "only the accepted byte (0 -> 'a') may reach the output; got " + code +
+      code, g.expected,
+      "only the accepted bytes may reach the output; got " + code +
         ", so a byte >= 248 was folded in"
     );
   });

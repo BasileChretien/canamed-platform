@@ -109,7 +109,7 @@ async function createSession(adminPage) {
   await adminPage.locator("#splash-go-create").click();
   await adminPage.locator("#splash-create-name").fill("E2E Fac");
   await adminPage.locator("#splash-create-label").fill("E2E account-ui lazy");
-  await adminPage.locator("#splash-create-pass").fill("e2e-lazy-pw");
+  await adminPage.locator("#splash-create-pass").fill("e2e-lazy-pw-long");
   await adminPage.locator("#splash-create-submit").click();
   const codeNode = adminPage.locator("#splash-shown-code");
   await expect(codeNode).toHaveText(/^[A-Z0-9]{3}-[A-Z0-9]{3}$/i, { timeout: 20_000 });

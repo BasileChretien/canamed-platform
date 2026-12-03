@@ -312,7 +312,7 @@ test("the real client: a facilitator who opens a room answers its call — a min
   await page.locator("#splash-go-create").click();
   await page.locator("#splash-create-name").fill("Emu Fac");
   await page.locator("#splash-create-label").fill("call-ack");
-  await page.locator("#splash-create-pass").fill("emu-ack-pw");
+  await page.locator("#splash-create-pass").fill("emu-ack-pw-long");
   await page.locator("#splash-create-submit").click();
   const codeNode = page.locator("#splash-shown-code");
   await expect(codeNode).toHaveText(/^[A-Z0-9]{3}-[A-Z0-9]{3}$/i, { timeout: 20_000 });

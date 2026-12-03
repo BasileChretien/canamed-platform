@@ -472,7 +472,7 @@ test("the product's own writes all land — a room's participants, the facilitat
   await page.locator("#splash-go-create").click();
   await page.locator("#splash-create-name").fill("Emu Fac");
   await page.locator("#splash-create-label").fill("room-bound");
-  await page.locator("#splash-create-pass").fill("emu-room-pw");
+  await page.locator("#splash-create-pass").fill("emu-room-pw-long");
   await page.locator("#splash-create-submit").click();
   const codeNode = page.locator("#splash-shown-code");
   await expect(codeNode).toHaveText(/^[A-Z0-9]{3}-[A-Z0-9]{3}$/i, { timeout: 20_000 });
@@ -633,7 +633,7 @@ test("the product's own writes all land — a room's participants, the facilitat
   const dee = await freshPage(browser);
   await toLobby(dee.page, code, "Dee Cofac");
   await dee.page.locator("#admin-toggle").click();
-  await dee.page.locator("#admin-pass-input").fill("emu-room-pw");
+  await dee.page.locator("#admin-pass-input").fill("emu-room-pw-long");
   await dee.page.locator("#join-admin-btn").click();
   await expect(dee.page.locator("#admin-app")).toBeVisible({ timeout: 20_000 });
   const deeUid = await dee.page.evaluate(() => firebase.auth().currentUser.uid);
@@ -696,7 +696,7 @@ test("a participant whose claim names another room can still call the facilitato
   await page.locator("#splash-go-create").click();
   await page.locator("#splash-create-name").fill("Emu Fac");
   await page.locator("#splash-create-label").fill("leave-rejoin");
-  await page.locator("#splash-create-pass").fill("emu-room-pw");
+  await page.locator("#splash-create-pass").fill("emu-room-pw-long");
   await page.locator("#splash-create-submit").click();
   const codeNode = page.locator("#splash-shown-code");
   await expect(codeNode).toHaveText(/^[A-Z0-9]{3}-[A-Z0-9]{3}$/i, { timeout: 20_000 });

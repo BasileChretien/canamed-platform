@@ -41,7 +41,7 @@ async function createSessionUI(page) {
   await page.locator("#splash-go-create").click();
   await page.locator("#splash-create-name").fill("Recovery Emu Fac");
   await page.locator("#splash-create-label").fill("recovery-rules");
-  await page.locator("#splash-create-pass").fill("emu-init-pw");
+  await page.locator("#splash-create-pass").fill("emu-init-pw-long");
   await page.locator("#splash-create-submit").click();
   const codeNode = page.locator("#splash-shown-code");
   await expect(codeNode).toHaveText(/^[A-Z0-9]{3}-[A-Z0-9]{3}$/i, { timeout: 20_000 });

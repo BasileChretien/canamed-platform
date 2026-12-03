@@ -1,62 +1,23 @@
-/* CaNaMED i18n — EN / FR / JA / ES / PT / DE / KO / ZH translations
- * across the workshop surfaces.
+/* CaNaMED i18n.
  *
- * The platform's primary audience is medical students from Caen (FR) and
- * Nagoya (JP). An all-English UI works for them in principle, but during
- * fast-moving roleplay segments cognitive load is high enough that the
- * native-language UI matters. This file ships English (the canonical
- * keys), French, Japanese, plus a second wave of languages added for
- * upcoming partnership outreach (Spanish, Brazilian Portuguese, German,
- * Korean, Simplified Mandarin Chinese) across:
- *
- *   Phase 1 (PR #27): splash, code-entry lobby, participant lobby,
- *                     waiting room
- *   Phase 2 (PR #49): stage labels (Welcome/Module A/Module B/Wrap-up),
- *                     Welcome screen, ethics grade-note, Call-facilitator
- *   Phase 3 (PR #51 + this PR):
- *                     wrap-up stage, session-ended screen, closed-banner,
- *                     admin dashboard buttons (Start/Advance/Download/End),
- *                     admin prefs (mute alerts, download error log),
- *                     Module B title, GDPR Art. 15 export, QR caption,
- *                     copy-link, session-clone affordances
- *
- * Still in English (deferred — JS-generated dynamic content needing a
- * deeper refactor):
- *   - Module A interactive case (findings log, decisions UI, scoring
- *     banners, country-compare card)
- *   - Module B roleplay instruction body text
- *   - Toast / celebration / penalty messages
+ * The interface is ENGLISH-ONLY: t() answers in English for every key except
+ * the consent, privacy and data-rights ones (LOCALIZED_PREFIXES below), which
+ * follow the participant's language. So <html lang> stays "en" and each of
+ * those nodes carries its own `lang` (WCAG 3.1.1 / 3.1.2).
  *
  * How it works:
- *   - Every translatable HTML node has data-i18n="key" (and optionally
- *     data-i18n-attr="attr" if the string is an attribute, e.g. placeholder).
+ *   - A translatable HTML node has data-i18n="key" (and data-i18n-attr="attr"
+ *     if the string is an attribute, e.g. placeholder).
  *   - applyI18n() iterates them all and rewrites text / attribute values.
  *   - Language detection (in priority order):
  *       1. localStorage.canamed_lang (sticky user choice)
  *       2. navigator.language prefix (fr → fr, ja → ja, otherwise en)
- *   - The header language switcher writes localStorage and re-applies.
+ *   - The language switcher writes localStorage and re-applies.
  *
- * Japanese strings: drafted by machine and then taken through a deeper
- * LLM polish pass focused on (a) consistent register — 丁寧語 for
- * student-facing copy, terser dashboard-verb style for admin chrome,
- * (b) more natural phrasing in the consent paragraphs and the
- * anti-coercion grade note, and (c) warmer closure on the
- * session-ended / closed-banner screens. Still NOT reviewed by a
- * native speaker — a final pass before a production cohort is
- * recommended, especially on the two consent strings
- * (`lobby.consent-workshop`, `lobby.consent-research`). Please send
- * corrections.
- *
- * Second-wave languages (es, pt, de, ko, zh): machine-drafted with the
- * same register conventions applied per language — neutral Latin
- * American Spanish (usted in legal copy), Brazilian Portuguese (você
- * form), Standard German Hochdeutsch (Sie, with DSGVO terminology in
- * the consent paragraphs), polite Korean -습니다 form for student-facing
- * copy and terser -다 verbs for admin chrome, and Simplified Mandarin
- * Chinese using mainland conventions and minimal modal particles in
- * legal copy. NOT YET reviewed by native speakers — please send
- * corrections, especially on `lobby.consent-workshop` and
- * `lobby.consent-research`.
+ * Japanese: machine-drafted, then an LLM polish pass (丁寧語 for
+ * student-facing copy); NOT reviewed by a native speaker. es, pt, de, ko, zh:
+ * machine-drafted, NOT YET reviewed. Corrections welcome, especially on
+ * `lobby.consent-workshop` and `lobby.consent-research`.
  */
 
 (function (root, factory) {
@@ -1123,17 +1084,21 @@
     }
     return false;
   }
+  /* The language a key is SHOWN in: English for the workshop UI; the
+     participant's language for the consent and data-rights surfaces only, and
+     only where that locale has the string. Otherwise English rather than the
+     key: fr/ja are complete and the parity test keeps them so; the second-wave
+     locales (es/pt/de/ko/zh) are best-effort, and for those an English consent
+     string is a real problem recorded in L7, but a smaller one than a raw key.
+     applyI18n() writes this on the node as `lang`. */
+  function langOf(key) {
+    const l = isLocalizedKey(key) ? getLang() : "en";
+    return (l !== "en" && T[l] && Object.prototype.hasOwnProperty.call(T[l], key)) ? l : "en";
+  }
   function t(key) {
-    /* English for the workshop UI; the participant's language for the consent
-       and data-rights surfaces only. */
-    const useLang = isLocalizedKey(key) ? getLang() : "en";
+    const useLang = langOf(key);
     let raw;
-    const table = (useLang !== "en" && T[useLang]) ? T[useLang] : null;
-    if (table && Object.prototype.hasOwnProperty.call(table, key)) raw = table[key];
-    /* Fall back to English rather than to the key. fr/ja are complete and the
-       parity test keeps them so; the second-wave locales (es/pt/de/ko/zh) are
-       best-effort, and for those an English consent string is a real problem
-       recorded in L7 — but it is a smaller one than rendering a raw key. */
+    if (useLang !== "en") raw = T[useLang][key];
     else if (Object.prototype.hasOwnProperty.call(T.en, key)) raw = T.en[key];
     else return key;  // last-ditch: return the key so a missing string is visible
     // R3 deep-i18n: substitute {cohortPair} from the active COHORTS via
@@ -1270,9 +1235,6 @@
       dispatchLangChange(lang);
       return Promise.resolve();
     }
-    if (typeof document !== "undefined" && document.documentElement) {
-      document.documentElement.setAttribute("lang", lang);
-    }
     if (lang === "en" || hasTable(lang)) {
       // Locale already in memory — swap synchronously, no flash.
       applyI18n();
@@ -1355,11 +1317,16 @@
   function applyI18n(root) {
     if (typeof document === "undefined") return;
     const scope = root || document;
+    /* A node whose string follows the participant's language says which one. */
+    const mark = (node, key) => {
+      if (isLocalizedKey(key)) node.setAttribute("lang", langOf(key));
+    };
     // text content
     scope.querySelectorAll("[data-i18n]").forEach(node => {
       const key = node.getAttribute("data-i18n");
       const attr = node.getAttribute("data-i18n-attr");
       const value = t(key);
+      mark(node, key);
       if (attr) node.setAttribute(attr, value);
       else if (node.hasAttribute("data-i18n-html")) _setHTML(node, value);
       else node.textContent = value;
@@ -1380,6 +1347,7 @@
     scope.querySelectorAll("[data-i18n-html]").forEach(node => {
       const key = node.getAttribute("data-i18n-html");
       if (!key) return;  // flag form — already handled in the data-i18n loop
+      mark(node, key);
       // eslint-disable-next-line no-unsanitized/property
       _setHTML(node, t(key));
     });
@@ -1450,9 +1418,6 @@
     }
     const init = () => {
       _currentLang = detectLang();
-      if (document.documentElement) {
-        document.documentElement.setAttribute("lang", _currentLang);
-      }
       if (_currentLang === "en" || hasTable(_currentLang)) {
         applyI18n();
       } else {
@@ -1470,5 +1435,5 @@
   }
 
   return { t, getLang, setLang, applyI18n, localizedHref, ensureLang, register, SUPPORTED, _T: T,
-           LOCALIZED_PREFIXES, isLocalizedKey };
+           LOCALIZED_PREFIXES, isLocalizedKey, langOf };
 });
