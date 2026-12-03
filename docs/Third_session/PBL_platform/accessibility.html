@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CANAMED — Accessibility Statement</title>
+  <meta name="description" content="CANAMED platform accessibility statement: conformance status, known non-conformities, how this statement was prepared, and how to report a barrier.">
+  <link rel="stylesheet" href="tokens.css">
+  <link rel="stylesheet" href="docs-page.css">
+</head>
+<body>
+  <!-- Laid out on the French public-sector model (RGAA declaration). Every
+       statement must be true of the code on main: tests/accessibility-statement.test.js
+       pins the date and the conformance status, and the French version
+       (accessibility-fr.html) must say the same thing. -->
+  <p><a href="accessibility-fr.html" hreflang="fr" lang="fr">Version française</a></p>
+  <h1>CANAMED — Accessibility Statement</h1>
+  <p class="sub">CaNaMED clinical-communication workshop platform · <a href="https://canamed-69785.web.app">canamed-69785.web.app</a></p>
+
+  <p>The CaNaMED project wants its platform to be usable by everyone, including
+    people with disabilities. This statement covers the platform at
+    <a href="https://canamed-69785.web.app">https://canamed-69785.web.app</a>:
+    the join and waiting screens, the workshop rooms, the facilitator dashboard,
+    and the privacy and information pages. It follows the structure of the
+    statement that French public bodies publish under the RGAA (<span lang="fr">référentiel
+    général d'amélioration de l'accessibilité</span>).</p>
+
+  <h2>Conformance status</h2>
+  <p id="conformance-status" data-conformance="partial">The platform is
+    <strong>partially conformant</strong> with WCAG 2.1 level AA, which is the
+    basis of RGAA 4.1. "Partially conformant" means that some content does not
+    yet meet the standard: the known cases are listed below.</p>
+  <p>For Japanese institutions: no conformance level is claimed under
+    JIS X 8341-3:2016, the Japanese standard that corresponds to WCAG 2.0.</p>
+
+  <h2>Test results</h2>
+  <p><strong>No full RGAA audit has been carried out, and the platform has not
+    been tested with assistive technologies</strong> (screen readers, voice
+    control, screen magnifiers). We therefore cannot state a conformance rate.</p>
+  <p>What is tested, automatically, on every change to the code:</p>
+  <ul>
+    <li>axe-core checks the WCAG 2.0 and 2.1 level A and AA rules on: the
+      home screen (enter a session code, create a session, Google sign-in),
+      the join screen after a code is entered, the waiting room, the
+      facilitator dashboard before the session starts, a workshop room at
+      its first stage (and the next two stages when the test session reaches
+      them), and the privacy notice in English, French and Japanese. The home
+      and join screens are checked again in the dark and high-contrast themes.</li>
+    <li>The test run fails if one of these checks reports a <em>serious</em>
+      or <em>critical</em> violation, and the deployment requires this run to
+      pass. Findings rated moderate or
+      minor are recorded but do not block a change.</li>
+    <li>The interface is also exercised on desktop browsers (Chromium, Firefox,
+      WebKit) and on phone and tablet screen sizes for every change to the
+      interface. These tests check that the features work; they are not
+      accessibility tests.</li>
+  </ul>
+  <p>Automated tools find only part of the accessibility problems a page can
+    have. Keyboard use, reading order, the meaning of labels and spoken output
+    are not checked by them.</p>
+
+  <h2>Non-accessible content</h2>
+  <h3>Known non-conformities</h3>
+  <ul>
+    <li>When you go from the home screen to the join screen, keyboard focus is
+      not moved and the change is not announced, so a screen-reader user may
+      not notice that the screen has changed (WCAG 2.4.3, 4.1.3).</li>
+    <li>The main page contains several <code>&lt;main&gt;</code> regions, one
+      per screen, of which only one is visible at a time (WCAG 1.3.1).</li>
+    <li>Some fields of the join form are not linked to their help text: the
+      name field has no description and the year-of-study field has neither a
+      description nor a "required" marker (WCAG 1.3.1, 3.3.2).</li>
+    <li>Some Japanese terms inside the French privacy text, and one in the
+      consent texts, are not marked as Japanese, so a screen reader may
+      pronounce them wrongly (WCAG 3.1.2).</li>
+    <li>Reflow at 320 CSS pixels wide (WCAG 1.4.10) has been checked on the
+      home and join screens but not on the facilitator dashboard.</li>
+  </ul>
+  <h3>Not verified</h3>
+  <ul>
+    <li>Use with screen readers (VoiceOver, NVDA, JAWS, TalkBack), voice control
+      and screen magnifiers.</li>
+    <li>Text-only zoom to 200% (WCAG 1.4.4), beyond ordinary browser zoom.</li>
+    <li>How live updates in a workshop room (another participant's answer, a
+      stage change) are announced to a screen-reader user.</li>
+  </ul>
+  <h3>Language of the interface</h3>
+  <p>The workshop interface is in English only. The consent, privacy and
+    data-rights texts are also available in French and Japanese. The page
+    language is declared as English, and each text in another language is
+    marked with its own language.</p>
+
+  <h2>Preparation of this statement</h2>
+  <p>This statement was prepared on <time datetime="2026-12-03" id="statement-date">3 December 2026</time>
+    by the CaNaMED project, from the project's automated test suite and its own
+    code review. It has not been reviewed by an independent auditor.</p>
+  <ul>
+    <li>Technologies the platform relies on: HTML, CSS, JavaScript, WAI-ARIA.</li>
+    <li>Tools used: axe-core (through <code>@axe-core/playwright</code>) and
+      Playwright, in Chromium.</li>
+    <li>Pages and states checked: those listed under "Test results".</li>
+  </ul>
+
+  <h2>Feedback and contact</h2>
+  <p>If you cannot use a part of the platform, or you need its content in
+    another form, write to
+    <a href="mailto:canamed-ethics@unicaen.fr">canamed-ethics@unicaen.fr</a>.
+    Describe the problem, the page or screen, and the browser and assistive
+    technology you use. We will try to give you the information or a
+    workaround and to fix the problem.</p>
+
+  <h2>Enforcement procedure</h2>
+  <p>If you reported a barrier and did not receive a satisfactory answer, and
+    you are in France, you can contact the <span lang="fr">Défenseur des droits</span>:</p>
+  <ul>
+    <li>by the online form: <a href="https://formulaire.defenseurdesdroits.fr/" lang="fr">formulaire.defenseurdesdroits.fr</a>;</li>
+    <li>through a local delegate: <a href="https://www.defenseurdesdroits.fr/saisir/delegues" lang="fr">defenseurdesdroits.fr/saisir/delegues</a>;</li>
+    <li>by post, free of charge (no stamp needed): <span lang="fr">Défenseur des droits, Libre réponse 71120, 75342 Paris CEDEX 07</span>.</li>
+  </ul>
+
+  <p><a href="index.html">← Back to the platform</a> · <a href="compliance.html">Compliance statement</a> · <a href="privacy.html">Privacy notice</a></p>
+</body>
+</html>

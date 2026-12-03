@@ -263,11 +263,11 @@ plan.
   2026-12-03 it holds a placeholder registration: no LMS can launch through it
   until a real registration replaces the placeholder
   ([`lti/README.md`](../lti/README.md)).
-- **The privacy paperwork does not yet cover this flow.** The privacy notice
-  and the data-processing agreement do not yet describe an LMS user ID, and
-  optionally a first name, passing through the gateway. That comes before real
-  students use it ([`lti/README.md`](../lti/README.md), "Before real students
-  use it").
+- **The privacy paperwork is not finished.** The privacy notice describes
+  this flow (section 19 of the platform's privacy notice). The
+  data-processing agreement and the record of processing are still drafts
+  that need institutional review before real students use it
+  ([`lti/README.md`](../lti/README.md), "Before real students use it").
 
 An institution that needs guarantees the reference deployment does not give
 can run its own: the code is open source and the root [`README.md`](../README.md)

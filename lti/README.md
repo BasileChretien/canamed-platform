@@ -297,6 +297,9 @@ tests/lti-complete.test.js tests/lti-rotation.test.js` runs the unit suite.
 
 ## Before real students use it
 
-The privacy notice and the DPA do not yet describe this flow (an LMS user id,
-and optionally a first name, passing through Scaleway). That paperwork comes
-first, as it did for the proxy.
+The privacy notice describes this flow (section 19 of `privacy.html`, in
+English, French and Japanese: the LMS user id, the optional first name, the
+12-hour completion pass and the 1/1 completion mark). The DPA and the record
+of processing under `docs/Third_session/PBL_platform/legal/` are still drafts:
+they need institutional review before real students use the gateway, as they
+did for the proxy.
