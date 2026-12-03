@@ -106,14 +106,30 @@ const who = (node, p) => "(" + roomClaim(p) + " || (" + facilitatorOf(node, p) +
 const sessionClaim = (p) => p + ".child('roomOf').child(auth.uid).exists()";
 const whoInSession = (node, p) => "(" + sessionClaim(p) + " || (" + facilitatorOf(node, p) + "))";
 
+/* A reply carries its author (`cid`), and since replies became owner-bound a
+   THIRD clause follows the two above on that one node: the facilitator
+   (writing under a client id that is nobody's or its own, or deleting), or
+   the reply's author — the client id on the entry as it stands, and on the
+   entry as written, both bound to the writer by `clientMapping`. It is pinned
+   whole, with the client facts it rests on, in
+   tests/room-entries-author-bound.test.js; it is rebuilt here so that this
+   pin stays whole. Appended: nothing above is taken away, and a facilitator
+   with no claim on the room still writes one. */
+const bindingOf = (p, snap) => p + ".child('clientMapping').child(" + snap + ".child('cid').val())";
+const ownsCid = (p, snap) => bindingOf(p, snap) + ".val() == auth.uid";
+const authorOrFacilitator = (node, p) => "(((" + facilitatorOf(node, p) + ") && (!newData.exists() || !" +
+  bindingOf(p, "newData") + ".exists() || " + ownsCid(p, "newData") + ")) || ((!data.exists() || " +
+  ownsCid(p, "data") + ") && (!newData.exists() || " + ownsCid(p, "newData") + ")))";
+
 /* What each of the seven carried before, and still carries: the clause is
-   appended, nothing is taken away. */
+   appended, nothing is taken away. (A fourth element is a clause appended
+   AFTER the room-or-facilitator one; only the replies have it.) */
 const SEVEN = [
   ["teamName", (p) => "auth != null && " + closedOf(p)],
   ["roleplayRound", (p) => "auth != null && " + closedOf(p)],
   ["sections/$slot/revealed/$itemId", (p) => "auth != null && " + closedOf(p)],
   ["moduleA/revealed/$itemId", (p) => "auth != null && " + closedOf(p)],
-  ["answerReplies/$entryId/$replyId", (p) => "auth != null && " + closedOf(p)],
+  ["answerReplies/$entryId/$replyId", (p) => "auth != null && " + closedOf(p), undefined, authorOrFacilitator],
   /* append-only */
   ["events/$pushId", (p) => "auth != null && " + closedOf(p) + " && !data.exists()"],
   /* one call at a time: none standing, or the last one answered, or a cancel,
@@ -141,16 +157,20 @@ const code = (s) => s.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:"'])\/\/.*
 
 test("each of the seven carries what it had, and then: this room's participant (for the call for help, the session's), or the facilitator", () => {
   for (const [label, node, p] of TREES) {
-    for (const [where, had, clause] of SEVEN) {
+    for (const [where, had, clause, then] of SEVEN) {
       const n = at(node, where);
       assert.ok(n && typeof n[".write"] === "string",
         `${label}/rooms/$roomId/${where}: no write rule — the node would fail closed`);
-      assert.strictEqual(n[".write"], had(p, node) + " && " + (clause || who)(node, p), `${label}/rooms/$roomId/${where}`);
+      assert.strictEqual(n[".write"],
+        had(p, node) + " && " + (clause || who)(node, p) + (then ? " && " + then(node, p) : ""),
+        `${label}/rooms/$roomId/${where}`);
     }
   }
   /* Exactly one of the seven asks for the weaker claim, and it is the call for
      help. A second one would be a room's work writable from another room. */
   assert.deepStrictEqual(SEVEN.filter((r) => r[2]).map((r) => r[0]), ["callForHelp"]);
+  /* …and exactly one carries an author, so exactly one is also its author's. */
+  assert.deepStrictEqual(SEVEN.filter((r) => r[3]).map((r) => r[0]), ["answerReplies/$entryId/$replyId"]);
   for (const [label, node, p] of TREES) {
     const weaker = SEVEN.map((r) => r[0]).filter((where) => at(node, where)[".write"].includes(sessionClaim(p)));
     assert.deepStrictEqual(weaker, ["callForHelp"], label + ": which of the seven accept a claim on any room");

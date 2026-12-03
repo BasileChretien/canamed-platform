@@ -92,6 +92,15 @@ async function dbReadAsOwner(path) {
   return res.json();
 }
 
+/* The client id claimRoom() binds to `uid` when the caller names none. Exported
+ * because an entry that carries an author (`cid` on an answer, a hypothesis, a
+ * reply, a deleted-answer record) is accepted only under a client id its writer
+ * owns: a test that writes one needs the id it claimed, sometimes before the
+ * claim is made. */
+function clientIdFor(uid) {
+  return "c" + String(uid).replace(/[^A-Za-z0-9]/g, "").slice(0, 24);
+}
+
 /* Claim per-room membership the way the CLIENT does, in one place.
  *
  * Since 2026-08-03 (#268) the per-room `uidMembers` marker is GONE, replaced by
@@ -110,7 +119,7 @@ async function dbReadAsOwner(path) {
  * assertion that looks unrelated.
  */
 async function claimRoom(page, sessionBase, roomId, uid, clientId) {
-  const cid = clientId || ("c" + String(uid).replace(/[^A-Za-z0-9]/g, "").slice(0, 24));
+  const cid = clientId || clientIdFor(uid);
   const w = (p, v) => page.evaluate(async ({ p, v }) => {
     try { await firebase.database().ref(p).set(v); return "ALLOWED"; }
     catch (e) { return (e && (e.code || e.message)) || "DENIED"; }
@@ -135,4 +144,4 @@ async function claimRoom(page, sessionBase, roomId, uid, clientId) {
   return cid;
 }
 
-module.exports = { test, expect, useEmulator, PROJECT, claimRoom, dbReadAsOwner };
+module.exports = { test, expect, useEmulator, PROJECT, claimRoom, clientIdFor, dbReadAsOwner };
