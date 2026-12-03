@@ -1,0 +1,450 @@
+/* lti-completion.test.js
+ *
+ * Reporting a finished post-test to the LTI gateway (lti-complete.js, a lazy
+ * chunk; the decision table is ltiCompletionStep() in lib.js).
+ *
+ * Three things are pinned here:
+ *   1. what each gateway answer leads to;
+ *   2. that turning the feature on is done in three places at once: the URL in
+ *      firebase-config.js and its origin in connect-src in BOTH index.html's
+ *      meta CSP and firebase.json's header. Off (null) is the shipped state,
+ *      and then neither CSP may carry a source nobody owns;
+ *   3. what the reporter sends, when it sends nothing, and what it keeps.
+ */
+
+"use strict";
+
+const test = require("node:test");
+const assert = require("node:assert");
+const fs = require("node:fs");
+const path = require("node:path");
+const vm = require("node:vm");
+
+const PLATFORM = path.join(__dirname, "..", "docs", "Third_session", "PBL_platform");
+const read = (f) => fs.readFileSync(path.join(PLATFORM, f), "utf8");
+const lib = require(path.join(PLATFORM, "lib.js"));
+
+/* ---------------------------------------------------------------- 1. answers */
+
+test("the gateway's answers: reported, refused, or try again", () => {
+  const step = lib.ltiCompletionStep;
+  assert.strictEqual(step(200, "reported"), "reported");
+  for (const http of [400, 401, 403, 413]) {
+    assert.strictEqual(step(http, "refused"), "refused", "HTTP " + http);
+  }
+  assert.strictEqual(step(409, "not-complete"), "retry");
+  assert.strictEqual(step(502, "lms-unavailable"), "retry");
+  assert.strictEqual(step(503, "unavailable"), "retry");
+  assert.strictEqual(step(500, "unavailable"), "retry");
+});
+
+test("an answer the contract does not list is never taken for success or refusal", () => {
+  const step = lib.ltiCompletionStep;
+  /* A 200 that does not say "reported" has reported nothing. */
+  assert.strictEqual(step(200, "not-complete"), "retry");
+  assert.strictEqual(step(200, undefined), "retry");
+  assert.strictEqual(step(204, "reported"), "retry");
+  /* The status text alone decides nothing: a proxy's 503 page can say anything. */
+  assert.strictEqual(step(503, "reported"), "retry");
+  assert.strictEqual(step(503, "refused"), "retry");
+  /* The refusing codes refuse whatever the body says: the grant is dropped. */
+  assert.strictEqual(step(403, "reported"), "refused");
+  assert.strictEqual(step(401, undefined), "refused");
+  /* Not listed: kept for a later try rather than thrown away. */
+  for (const http of [0, 404, 408, 429, 504, NaN, undefined, "403"]) {
+    assert.strictEqual(step(http, "refused"), "retry", "HTTP " + String(http));
+  }
+});
+
+/* ----------------------------------------------------------- 2. config + CSP */
+
+/* The configured value, read from the assignment at LINE START: the comment
+   above it shows the enabled shape and must not be taken for the setting. */
+function configuredGateway(src) {
+  const m = /^window\.CANAMED_LTI_GATEWAY\s*=\s*([\s\S]*?);\s*$/m.exec(src);
+  assert.ok(m, "firebase-config.js no longer declares window.CANAMED_LTI_GATEWAY");
+  const literal = m[1].trim();
+  if (literal === "null") return null;
+  // eslint-disable-next-line no-new-func
+  return new Function("return (" + literal + ");")();
+}
+
+function llmProxyOrigin(src) {
+  const m = /^window\.CANAMED_LLM_PROXY\s*=\s*([\s\S]*?);\s*$/m.exec(src);
+  if (!m || m[1].trim() === "null") return null;
+  // eslint-disable-next-line no-new-func
+  const cfg = new Function("return (" + m[1] + ");")();
+  return (cfg && cfg.url) ? new URL(cfg.url).origin : null;
+}
+
+function connectSrc(text, file) {
+  const m = /connect-src([^;]*);/.exec(text);
+  assert.ok(m, file + " has no connect-src directive");
+  return m[1].split(/\s+/).map((s) => s.trim()).filter(Boolean);
+}
+
+/* What the platform itself connects to. A source that is not here, and is not
+   the LLM proxy or the LTI gateway named in firebase-config.js, has no owner. */
+const PLATFORM_SOURCES = [
+  "'self'",
+  "https://www.gstatic.com",
+  "https://*.firebaseio.com", "wss://*.firebaseio.com",
+  "https://*.firebasedatabase.app", "wss://*.firebasedatabase.app",
+  "https://*.googleapis.com",
+  "https://*.cloudfunctions.net",
+  "https://*.run.app",
+  "https://accounts.google.com",
+  "https://content-firebaseappcheck.googleapis.com",
+  "https://www.google.com/recaptcha/",
+  "https://www.recaptcha.net/recaptcha/"
+];
+
+/* Every way the three places can disagree, as a list of messages. */
+function lockstepProblems(configSrc, surfaces) {
+  const problems = [];
+  const cfg = configuredGateway(configSrc);
+  let origin = null;
+  if (cfg !== null) {
+    const url = cfg && cfg.url;
+    if (typeof url !== "string" || !/^https:\/\/[^\s/?#]+(\/[^\s?#]*[^\s/?#])?$/.test(url)) {
+      problems.push("CANAMED_LTI_GATEWAY.url must be an https URL with no trailing slash, " +
+        "query or fragment (the participant's ID token goes to it)");
+    } else if (/example|placeholder|REPLACE|[<>…]/i.test(url)) {
+      problems.push("CANAMED_LTI_GATEWAY.url still looks like a placeholder: " + url);
+    } else {
+      origin = new URL(url).origin;
+    }
+  }
+  const owned = new Set(PLATFORM_SOURCES);
+  const proxy = llmProxyOrigin(configSrc);
+  if (proxy) owned.add(proxy);
+  if (origin) owned.add(origin);
+  for (const [label, sources] of Object.entries(surfaces)) {
+    if (origin && !sources.includes(origin)) {
+      problems.push("CANAMED_LTI_GATEWAY points at " + origin + ", which connect-src in " +
+        label + " does not name: the browser would block every completion report");
+    }
+    for (const s of sources) {
+      if (!owned.has(s)) {
+        problems.push("connect-src in " + label + " names " + s + ", which nothing in " +
+          "firebase-config.js owns. If it is the LTI gateway, set CANAMED_LTI_GATEWAY to " +
+          "it in the same change; if it is a new platform source, add it to " +
+          "PLATFORM_SOURCES in this test");
+      }
+    }
+  }
+  return problems;
+}
+
+const surfacesOf = (indexHtml, firebaseJson) => ({
+  "index.html (meta)": connectSrc(indexHtml, "index.html"),
+  "firebase.json (header)": connectSrc(firebaseJson, "firebase.json")
+});
+
+test("the gateway URL and both CSPs agree, as committed", () => {
+  const problems = lockstepProblems(read("firebase-config.js"),
+    surfacesOf(read("index.html"), read("firebase.json")));
+  assert.deepStrictEqual(problems, []);
+});
+
+test("the lockstep check fails on every half-enabled state", () => {
+  /* The check above is only worth something if it can fail. Each case edits
+     copies of today's files into a state someone could commit by mistake. */
+  const config = read("firebase-config.js");
+  const index = read("index.html");
+  const hosting = read("firebase.json");
+  const GATEWAY = "https://lti.canamed.test";
+  const on = (url) => config.replace(/^window\.CANAMED_LTI_GATEWAY\s*=\s*null;/m,
+    "window.CANAMED_LTI_GATEWAY = { url: " + JSON.stringify(url) + " };");
+  const allow = (text) => text.replace(/connect-src /, "connect-src " + GATEWAY + " ");
+  assert.notStrictEqual(on(GATEWAY), config, "the shipped setting is no longer null");
+  assert.notStrictEqual(allow(index), index);
+  assert.notStrictEqual(allow(hosting), hosting);
+  const problems = (c, i, h) => lockstepProblems(c, surfacesOf(i, h));
+
+  /* Fully on, and fully off, are the two valid states. */
+  assert.deepStrictEqual(problems(on(GATEWAY), allow(index), allow(hosting)), []);
+  assert.deepStrictEqual(problems(config, index, hosting), []);
+
+  /* URL set, CSP not opened, in one place or both. */
+  assert.match(problems(on(GATEWAY), index, hosting).join("\n"), /index\.html[\s\S]*firebase\.json/);
+  assert.match(problems(on(GATEWAY), allow(index), hosting).join("\n"), /firebase\.json \(header\) does not name/);
+  assert.match(problems(on(GATEWAY), index, allow(hosting)).join("\n"), /index\.html \(meta\) does not name/);
+  /* CSP opened, URL still null. */
+  assert.match(problems(config, allow(index), allow(hosting)).join("\n"), /nothing in firebase-config\.js owns/);
+  assert.match(problems(config, index, allow(hosting)).join("\n"), /firebase\.json \(header\) names/);
+  /* CSP opened for one origin, URL set to another. */
+  assert.strictEqual(problems(on("https://other.canamed.test"), allow(index), allow(hosting)).length, 4);
+  /* Shapes the reporter would refuse to use, or must never be sent a token. */
+  for (const bad of ["http://lti.canamed.test", GATEWAY + "/", GATEWAY + "/x?y=1",
+    "https://lti.example.org", ""]) {
+    assert.ok(problems(on(bad), allow(index), allow(hosting)).length > 0, "accepted " + bad);
+  }
+});
+
+/* ------------------------------------------------------------- 3. the wiring */
+
+const LOADER = read("script-loader.js");
+const SCRIPT = read("script.js");
+const CHUNK = read("lti-complete.js");
+
+test("the reporter is a lazy chunk: loaded by the loader, precached, not on the splash", () => {
+  assert.match(LOADER, /function ensureLtiComplete\(\)\s*\{\s*return loadScript\(v\("lti-complete\.js"\)\)/);
+  assert.match(LOADER, /^\s*ensureLtiComplete,\s*$/m, "must be on the public CanamedLoader namespace");
+  assert.match(read("sw.js"), /^\s*"\/lti-complete\.js",\s*$/m, "sw.js must precache the chunk");
+  assert.ok(!/lti-complete\.js/.test(read("index.html")), "index.html must not load it eagerly");
+  assert.ok(!/function ltiCompleteRun/.test(SCRIPT), "script.js must keep no copy of the reporter");
+});
+
+function fnSource(name) {
+  const start = SCRIPT.indexOf("\nfunction " + name + "(");
+  assert.ok(start >= 0, "script.js has no " + name + "()");
+  const end = SCRIPT.indexOf("\n}", start);
+  return SCRIPT.slice(start, end + 2);
+}
+
+test("script.js asks for a report only with a grant, and at the three moments it can be due", () => {
+  const hook = fnSource("ltiReportCompletion");
+  assert.match(hook, /sessionStorage\.getItem\(ltiGrantKey\(sessionNum\)\)\) return;/,
+    "no grant for this session: nothing is loaded, nothing is marked");
+  assert.match(hook, /dataset\.ltiCompletion = "pending"/);
+  assert.match(hook, /myRoom && l && l\.ensureLtiComplete/,
+    "an older cached loader without the method must not throw");
+  assert.match(hook, /^\s*try \{[\s\S]*\} catch \(e\) \{\}\s*\}\s*$/m, "it must never throw into its caller");
+  assert.match(hook, /\.catch\(/, "a chunk that fails to load must not reject unhandled");
+  assert.ok(!/console\./.test(hook));
+
+  /* After the post-test's completion write has LANDED, and only for "post". */
+  assert.match(fnSource("_saveTestComplete"),
+    /\.then\(\(\) => \{ if \(which === "post"\) ltiReportCompletion\(\); return true; \}\)/);
+  /* A skip never asks. */
+  assert.ok(!/ltiReportCompletion/.test(fnSource("_saveTestSkipped")));
+  /* On entering a room (reload, resume), as a participant. */
+  assert.match(fnSource("enterRoom"), /if \(!asAdmin\) ltiReportCompletion\(\);/);
+  /* At every join, first or resumed, right after the grant is kept. */
+  assert.match(fnSource("joinParticipant"),
+    /\n  keepLtiGrant\(sessionNum\);[^\n]*\n  ltiReportCompletion\(\);\r?\n/);
+  /* Leaving forgets the state with the grant. */
+  assert.match(fnSource("clearLtiGrants"), /delete document\.body\.dataset\.ltiCompletion/);
+});
+
+test("the reporter never logs", () => {
+  assert.ok(!/console\.|CanamedTelemetry|\.record\(/.test(CHUNK),
+    "the grant and the ID token are credentials: no logging path in this file");
+});
+
+/* ----------------------------------------------------------- 4. the reporter */
+
+const GATEWAY = "https://lti.canamed.test";
+const CODE = "abc-def";
+const GRANT_KEY = lib.ltiGrantKey(CODE);
+const DONE_KEY = "canamed_lti_done:" + CODE;
+const DONE_POST = { startedAt: 1, completedAt: 2, score: 7 };
+
+/* The chunk in a sandbox that stands for a page in a room. `o` overrides:
+     gateway   window.CANAMED_LTI_GATEWAY
+     grant     the grant held for CODE ("" for none)
+     post      the post-test record the database returns
+     mode      "shared" | "local";  user: the Firebase user (null for none)
+     answers   one per request: { http, body } | "network" | "html"        */
+function page(o) {
+  o = Object.assign({ gateway: { url: GATEWAY, retryMs: [0, 0] }, grant: "the-grant",
+    post: DONE_POST, mode: "shared", user: { getIdToken: async () => "id-token-1" },
+    room: "Room 1", answers: [] }, o || {});
+  const store = {};
+  if (o.grant) store[GRANT_KEY] = o.grant;
+  if (o.done) store[DONE_KEY] = "1";
+  const requests = [];
+  const waits = [];
+  const logged = [];
+  const log = (...a) => { logged.push(a); };
+  const sandbox = {
+    window: { CANAMED_LTI_GATEWAY: o.gateway, _test_ltiIdToken: o.hook },
+    document: { body: { dataset: {} } },
+    sessionStorage: {
+      getItem: (k) => (k in store ? store[k] : null),
+      setItem: (k, v) => { store[k] = String(v); },
+      removeItem: (k) => { delete store[k]; }
+    },
+    console: { log, info: log, warn: log, error: log, debug: log },
+    setTimeout: (fn, ms) => { waits.push(ms); return setTimeout(fn, 0); },
+    fetch: (url, init) => {
+      requests.push({ url, init });
+      const a = o.answers[requests.length - 1] || { http: 200, body: { ok: true, status: "reported" } };
+      if (a === "network") return Promise.reject(new TypeError("Failed to fetch"));
+      if (a === "html") {
+        return Promise.resolve({ status: 502, json: () => Promise.reject(new SyntaxError("<")) });
+      }
+      return Promise.resolve({ status: a.http, json: () => Promise.resolve(a.body) });
+    },
+    MODE: o.mode, auth: { currentUser: o.user },
+    sessionNum: CODE, myRoom: o.room, clientId: "c0ffee01",
+    ltiGrantKey: lib.ltiGrantKey, ltiCompletionStep: lib.ltiCompletionStep,
+    _loadTestStatus: (which) => {
+      assert.strictEqual(which, "post");
+      return Promise.resolve(o.post);
+    }
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(CHUNK, sandbox);
+  return {
+    sandbox, store, requests, waits, logged,
+    run: () => sandbox.ltiCompleteRun(),
+    state: () => sandbox.document.body.dataset.ltiCompletion
+  };
+}
+
+const answer = (http, status) => ({ http, body: { ok: http === 200, status } });
+
+test("a finished post-test is reported once, with the contract's body", async () => {
+  const p = page();
+  await p.run();
+  assert.strictEqual(p.requests.length, 1);
+  const { url, init } = p.requests[0];
+  assert.strictEqual(url, GATEWAY + "/complete");
+  assert.strictEqual(init.method, "POST");
+  assert.deepStrictEqual(Object.assign({}, init.headers), { "Content-Type": "application/json" });
+  assert.deepStrictEqual(JSON.parse(init.body),
+    { grant: "the-grant", idToken: "id-token-1", cid: "c0ffee01" });
+  assert.strictEqual(init.credentials, "omit");
+  assert.strictEqual(p.state(), "reported");
+  assert.strictEqual(p.store[DONE_KEY], "1");
+  assert.ok(!(GRANT_KEY in p.store), "the grant is used up");
+
+  /* Asked again (the room is re-entered): nothing more is sent. */
+  await p.run();
+  assert.strictEqual(p.requests.length, 1);
+});
+
+test("nothing is sent unless every condition holds", async () => {
+  const silent = {
+    "no grant": { grant: "" },
+    "gateway not configured": { gateway: null },
+    "gateway over http": { gateway: { url: "http://lti.canamed.test" } },
+    "gateway with a trailing slash": { gateway: { url: GATEWAY + "/" } },
+    "not in a room": { room: null },
+    "post-test not started": { post: null },
+    "post-test started, not finished": { post: { startedAt: 1 } },
+    "post-test skipped": { post: { startedAt: 1, skipped: true } },
+    "post-test skipped, then finished": { post: { startedAt: 1, skipped: true, completedAt: 2 } },
+    "no Firebase user": { user: null },
+    "LOCAL mode": { mode: "local" },
+    "LOCAL mode, even with a user object": { mode: "local", user: { getIdToken: async () => "x" } }
+  };
+  for (const [name, o] of Object.entries(silent)) {
+    const p = page(o);
+    await p.run();
+    assert.strictEqual(p.requests.length, 0, name);
+    assert.notStrictEqual(p.state(), "reported", name);
+    if (o.grant !== "") assert.strictEqual(p.store[GRANT_KEY], "the-grant", name + ": the grant is kept");
+  }
+});
+
+test("already reported from this tab: a new grant for the session is dropped unsent", async () => {
+  const p = page({ done: true });
+  await p.run();
+  assert.strictEqual(p.requests.length, 0);
+  assert.ok(!(GRANT_KEY in p.store));
+  assert.strictEqual(p.state(), "reported");
+});
+
+test("a refusal drops the grant and is not retried", async () => {
+  for (const http of [400, 401, 403, 413]) {
+    const p = page({ answers: [answer(http, "refused")] });
+    await p.run();
+    assert.strictEqual(p.requests.length, 1, "HTTP " + http);
+    assert.ok(!(GRANT_KEY in p.store), "HTTP " + http);
+    assert.ok(!(DONE_KEY in p.store));
+    assert.strictEqual(p.state(), "failed");
+  }
+});
+
+test("anything else is tried three times, then left for the next load", async () => {
+  const kinds = {
+    "not-complete": answer(409, "not-complete"),
+    "lms-unavailable": answer(502, "lms-unavailable"),
+    "unavailable": answer(503, "unavailable"),
+    "network error": "network",
+    "not JSON": "html"
+  };
+  for (const [name, a] of Object.entries(kinds)) {
+    const p = page({ answers: [a, a, a, a, a, a, a] });
+    await p.run();
+    assert.strictEqual(p.requests.length, 3, name);
+    assert.strictEqual(p.store[GRANT_KEY], "the-grant", name + ": the grant stays");
+    assert.ok(!(DONE_KEY in p.store), name);
+    assert.strictEqual(p.state(), "failed", name);
+    /* The next load starts again from the grant. */
+    await p.run();
+    assert.strictEqual(p.requests.length, 6, name);
+  }
+});
+
+test("a retry that gets through ends it", async () => {
+  const p = page({ answers: [answer(503, "unavailable"), "network", answer(200, "reported")] });
+  await p.run();
+  assert.strictEqual(p.requests.length, 3);
+  assert.strictEqual(p.state(), "reported");
+  assert.ok(!(GRANT_KEY in p.store));
+});
+
+test("the pauses are short and capped; each attempt mints its own token", async () => {
+  let minted = 0;
+  const user = { getIdToken: async () => "id-token-" + (++minted) };
+  const slow = page({ gateway: { url: GATEWAY }, user,
+    answers: [answer(503, "unavailable"), answer(503, "unavailable"), answer(503, "unavailable")] });
+  await slow.run();
+  assert.deepStrictEqual(slow.waits, [2000, 6000]);
+  assert.deepStrictEqual(slow.requests.map((r) => JSON.parse(r.init.body).idToken),
+    ["id-token-1", "id-token-2", "id-token-3"]);
+
+  const capped = page({ gateway: { url: GATEWAY, retryMs: [1e9, -5] },
+    answers: [answer(503, "unavailable"), answer(503, "unavailable"), answer(503, "unavailable")] });
+  await capped.run();
+  assert.deepStrictEqual(capped.waits, [15000, 6000]);
+});
+
+test("one report at a time, and a retry stops when the grant is gone", async () => {
+  const p = page({ answers: [answer(503, "unavailable"), answer(200, "reported")] });
+  const first = p.run();
+  await p.run();                         // a second call while the first runs
+  await first;
+  assert.strictEqual(p.requests.length, 2, "the second call must not start its own requests");
+
+  /* The participant leaves during the pause: clearLtiGrants() removes the grant. */
+  const q = page({ answers: [answer(503, "unavailable"), answer(200, "reported")] });
+  q.sandbox.setTimeout = (fn) => { delete q.store[GRANT_KEY]; return setTimeout(fn, 0); };
+  await q.run();
+  assert.strictEqual(q.requests.length, 1);
+  assert.notStrictEqual(q.state(), "reported");
+});
+
+test("it never rejects and never logs, whatever breaks", async () => {
+  const broken = [
+    page({ user: { getIdToken: () => { throw new Error("auth/internal-error"); } } }),
+    page({ user: { getIdToken: () => Promise.reject(new Error("auth/network-request-failed")) } }),
+    page({ answers: ["network", "html", answer(500, "unavailable")] }),
+    page({ answers: [{ http: 200, body: null }, { http: 200, body: "reported" }, { http: 403, body: [] }] })
+  ];
+  const dbDown = page();
+  dbDown.sandbox._loadTestStatus = () => Promise.reject(new Error("PERMISSION_DENIED"));
+  const noStore = page();
+  noStore.sandbox.sessionStorage.getItem = () => { throw new Error("SecurityError"); };
+  for (const p of broken.concat([dbDown, noStore])) {
+    await assert.doesNotReject(async () => { await p.run(); });
+    assert.deepStrictEqual(p.logged, []);
+    await p.run();                       // and it is not left stuck "busy"
+  }
+  assert.ok(broken[2].requests.length >= 3);
+});
+
+test("LOCAL mode sends only through the e2e token hook", async () => {
+  const p = page({ mode: "local", user: null, hook: () => "e2e-token" });
+  await p.run();
+  assert.strictEqual(p.requests.length, 1);
+  assert.strictEqual(JSON.parse(p.requests[0].init.body).idToken, "e2e-token");
+  /* The hook is read in LOCAL mode only: a real page never consults it. */
+  const shared = page({ mode: "shared", user: null, hook: () => "e2e-token" });
+  await shared.run();
+  assert.strictEqual(shared.requests.length, 0);
+});

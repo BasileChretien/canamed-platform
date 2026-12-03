@@ -127,3 +127,7 @@ window.CANAMED_LLM_PROXY = {
   // and the HF token never reaching the browser.
   acknowledgeUnsafe: true
 };
+
+/* LTI gateway, null = off. To enable: { url: "https://…" } and its origin in
+ * both CSPs; see lti-complete.js. */
+window.CANAMED_LTI_GATEWAY = null;

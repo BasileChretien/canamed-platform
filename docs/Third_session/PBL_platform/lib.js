@@ -874,6 +874,12 @@
     return c ? LTI_GRANT_PREFIX + c : "";
   }
 
+  // What the LTI gateway's answer to a completion report means.
+  function ltiCompletionStep(http, status) {
+    if (http === 200 && status === "reported") return "reported";
+    return (http === 400 || http === 401 || http === 403 || http === 413) ? "refused" : "retry";
+  }
+
   // ---------------------------------------------------------------
   // exports
   // ---------------------------------------------------------------
@@ -898,6 +904,7 @@
     readLtiHandoff: readLtiHandoff,
     ltiGrantKey: ltiGrantKey,
     ltiCanonCode: ltiCanonCode,
+    ltiCompletionStep: ltiCompletionStep,
     LTI_GRANT_PREFIX: LTI_GRANT_PREFIX,
     computeCohortCounts: computeCohortCounts,
     localCountryName: localCountryName,
