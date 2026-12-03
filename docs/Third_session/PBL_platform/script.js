@@ -23,8 +23,8 @@
    is read once and removed. The ticket is an untrusted hint and grants nothing.
    The grant is kept only for a join made at the screen (joinParticipant()),
    in sessionStorage. Codes are compared in ltiCanonCode() form. */
-let _ltiHandoff = null;        // { code, hint, grant } until the session is entered
-let _ltiPendingGrant = null;   // { code, grant } until the participant joins
+let _ltiHandoff = null;        // until the session is entered
+let _ltiPendingGrant = null;   // until the participant joins
 (function captureLtiHandoff() {
   try {
     const fragment = String(window.location.hash || "");
@@ -39,17 +39,17 @@ let _ltiPendingGrant = null;   // { code, grant } until the participant joins
     } catch (e) { _ltiHandoff = null; }
     window.history.replaceState(window.history.state, document.title,
       window.location.pathname + window.location.search);
-  } catch (e) { /* no history API: nothing more can be done */ }
+  } catch (e) {}
 })();
 
-/* Forget every LTI grant this tab holds. */
 function clearLtiGrants() {
   try {
     for (let i = sessionStorage.length - 1; i >= 0; i--) {
       const k = sessionStorage.key(i);
       if (k && k.indexOf(LTI_GRANT_PREFIX) === 0) sessionStorage.removeItem(k);
     }
-  } catch (e) { /* sessionStorage blocked: there is nothing stored */ }
+    delete document.body.dataset.ltiCompletion;
+  } catch (e) {}
 }
 
 /* Name into an EMPTY field only (.value). Returns true when a grant waits
@@ -79,6 +79,16 @@ function keepLtiGrant(code) {
   if (!g || g.code !== sanitizeCode(code)) return;
   clearLtiGrants();
   try { sessionStorage.setItem(ltiGrantKey(g.code), g.grant); } catch (e) {}
+}
+
+/* Report the post-test to the LMS when a grant is held (lti-complete.js). */
+function ltiReportCompletion() {
+  try {
+    if (!sessionStorage.getItem(ltiGrantKey(sessionNum))) return;
+    document.body.dataset.ltiCompletion = "pending";
+    const l = window.CanamedLoader;
+    if (myRoom && l && l.ensureLtiComplete) l.ensureLtiComplete().then(() => ltiCompleteRun()).catch(() => {});
+  } catch (e) {}
 }
 
 /* ===================== LOCAL TEST BACKEND ===================== */
@@ -3446,7 +3456,8 @@ function joinParticipant() {
     return;
   }
   joined = true;
-  keepLtiGrant(sessionNum);    // an LMS launch's completion grant, now confirmed
+  keepLtiGrant(sessionNum);
+  ltiReportCompletion();
   myYear = parseInt(el("year-input").value, 10);
   myEnglish = el("english-input").value;
   // pin the consent values to module-level state so the pool write + any
@@ -3881,7 +3892,7 @@ function _saveTestComplete(which, score) {
   const ref = _testRef(which);
   if (!ref) return Promise.resolve(false);
   return ref.update({ completedAt: serverNow(), score: score })
-    .then(() => true).catch(() => false);
+    .then(() => { if (which === "post") ltiReportCompletion(); return true; }).catch(() => false);
 }
 
 function _saveTestSkipped(which) {
@@ -4923,6 +4934,7 @@ function enterRoom(roomName, asAdmin) {
   if (refStage) teardownRoom();      // switching rooms: drop the old subscriptions
   isRoomAdmin = asAdmin;
   myRoom = roomName;
+  if (!asAdmin) ltiReportCompletion();
   roomStage = 0; viewStage = 0;
   firstStageFire = true;
   /* S2b-1 — clear the per-slot store too. Clearing only the pointer would
