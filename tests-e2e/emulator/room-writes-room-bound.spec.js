@@ -176,8 +176,9 @@ const TREES = [
    became owner-bound it is accepted only under a client id its writer owns —
    or, from a facilitator, under one that is nobody's. So `make(cid)` is given
    the MEMBER's id for the payload every participant below is tried with, and
-   the two facilitators write the same reply under an id bound to nobody (as
-   a facilitator's tab id is), each at a key of its own: over the member's
+   the two facilitators write the same reply under an id bound to nobody (the
+   rule's branch for a facilitator whose own id was never bound — the join
+   binds it since 2026-12-03, best-effort), each at a key of its own: over the member's
    reply they would be writing an entry that names a participant, which a
    facilitator may not (room-entries-author-bound.spec.js has that rule to
    itself). */

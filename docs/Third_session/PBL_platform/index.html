@@ -267,7 +267,7 @@
        Hidden by default; the entry script either reveals the splash (when an
        access code is configured and not yet entered) or, if there is no code
        to enforce, removes body.locked so the partnership lobby shows directly. -->
-  <section id="splash" class="splash hidden" aria-labelledby="splash-title">
+  <section id="splash" class="splash hidden" role="main" aria-labelledby="splash-title">
     <!-- Editorial masthead strip: names the partnership above the fold on
          both panels. Proper nouns, deliberately untranslated (same precedent
          as the footer credit line). -->
@@ -961,7 +961,10 @@
   </header>
 
   <!-- ============ LOBBY ============ -->
-  <section id="lobby">
+  <!-- role="main": the lobby is the page's main content while it shows, and
+       exactly one main landmark is visible at a time (keyboard-journey.spec.js);
+       the skip link targets it. -->
+  <section id="lobby" role="main">
     <div class="hero-aside" aria-hidden="true">
       <svg class="brand-mark" viewBox="0 0 100 100">
         <path class="arc-n" d="M32 18.8 A36 36 0 0 1 68 81.2" fill="none"
