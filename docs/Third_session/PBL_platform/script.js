@@ -2976,14 +2976,13 @@ function wireSkipLink() {
   link.dataset.wired = "1";
   link.addEventListener("click", (e) => {
     e.preventDefault();
-    // <main> landmarks share the contract that exactly one is visible at
-    // a time. .splash is a <section> but also a top-level surface; treat
-    // it the same way.
-    const mains = document.querySelectorAll("main, #splash");
+    // Exactly one main landmark is visible at a time (#splash and #lobby
+    // carry role=main; body.locked hides the lobby without .hidden).
+    const mains = document.querySelectorAll("main, [role=main]");
     let target = null;
     mains.forEach((node) => {
       if (target) return;
-      if (!node.classList.contains("hidden")) target = node;
+      if (!node.classList.contains("hidden") && node.getClientRects().length) target = node;
     });
     if (!target) return;
     // Make the landmark focusable for one keystroke without leaving a
@@ -11404,6 +11403,8 @@ function wireSplash() {
   // a code and crossed into the lobby — a real blocker for non-English
   // users at the very first screen they see.
   if (typeof wireLanguageSwitcher === "function") wireLanguageSwitcher();
+  // Same for the skip link: unwired, Enter on it did nothing on the splash.
+  if (typeof wireSkipLink === "function") wireSkipLink();
   // account paths (Google sign-in, profile setup, account dialog) get wired
   // up alongside the rest of the splash so a signed-out user can either
   // continue as a guest with the code or click "Sign in with Google"

@@ -208,7 +208,7 @@ a.wrapup-download-btn { display: inline-block; text-decoration: none; }
 
 .prompt-next {
   background: var(--primary);
-  color: #fff;
+  color: var(--on-primary);
   border: none;
   border-radius: var(--r-pill);
   padding: 7px 16px;
@@ -252,7 +252,7 @@ a.wrapup-download-btn { display: inline-block; text-decoration: none; }
 
 .prompt-done-cta {
   background: var(--primary);
-  color: #fff;
+  color: var(--on-primary);
   border: none;
   border-radius: var(--r-pill);
   padding: 8px 16px;
@@ -368,7 +368,7 @@ a.wrapup-download-btn { display: inline-block; text-decoration: none; }
 
 .phase-step.is-current .phase-step-num {
   background: var(--primary);
-  color: #fff;
+  color: var(--on-primary);
 }
 
 
@@ -796,7 +796,7 @@ a.wrapup-download-btn { display: inline-block; text-decoration: none; }
 
 .chart-tab.is-active {
   background: var(--primary);
-  color: #fff;
+  color: var(--on-primary);
   border-color: var(--primary);
   box-shadow: var(--sh-sm);
 }
@@ -1622,7 +1622,7 @@ a.wrapup-download-btn { display: inline-block; text-decoration: none; }
   font: inherit;
   font-weight: 700;
   font-size: 0.88rem;
-  color: var(--n-0, #fff);
+  color: var(--on-primary);
   background: var(--primary);
   border: none;
   padding: 9px 16px;
@@ -1753,7 +1753,7 @@ a.wrapup-download-btn { display: inline-block; text-decoration: none; }
 
 .rcol-tab.is-active {
   background: var(--primary);
-  color: #fff;
+  color: var(--on-primary);
   border-color: var(--primary);
   box-shadow: var(--sh-sm);
 }

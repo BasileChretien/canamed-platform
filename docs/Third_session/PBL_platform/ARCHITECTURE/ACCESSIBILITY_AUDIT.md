@@ -1,10 +1,13 @@
 # Accessibility Audit
 
-**Last Updated:** 2026-05-16
+**Last Updated:** 2026-12-03 (automated coverage extended: §1.3, §3.3;
+first audit 2026-05-16)
 **Scope:** CaNaMED PBL Platform (`docs/Third_session/PBL_platform/`)
 **Target conformance:** WCAG 2.1 Level AA
 **Key files:** `index.html`, `privacy.html`, `privacy-fr.html`, `privacy-ja.html`,
-`style.css`, `script.js`, `i18n.js`, `tests-e2e/a11y.spec.js`
+`style.css`, `script.js`, `i18n.js`, `tests-e2e/a11y.spec.js`,
+`tests-e2e/a11y-states.spec.js`, `tests-e2e/a11y-reduced-motion.spec.js`,
+`tests-e2e/keyboard-journey.spec.js`
 
 This document records the platform's accessibility posture as of the
 audit date, the automated checks now wired into CI, and the findings
@@ -20,16 +23,21 @@ review the relevant section here.
 
 | Tool | What it caught | Coverage |
 |------|----------------|----------|
-| `@axe-core/playwright` 4.x via Playwright `a11y` project | Programmatic WCAG 2.1 A + AA violations (axe-core ruleset `wcag2a, wcag2aa, wcag21a, wcag21aa`) | Splash (3 views), Privacy en/fr/ja, Lobby, Waiting room |
+| `@axe-core/playwright` 4.x via Playwright `a11y` project | Programmatic WCAG 2.1 A + AA violations (axe-core ruleset `wcag2a, wcag2aa, wcag21a, wcag21aa`) | See §1.3 for the full list of states (since 2026-12-03 it includes the in-room stages, dialogs and standalone pages) |
+| `tests-e2e/keyboard-journey.spec.js` (Playwright, desktop chromium + Pixel 7) | Keyboard-only join path, visible focus, focus order, skip link, one main landmark, dialog focus trap / Escape / focus return | Splash → lobby → waiting room; Start confirmation; account dialog + withdrawal confirmation |
+| `tests-e2e/a11y-reduced-motion.spec.js` (Playwright, `reducedMotion: "reduce"`) | Running animations and transitions longer than 0.01 s once a state has settled | Splash, lobby, waiting room, room stages 0/1/2, wrap-up, dashboard, account dialog |
 | Manual DOM review against the WCAG 2.1 AA checklist | Structural issues axe can not see (focus order, heading hierarchy, live-region semantics, target sizes, motion) | All screens via source-code review of `index.html` + `style.css` + `script.js` |
 | Keyboard-only walkthrough (visual, in the chromium dev tools) | Tab traversal, focus rings, skip-link behaviour | Splash + lobby + waiting room |
 | Spot computed-contrast checks (Chrome devtools + WebAIM formula by hand) | Colour pairs not flagged by axe (e.g. dynamic team chips) | Both `:root` and `[data-theme="dark"]` palettes |
 
 ### 1.2 What was NOT tested
 
-This audit is **partial** — the following must be performed by a
-human with real assistive technology before any future production
-cohort:
+This audit is **partial**. **As of 2026-12-03, none of the checks
+below has been done by a person**: no screen-reader session, no
+voice-control session, no 200% zoom pass and no 320 px reflow pass.
+Everything in §1.3 is automated. They must be performed by a human
+with real assistive technology before any future production cohort
+(RGAA / WCAG 2.1 AA conformance cannot be claimed without them):
 
 - **Screen readers**: VoiceOver (macOS / iOS), NVDA (Windows),
   JAWS (Windows), TalkBack (Android). The structural conformance
@@ -55,37 +63,66 @@ cohort:
 
 ### 1.3 Automated coverage
 
-`tests-e2e/a11y.spec.js` runs in CI on the `a11y` Playwright project
-(chromium engine) and asserts:
+Updated 2026-12-03. Every scan runs in CI on the `a11y` Playwright
+project (chromium engine) with the axe-core WCAG 2.1 A + AA tags and
+asserts:
 
-- **0** violations at impact `serious` or `critical` on each covered page.
+- **0** violations at impact `serious` or `critical` in each state.
 - Violations at impact `moderate` or `minor` are surfaced as test
   annotations (visible in the Playwright HTML report) but do not
   fail the build.
+- No axe rule is disabled. A node that has to be left out of one scan
+  is excluded by selector, with a reason and a follow-up link, and
+  listed under §3.3 "Known issues" (none at the moment).
 
-Pages covered:
+States scanned (`a11y.spec.js`):
 
-1. Splash — enter-code view (default landing)
-2. Splash — create-session view (facilitator flow)
-3. Splash — sign-in-with-Google view
-4. Privacy policy in English (`privacy.html`)
-5. Privacy policy in French (`privacy-fr.html`)
-6. Privacy policy in Japanese (`privacy-ja.html`)
-7. Lobby — after a participant enters a valid code
-8. Waiting room — after a participant joins (post-consent)
+1. Splash — enter-code, create-session and sign-in views
+2. Privacy policy (en / fr / ja)
+3. Lobby — after a participant enters a valid code
+4. Waiting room — after a participant joins
+5. Facilitator dashboard before Start
+6. Room view, stages 0-2 of the default session
+7. Splash and lobby in the dark and high-contrast themes
 
-Pages **not** covered by automated checks (require a logged-in
-admin context or a multi-participant stage advance, both of which
-would double E2E runtime):
+States scanned (`a11y-states.spec.js`, added 2026-12-03):
 
-- Admin dashboard (stage controls, presence panel, exports)
-- Room view stages 1..N (clinical case, decisions, discussion,
-  group answers, reference, Module B roleplay, wrap-up recap)
-- Session-ended screen + end-of-session questionnaire link
+8. The facilitator's Start confirmation `<dialog>`, scanned open
+9. Facilitator dashboard after Start, and at the wrap-up
+10. Module A chat, with one question asked and answered (stub patient)
+11. Module B, setup phase with a role picked, then the exchange phase
+12. Wrap-up with the post-test and survey cards; a post-test question;
+    the feedback survey form
+13. Room view stages 0, 1 (Module A) and 2 (Module B) in the dark theme
+14. Account dialog; the withdrawal confirmation and the deletion-request
+    confirmation opened from it (each scanned open)
+15. Teaching-session lobby (information notice instead of consent
+    boxes) and its "could not load this session's settings" state
+16. `compliance.html`, `verify.html` (empty and with a result),
+    `revisit.html` (a question, then answered), `healthcheck.html`,
+    `scenario-author.html`
 
-These screens are within scope for the manual audit (§4 below)
-and should join the automated suite incrementally as their
-selectors stabilise.
+Keyboard (`keyboard-journey.spec.js`, desktop chromium + mobile-android):
+from the splash, with Tab / Shift+Tab / Enter / Space / Escape and typed
+text only, a participant enters a code, fills the lobby and joins. It
+asserts a visible focus indicator (non-zero outline or a box-shadow) on
+every element focused, the visual order of the main path's controls,
+exactly one main landmark visible on the splash, lobby, waiting room and
+dashboard, a working skip link on each, and for the Start confirmation,
+the account dialog and the withdrawal confirmation inside it: focus moves
+in on open, Tab / Shift+Tab never reach an element outside, Escape closes
+the top dialog only, and focus returns to the opener. WebKit is not run
+(it does not Tab to buttons and links unless the OS preference is on).
+
+Reduced motion (`a11y-reduced-motion.spec.js`): with
+`prefers-reduced-motion: reduce` emulated, no animation is still running
+and no element (or `::before` / `::after`) has a transition longer than
+0.01 s once each state has settled (splash, lobby, waiting room, room
+stages 0/1/2, wrap-up, dashboard before and after Start, account dialog).
+
+Still **not** covered automatically: the session-ended screen, the
+branched-scenario stage, the scenario-author load modal, the high-contrast
+theme inside a room, and every assistive-technology check in §1.2.
 
 ---
 
@@ -112,9 +149,9 @@ PP = partial pass, F = fails, N/A = not applicable.
 | 1.4.12 | Text spacing | P | Custom line-height / letter-spacing applied; no text gets clipped when user stylesheets override. |
 | 1.4.13 | Content on hover/focus | P | No hover/focus tooltips that require dismissal. |
 | 2.1.1 | Keyboard | P | All controls are native `<button>` / `<input>` / `<a>`; no `div onclick`. |
-| 2.1.2 | No keyboard trap | P | No modal dialogs intercept Escape; the `<details>` privacy notice can be opened / closed by keyboard. |
+| 2.1.2 | No keyboard trap | P | Modal `<dialog>`s (account, confirmations) trap focus only while open and close on Escape, returning focus to the opener (`keyboard-journey.spec.js`). |
 | 2.1.4 | Character key shortcuts | N/A | No single-key shortcuts. |
-| 2.4.1 | Bypass blocks | P | `#skip-link` is the first focusable element on every page (visually hidden until focused). |
+| 2.4.1 | Bypass blocks | P | `#skip-link` is the first focusable element on every page (visually hidden until focused). Until 2026-12-03 it was not wired on the splash (Enter did nothing) and had no target on the lobby; fixed and covered by `keyboard-journey.spec.js`. |
 | 2.4.2 | Page titled | P | Every HTML file has a unique, descriptive `<title>`. |
 | 2.4.3 | Focus order | P | DOM order matches visual order. The dynamic show/hide of splash views (`hidden` attribute) preserves focus flow. |
 | 2.4.4 | Link purpose (in context) | P | All links have descriptive text; no "click here". |
@@ -185,6 +222,37 @@ where the long tail almost certainly lives — see §4 + §5.
 
 ---
 
+### 3.3 Findings of the 2026-12-03 coverage extension
+
+The new scans (§1.3, items 8-16), the keyboard journey and the
+reduced-motion check found the following. All were small and local and
+are fixed in the same change; nothing is excluded.
+
+| Rule / check | Where | Fix |
+|---|---|---|
+| axe `color-contrast` (serious) | Dark theme, room: active right-column tab (`.rcol-tab.is-active`), white on `--primary` #5cb8e8 = 2.2:1. The same white-on-`--primary` pattern was in 17 other rules (`.chart-tab.is-active`, `.prompt-next`, `.dec-lock`, `.next-step-actions button`, account Save, …) | Text on a `--primary` fill now uses `--on-primary` (white in light, #0e1620 in dark, 8:1+) in all 18 rules of `style.css` / `room.css` |
+| axe `color-contrast` (serious) | Dark theme, room: `.teams-btn` (e.g. `#pretest-start-btn`), `--nagoya-700` #1e6fb6 on the card = 3.1:1; the token is only ever used as a text colour | Dark `--nagoya-700` #1e6fb6 → #4fa8e0 (6.2:1 on the card, 5.6:1 on `--nagoya-50`) in `tokens.css` |
+| axe `label` (critical), `select-name` (critical) | `scenario-author.html`: every dynamic field (the "trio" text fields, id / points / module fields, the JSON preview) | Trio fields take their visible label as `aria-label`; each `.field-row` label is tied to its control (`labelFields()` after every render); the JSON preview is labelled by its heading |
+| axe `color-contrast` (serious) | `scenario-author.html` "+ add" buttons, `--meeting` on `--meeting-50` = 3.95:1 | Text in `--ink` (hover text `--card`) |
+| axe `color-contrast` (serious) | `healthcheck.html`: `code` chips 4.48:1; "Re-run all" white on orange 2.7:1 | Darker chip text; dark ink on the orange button (~6.7:1) |
+| Keyboard: skip link | Splash: `wireSkipLink()` only ran after a session was entered, so Enter on the skip link did nothing; lobby: the skip link had no `main` to go to | Wired from `wireSplash()`; `#splash` and `#lobby` carry `role="main"`, and the target is the one visible main landmark |
+| Reduced motion | Brand mark draw-on (`mark-draw`, `mark-heart`, 1.2 s incl. a scale) ran with reduced motion on | Added to the "no motion" list of the global reduced-motion block in `style.css` |
+
+Also added (no failure, defence in depth): `@media (prefers-reduced-motion:
+reduce)` blocks in `admin.css` and `modA-triage.css`, which animate but had
+none (the global block in `style.css` already covered them with
+`!important`). `branched.css` has no animation or transition, so it needs
+none.
+
+The white-on-`--nagoya-600` pair recorded in §4.3 does **not** fail in the
+light theme: `--nagoya-600` is #1763a6 there, 6.2:1 with white. The 3.0:1
+figure was the dark theme's #2e9fdf; the real dark-theme failures were the
+two rows above.
+
+**Known issues** (excluded node by node, with the axe rule id): none.
+
+---
+
 ## 4. Manual findings (not yet automated)
 
 The following are not blocking issues but are known gaps in the
@@ -192,9 +260,11 @@ audit. They are listed roughly in order of user-impact.
 
 ### 4.1 Keyboard navigation
 
-- **Skip-link** (`#skip-link`): correctly the first focusable element
-  and visually revealed on focus. Verified by Tab from page load on
-  splash, lobby, privacy.
+- **Skip-link** (`#skip-link`): the first focusable element and
+  visually revealed on focus. The 2026-05-16 note said it was verified
+  on the splash; it was not working there (never wired before a session
+  was entered) — fixed 2026-12-03 and now asserted by
+  `keyboard-journey.spec.js` on the splash, lobby and waiting room.
 - **Tab order**: matches DOM order on every screen reviewed. No
   positive `tabindex` values, so the natural order wins.
 - **Focus rings**: `:focus-visible` rule provides a 2px outline +
@@ -248,7 +318,7 @@ Light palette:
 | Muted text on card | `--muted` (#5b6b7a) | `--card` (white) | ~5.0:1 | Yes |
 | Muted text on sunk surface | `--muted` (#5b6b7a) | `--surface-sunk` (#f3f0e8) | ~4.88:1 | Yes (just) |
 | Session badge (this PR) | `--ok-strong` (#176b3a) | `--ok-50` (#e7f4ec) | ~5.1:1 | Yes |
-| Primary button text | white | `--nagoya-600` (#2e9fdf) | ~3.0:1 | Borderline; passes 3:1 non-text but is text-on-fill — recommend stronger primary or darker text |
+| Primary button text | white | `--nagoya-600` (#1763a6) | ~6.2:1 | Yes (corrected 2026-12-03: the earlier ~3.0:1 used the dark theme's #2e9fdf) |
 
 Dark palette:
 
@@ -257,18 +327,19 @@ Dark palette:
 | Body text | `--ink` (#f1eee6) | `--bg` (#0e1620) | ~14:1 | Yes |
 | Muted text on card | `--muted` (#b3ab99) | `--card` (#16202b) | ~7.7:1 | Yes |
 | Session badge | `--ok-strong` (#4ec57f) | `--ok-50` (#102a1d) | ~7.7:1 | Yes |
-
-The primary-button-text contrast is the next likely AA finding once
-the admin dashboard joins the automated sweep.
+| Text on a primary fill | `--on-primary` (#0e1620) | `--primary` (#5cb8e8) | ~8:1 | Yes (was white, 2.2:1, until 2026-12-03) |
+| `--nagoya-700` text | #4fa8e0 | `--card` (#16202b) | ~6.2:1 | Yes (was #1e6fb6, 3.1:1, until 2026-12-03) |
 
 ### 4.4 Reduced motion
 
-`prefers-reduced-motion: reduce` is honoured at the CSS level (7
-media-query blocks in `style.css`) and at the JS level
-(`script.js:reducedMotion()` gates the celebration confetti / toast
-animations). Verified by toggling the OS setting and exercising the
-splash + lobby + leaderboard score-update path. No animation runs
-when the preference is set.
+`prefers-reduced-motion: reduce` is honoured at the CSS level (a
+global block in `style.css` that zeroes every transition and stops the
+looping and moving animations, plus per-sheet blocks in `room.css`,
+`admin.css` and `modA-triage.css`) and at the JS level
+(`reducedMotion()` gates the celebration confetti / toast animations).
+View changes keep a 140 ms opacity cross-fade on purpose (no movement).
+Since 2026-12-03 `a11y-reduced-motion.spec.js` asserts it in CI; that
+check found the brand-mark draw-on still running (fixed, §3.3).
 
 ### 4.5 Forms
 
