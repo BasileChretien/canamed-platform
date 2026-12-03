@@ -232,3 +232,17 @@ test("the create form prefills the operator, never the facilitator's own univers
   assert.match(T.en["splash.create.controller-hint"], /own course activity/,
     "the hint no longer says when to replace the default");
 });
+
+test("the corrected controller statement was issued under a new notice version (PIS v13 or later)", () => {
+  /* Naming a different controller is a material change: a consent record
+     stamped v12 would point at a notice that named the two universities. */
+  const privacy = read(PLATFORM, "privacy.html");
+  assert.match(privacy, /data-controller-statement="operator-2026-12"/,
+    "the controller paragraph this test is about is gone");
+  const declared = [...privacy.matchAll(/PIS v(\d+)\s*(?:·|&middot;)/g)].map((m) => Number(m[1]));
+  assert.ok(declared.length > 0, "privacy.html declares no notice version");
+  for (const v of declared) assert.ok(v >= 13, "privacy.html still declares PIS v" + v);
+  const stamp = /const CONSENT_NOTICE_VERSION = "PIS-v(\d+)-/.exec(read(PLATFORM, "script.js"));
+  assert.ok(stamp && Number(stamp[1]) >= 13,
+    "consent records are still stamped with a version that named the universities as controllers");
+});
