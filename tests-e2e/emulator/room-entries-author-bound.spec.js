@@ -21,10 +21,13 @@
  *
  *   - an entry that carries its author — the four answer addresses, the two
  *     hypothesis addresses, replies — is written, changed and deleted by its
- *     author or by the session's facilitator. The author is the client id on
- *     the entry, bound to the writer's account by `clientMapping`: on the
- *     entry as it stands AND on the entry as written. Nothing the rule asked
- *     before is taken away: the room, the open session, the validators;
+ *     author. The author is the client id on the entry, bound to the writer's
+ *     account by `clientMapping`: on the entry as it stands AND on the entry
+ *     as written. The session's facilitator may delete any entry, and writes
+ *     its own under a client id that is nobody's (a facilitator's tab id is
+ *     bound to nobody) or its own — never under a participant's. Nothing the
+ *     rule asked before is taken away: the room, the open session, the
+ *     validators;
  *   - a locked-in decision is written once;
  *   - a deleted-answer record names a client id of its writer.
  *
@@ -44,6 +47,14 @@
  * sign an entry "Ana". The entry's client id is not Ana's unless the writer is
  * Ana's account. And an account is not a person: two tabs of one browser are
  * one account.
+ *
+ * AND ONE RESIDUAL WITH A TEST OF ITS OWN, the last in this file: a
+ * FACILITATOR's entries. The facilitator's tab id is bound to nobody, and a
+ * binding belongs to whoever writes it first — so a participant can bind the
+ * facilitator's id to their own account and is from then on the "author" of
+ * everything written under it. The repair is in the client (the facilitator's
+ * join binds its own id); that test runs the real facilitator join, and fails
+ * on the day it does.
  *
  * ── A denial here is never left to stand alone ──────────────────────────
  * Every refused write has its ALLOW: the same payload on the same path by the
@@ -250,10 +261,28 @@ for (const [tree, baseOf, secretsOf] of TREES) {
       expect(await tryWrite(fac, `${room}/${n.at("fac")}`, fromFac),
         `${n.name}: a facilitator writes one under its own, unbound, client id`).toBe("ALLOWED");
       expect(await dbReadAsOwner(`${room}/${n.at("fac")}`)).toEqual(fromFac);
-      /* …the same payload from the roommate is the forged entry again. */
+      /* …the same payload from the roommate is refused — WHILE THAT ID IS
+         BOUND TO NOBODY. Nothing stops the roommate binding it first; the last
+         test in this file makes that one write and pins what follows. */
       expectDenied(await tryWrite(mate.page, `${room}/${n.at("fac2")}`, fromFac),
-        `${n.name}: the facilitator's payload, from a participant`);
-      expect(await tryDelete(fac, own), `${n.name}: removed by the facilitator`).toBe("ALLOWED");
+        `${n.name}: the facilitator's payload, from a participant who has not bound the facilitator's id`);
+
+      /* A facilitator does not write as a participant. Under the author's id —
+         which is bound, and not to the facilitator — a new entry, the author's
+         text, and the facilitator's own entry handed over are all refused: the
+         export would say the author wrote them. (The allow legs: the entry
+         just above, under an id that is nobody's; and the delete below.) */
+      expectDenied(await tryWrite(fac, `${room}/${n.at("fac2")}`, n.make(authorCid, "posted by the facilitator")),
+        `${n.name}: posted by the facilitator under a participant's client id`);
+      expectDenied(await tryWrite(fac, `${own}/text`, "the author's entry, reworded by the facilitator"),
+        `${n.name}: a participant's entry rewritten by the facilitator, the participant's id left on it`);
+      expectDenied(await tryWrite(fac, `${room}/${n.at("fac")}/cid`, authorCid),
+        `${n.name}: the facilitator's own entry re-attributed to a participant`);
+      expect(await dbReadAsOwner(`${room}/${n.at("fac2")}`)).toBeNull();
+      expect(await dbReadAsOwner(own), `${n.name}: the author's entry is still the author's words`).toEqual(again);
+      expect((await dbReadAsOwner(`${room}/${n.at("fac")}`)).cid).toBe(FACILITATOR_CID);
+      /* Removing an entry is still the facilitator's to do — anybody's. */
+      expect(await tryDelete(fac, own), `${n.name}: a participant's entry removed by the facilitator`).toBe("ALLOWED");
       expect(await dbReadAsOwner(own)).toBeNull();
     }
 
@@ -272,6 +301,9 @@ for (const [tree, baseOf, secretsOf] of TREES) {
     expect(await dbReadAsOwner(`${log}/d1`)).toEqual(withdrawn);
     expect(await tryWrite(page, `${log}/d2`, record(FACILITATOR_CID)),
       "answersDeleted: a facilitator withdrawing its own answer, under its unbound client id").toBe("ALLOWED");
+    expectDenied(await tryWrite(page, `${log}/d3`, record(authorCid)),
+      "answersDeleted: a record naming a participant, from the facilitator");
+    expect(await dbReadAsOwner(`${log}/d3`)).toBeNull();
 
     /* ── a closed session takes none of it ─────────────────────────────────
        Unchanged; asserted because the clause sits in the same expression. The
@@ -453,3 +485,122 @@ for (const [tree, baseOf, secretsOf] of TREES) {
     for (const u of [member, neighbour]) await u.ctx.close();
   });
 }
+
+/* ── RESIDUAL: the facilitator's own entries ────────────────────────────────
+ * Everything above rests on one binding: a client id belongs to the account
+ * `clientMapping` names. A participant's join writes that binding before
+ * anything else. A FACILITATOR's join does not (joinAdmin() claims membership
+ * and nothing more), so the id on a facilitator's entries is bound to nobody —
+ * and a binding nobody holds is given to the first account that writes it.
+ * The id is no secret: it is on every entry the facilitator wrote.
+ *
+ * So a participant binds the facilitator's id to their own account, and the
+ * rules then read them as the author of the facilitator's entries: they may
+ * rewrite them, delete them, and post new ones under that id. And the
+ * facilitator's own next entry under its id is REFUSED, because the id is now
+ * somebody else's and a facilitator does not write under a participant's.
+ *
+ * Not new: before the author clause every entry was every roommate's. And not
+ * closable in the rules: an entry carries no uid, and the rule on a binding
+ * sees an id and a claimant — not who has been using the id. THE REPAIR IS IN
+ * THE CLIENT: the facilitator's join binds its own id, as the participant's
+ * does (claimClientMapping() in joinAdmin(), script.js). The second half of
+ * this test shows the rules already hold for an id bound that way.
+ *
+ * THIS TEST FAILS WHEN THAT LANDS — at the line marked (1), which reads the
+ * REAL facilitator join's binding and expects none. Then: the lines marked
+ * RESIDUAL below become refusals (the participant's binding write first, and
+ * so each write after it), and the facilitator's second reply is allowed.
+ * Flip them; do not delete them.
+ */
+test("RESIDUAL: a facilitator's client id is bound to nobody, so a participant can take it — and is then the author of the facilitator's entries", async ({ page, browser }) => {
+  test.setTimeout(180_000);
+  page.on("dialog", d => { try { d.accept(); } catch (_) {} });
+
+  /* The real facilitator: a session created and joined through the form. */
+  await page.goto("/");
+  await page.locator("#splash-go-create").click();
+  await page.locator("#splash-create-name").fill("Emu Fac");
+  await page.locator("#splash-create-label").fill("author-bound");
+  await page.locator("#splash-create-pass").fill("emu-room-pw");
+  await page.locator("#splash-create-submit").click();
+  const codeNode = page.locator("#splash-shown-code");
+  await expect(codeNode).toHaveText(/^[A-Z0-9]{3}-[A-Z0-9]{3}$/i, { timeout: 20_000 });
+  const code = (await codeNode.textContent()).trim();
+  const base = await page.evaluate((c) => oPath(sanitizeCode(c)), code);
+  await page.locator("#splash-go-admin").click();
+  await expect(page.locator("#admin-app")).toBeVisible({ timeout: 15_000 });
+  const facUid = await page.evaluate(() => firebase.auth().currentUser.uid);
+  const facCid = await page.evaluate(() => clientId);
+  expect(facCid, "the facilitator's tab has a client id").toMatch(/^c[0-9a-f]{16}$/);
+  expect(await dbReadAsOwner(`${base}/creatorUid`), "the facilitator is the session's creator").toBe(facUid);
+
+  /* (1) THE CLIENT FACT. The facilitator has joined, and its id is bound to
+     nobody. If this is no longer null, the facilitator's join binds its id:
+     the residual is repaired — flip the RESIDUAL lines below. */
+  expect(await dbReadAsOwner(`${base}/clientMapping/${facCid}`),
+    "RESIDUAL (1): the facilitator's join binds no client id").toBeNull();
+
+  const mate = await someone(browser);
+  expect(mate.uid).not.toBe(facUid);
+  const mateCid = await claimRoom(mate.page, base, "Room 1", mate.uid);
+  expect(mateCid).not.toBe(facCid);
+
+  const replies = `${base}/rooms/Room 1/answerReplies/e1`;
+  const reply = (cid, text) => ({ text, by: "Emu Fac", cid, at: Date.now(), stance: "support" });
+  const fromFac = reply(facCid, "from the facilitator");
+  expect(await tryWrite(page, `${replies}/fromFac`, fromFac),
+    "the facilitator replies under its own tab id, as openCounterBullet() does").toBe("ALLOWED");
+
+  /* While the id is nobody's, the rule holds. */
+  expectDenied(await tryWrite(mate.page, `${replies}/fromFac/text`, "rewritten by a participant"),
+    "the facilitator's reply rewritten by a participant, before the id is taken");
+  expectDenied(await tryDelete(mate.page, `${replies}/fromFac`), "…or deleted");
+  expectDenied(await tryWrite(mate.page, `${replies}/forged`, reply(facCid, "posted as the facilitator")),
+    "…or a new one posted under the facilitator's id");
+  expect(await dbReadAsOwner(`${replies}/fromFac`)).toEqual(fromFac);
+
+  /* RESIDUAL: the one write the rules cannot refuse. */
+  expect(await tryWrite(mate.page, `${base}/clientMapping/${facCid}`, mate.uid),
+    "RESIDUAL: a participant binds the facilitator's client id to their own account").toBe("ALLOWED");
+  expect(await dbReadAsOwner(`${base}/clientMapping/${facCid}`)).toBe(mate.uid);
+
+  /* RESIDUAL: …and what it buys. */
+  expect(await tryWrite(mate.page, `${replies}/fromFac/text`, "rewritten by a participant"),
+    "RESIDUAL: the facilitator's reply rewritten by the participant who took its id").toBe("ALLOWED");
+  expect((await dbReadAsOwner(`${replies}/fromFac`)).text).toBe("rewritten by a participant");
+  expect(await tryWrite(mate.page, `${replies}/forged`, reply(facCid, "posted as the facilitator")),
+    "RESIDUAL: a new reply posted under the facilitator's id").toBe("ALLOWED");
+  /* RESIDUAL: the facilitator's own id is now a participant's, and a
+     facilitator does not write under a participant's id. */
+  expectDenied(await tryWrite(page, `${replies}/second`, reply(facCid, "the facilitator's second reply")),
+    "RESIDUAL: the facilitator's next reply under its own id, once a participant holds the id");
+  expect(await dbReadAsOwner(`${replies}/second`)).toBeNull();
+  /* Not part of the residual: a facilitator still removes any entry… */
+  expect(await tryDelete(page, `${replies}/forged`), "the facilitator removes the forged reply").toBe("ALLOWED");
+  /* RESIDUAL: …and so does the participant, of the facilitator's. */
+  expect(await tryDelete(mate.page, `${replies}/fromFac`),
+    "RESIDUAL: the facilitator's reply deleted by the participant who took its id").toBe("ALLOWED");
+
+  /* ── THE REPAIRED STATE, on an id the facilitator bound first ────────────
+     What the client repair amounts to, written by hand: the binding, then the
+     entry. The same participant, the same three writes, and the binding
+     itself — all refused. The rules need no change for it. */
+  const boundCid = "cfacboundfirst";
+  expect(await tryWrite(page, `${base}/clientMapping/${boundCid}`, facUid),
+    "the facilitator binds an id to its own account").toBe("ALLOWED");
+  const safe = reply(boundCid, "from the facilitator, under a bound id");
+  expect(await tryWrite(page, `${replies}/safe`, safe),
+    "…and replies under it: an id bound to the writer").toBe("ALLOWED");
+  expectDenied(await tryWrite(mate.page, `${base}/clientMapping/${boundCid}`, mate.uid),
+    "a participant binding an id that is already the facilitator's");
+  expectDenied(await tryWrite(mate.page, `${replies}/safe/text`, "rewritten by a participant"),
+    "the facilitator's reply rewritten by a participant");
+  expectDenied(await tryDelete(mate.page, `${replies}/safe`), "…or deleted");
+  expectDenied(await tryWrite(mate.page, `${replies}/forged2`, reply(boundCid, "posted as the facilitator")),
+    "…or a new one posted under the facilitator's bound id");
+  expect(await dbReadAsOwner(`${replies}/safe`)).toEqual(safe);
+  expect(await dbReadAsOwner(`${base}/clientMapping/${boundCid}`)).toBe(facUid);
+
+  await mate.ctx.close();
+});

@@ -21,13 +21,24 @@
  *
  * THE RULE NOW — one clause appended to each of the seven, in both trees:
  *
- *     (  the writer is the session's facilitator
+ *     (  (   the writer is the session's facilitator
+ *         && the entry as written names nobody's id, or the writer's
+ *                                                     (or is a delete)  )
  *     || (   the entry as it stands is the writer's   (or does not exist)
  *         && the entry as written is the writer's     (or is a delete)  )  )
  *
  * where "is the writer's" is `clientMapping/<cid> == auth.uid`: the write-once
- * binding of a client id to an account that the room claim already rests on.
- * Nothing is taken away from what each rule had.
+ * binding of a client id to an account that the room claim already rests on,
+ * and "nobody's" is an id with no binding. Nothing is taken away from what
+ * each rule had.
+ *
+ * THE FACILITATOR HALF IS NARROW ON PURPOSE. A facilitator removes any entry,
+ * and writes its own under its tab's id — which is bound to nobody, because
+ * the facilitator's join binds none. It does not write an entry that names a
+ * participant's id: with a bare "or the facilitator" anybody who proved the
+ * session password could post as a student, or rewrite a student's answer
+ * and leave the student's id on it, and the export would say the student
+ * wrote it. No client path does either (asserted below).
  *
  * It is in `.write`, and has to be: a delete runs no `.validate`, so a clause
  * there would have stopped a forged entry and left every real one deletable.
@@ -47,6 +58,20 @@
  * true, these say which rule to look at again.
  *
  * WHAT THIS DOES NOT SAY.
+ *   - RESIDUAL — that a FACILITATOR's entry is the facilitator's. Its tab id is
+ *     bound to nobody, a binding is claimed by whoever writes it first, and
+ *     the id is on every entry the facilitator wrote (and in its room claim,
+ *     which the session's members can read). A participant can bind it to
+ *     their own account; the rule then takes them for the author of those
+ *     entries, lets them post more under that id — and refuses the
+ *     facilitator's own next entry under it, since the id is now somebody
+ *     else's. Not new with this rule (before it, every entry was every
+ *     roommate's), and not closable in the rules: an entry carries no uid, and
+ *     the binding's rule sees an id and a claimant, not who has been using the
+ *     id. The repair is in the client — the facilitator's join binds its own
+ *     id, as the participant's does. The last test of this file pins the
+ *     client fact, and fails when that lands; the emulator spec pins what the
+ *     rules then let a participant do, and says which lines to flip.
  *   - That `by` is the writer's name. It is a display name the participant
  *     typed when joining; nothing binds it, and two participants may share
  *     one. The identity on an entry is `cid`.
@@ -91,9 +116,15 @@ function facilitatorOf(node, p) {
     "cuts the facilitator predicate out of it: " + stage);
   return stage.slice(head.length, stage.length - tail.length);
 }
-const ownsCid = (p, snap) => p + ".child('clientMapping').child(" + snap + ".child('cid').val()).val() == auth.uid";
-const authorOrFacilitator = (node, p) => "((" + facilitatorOf(node, p) + ") || ((!data.exists() || " +
-  ownsCid(p, "data") + ") && (!newData.exists() || " + ownsCid(p, "newData") + ")))";
+const bindingOf = (p, snap) => p + ".child('clientMapping').child(" + snap + ".child('cid').val())";
+const ownsCid = (p, snap) => bindingOf(p, snap) + ".val() == auth.uid";
+/* The facilitator half: a delete, or an entry under an id that is nobody's or
+   the writer's own. */
+const facilitatorHalf = (node, p) => "((" + facilitatorOf(node, p) + ") && (!newData.exists() || !" +
+  bindingOf(p, "newData") + ".exists() || " + ownsCid(p, "newData") + "))";
+const authorHalf = (p) => "((!data.exists() || " + ownsCid(p, "data") + ") && (!newData.exists() || " +
+  ownsCid(p, "newData") + "))";
+const authorOrFacilitator = (node, p) => "(" + facilitatorHalf(node, p) + " || " + authorHalf(p) + ")";
 
 /* What each node asked before, and still asks. */
 const inRoom = (node, p) => "auth != null && " + closedOf(p) + " && " + roomClaim(p);
@@ -139,8 +170,9 @@ test("the author is the client id on the entry, bound to the writer's account �
        deletes an entry (a delete has no new data); with only the `data` half
        a peer posts one under somebody else's id; with an OR between them
        either half alone lets the other through. */
-    assert.ok(clause.includes("(!data.exists() || " + ownsCid(p, "data") + ") && (!newData.exists() || " +
-      ownsCid(p, "newData") + ")"), label);
+    assert.ok(clause.endsWith(" || " + authorHalf(p) + ")"), label);
+    assert.strictEqual(authorHalf(p), "((!data.exists() || " + ownsCid(p, "data") + ") && (!newData.exists() || " +
+      ownsCid(p, "newData") + "))", label);
     /* The binding is the one the room claim rests on: written once, to the
        writer's own uid, by anyone for an id nobody holds yet. If it stops
        being write-once an id can be taken over, and with it every entry. */
@@ -214,12 +246,35 @@ test("a locked-in decision is written once, by a participant of the room", () =>
   }
 });
 
-test("a deleted-answer record names a client id of its writer, or comes from the facilitator", () => {
+test("a facilitator writes under an id that is nobody's or its own — never a participant's — and may always delete", () => {
+  for (const [label, node, p] of TREES) {
+    /* The three ways through the facilitator half, in this order: a delete;
+       an unbound id (the facilitator's own tab, whose join binds none); an id
+       bound to the writer (a facilitator who had joined as a participant in
+       the same tab). An id bound to SOMEBODY ELSE is none of the three. */
+    assert.strictEqual(facilitatorHalf(node, p),
+      "((" + facilitatorOf(node, p) + ") && (!newData.exists() || !" + p +
+      ".child('clientMapping').child(newData.child('cid').val()).exists() || " + p +
+      ".child('clientMapping').child(newData.child('cid').val()).val() == auth.uid))", label);
+    for (const [where] of ENTRIES) {
+      const w = at(node, where)[".write"];
+      assert.ok(w.includes(" && " + "(" + facilitatorHalf(node, p) + " || "),
+        `${label}/rooms/$roomId/${where}: the facilitator half is not the narrow one`);
+      /* …and nowhere in the rule does the facilitator's title stand alone
+         next to the author half: that was the bare "or the facilitator". */
+      assert.ok(!w.includes("(" + facilitatorOf(node, p) + ") || ((!data.exists()"),
+        `${label}/rooms/$roomId/${where}: a facilitator may write an entry under any client id`);
+    }
+  }
+});
+
+test("a deleted-answer record names a client id of its writer, or the facilitator's unbound one", () => {
   for (const [label, node, p] of TREES) {
     const e = node.rooms.$roomId.answersDeleted.$pushId;
+    const binding = p + ".child('clientMapping').child(newData.val())";
     assert.strictEqual(e.cid[".validate"],
-      "newData.isString() && newData.val().length <= 64 && (" + p +
-      ".child('clientMapping').child(newData.val()).val() == auth.uid || (" + facilitatorOf(node, p) + "))",
+      "newData.isString() && newData.val().length <= 64 && (" + binding + ".val() == auth.uid || ((" +
+      facilitatorOf(node, p) + ") && !" + binding + ".exists()))",
       `${label}/answersDeleted/$pushId/cid`);
     /* A validator is enough here, and only here: the record is append-only
        (`!data.exists()`), so there is no delete for a validator to miss. */
@@ -264,17 +319,52 @@ test("that client id is bound to the account before the participant can reach a 
   assert.match(code(bodyOf(SCRIPT, "ownClientId")), /clientId = mintClientId\(\)/);
 });
 
-test("a facilitator's client id is never bound — which is why the clause has a facilitator half", () => {
+test("no facilitator path writes an entry that carries somebody else's client id", () => {
+  /* What the narrow facilitator half refuses — an entry written or rewritten
+     by a facilitator under a participant's id — is something no client code
+     does. The dashboard and the export tools write none of these nodes at
+     all; inside a room a facilitator has the participant's own functions,
+     which send the tab's id (asserted above) and offer edit and delete on the
+     tab's own entries only (asserted below). */
+  for (const [name, src] of [["script-admin.js", ADMIN], ["admin-tools.js", read("admin-tools.js")]]) {
+    assert.doesNotMatch(code(src), /refAnswers|refHypotheses|refAnswerReplies|answerReplies|answersDeleted|\/hypotheses|answers\//,
+      `${name} now reaches an answers, hypotheses or replies node: does it write an entry under a participant's id?`);
+  }
+  /* Every write to those nodes, in the one file that makes any: three
+     creates, the edit's two child writes and the two deletes. */
+  const script = code(SCRIPT);
+  assert.strictEqual(count(script, /refAnswers\[moduleKey\]\.(push|child)\(/g), 3, "answers: a new writer");
+  assert.strictEqual(count(script, /refHypotheses\.(push|child|set|update)\(/g), 2, "hypotheses: a new writer");
+  assert.strictEqual(count(script, /refAnswerReplies\.(push|child|set|update)\(/g), 1, "replies: a new writer");
+  assert.strictEqual(count(script, /answersDeleted"\)\)\.push\(/g), 1, "the deleted-answers log: a new writer");
+});
+
+test("RESIDUAL: a facilitator's client id is never bound — so the clause has a facilitator half, and the id can be taken", () => {
   /* The facilitator's join claims membership and nothing else; inside the
      first room it opens it holds a claim (the claim rule's facilitator
      branch) and is shown the room's own controls. An answer it writes there
      carries an id with no binding. Without the facilitator half that write —
-     allowed until now — would be refused. If the facilitator's join starts
-     binding its id, the half is still needed for "or the session's
-     facilitator may remove an entry"; look again before narrowing it. */
+     allowed before the author clause existed — would be refused.
+
+     THE RESIDUAL (see the header). An id with no binding can be bound by
+     anybody, so a participant can take the facilitator's and be its
+     "author". The repair is here, in the client: bind the id in the
+     facilitator's join. WHEN THAT LANDS THIS ASSERTION FAILS, and it is
+     meant to: then flip the lines marked RESIDUAL in
+     tests-e2e/emulator/room-entries-author-bound.spec.js (the participant's
+     binding write becomes a refusal, and with it everything after it), and
+     keep the facilitator half — "an unbound id" stops being the usual way
+     through it and "the writer's own" takes over, and a facilitator must
+     still be able to remove an entry. */
   const client = code(SCRIPT) + code(ADMIN);
   assert.strictEqual(count(client, /\bclaimClientMapping\(\)/g), 2,
-    "claimClientMapping() is called somewhere new (expected: its definition, and the participant join)");
+    "claimClientMapping() is called somewhere new (expected: its definition, and the participant join). " +
+    "If the facilitator's join now binds its client id, the residual is closed in the client: " +
+    "flip the RESIDUAL lines in tests-e2e/emulator/room-entries-author-bound.spec.js");
+  assert.match(code(bodyOf(SCRIPT, "joinAdmin")), /claimMembership\("admin"\)/,
+    "joinAdmin() body not captured — the check below would pass on nothing");
+  assert.doesNotMatch(code(bodyOf(SCRIPT, "joinAdmin")), /claimClientMapping|clientMapping/,
+    "the facilitator's join now touches clientMapping: see the message above");
   for (const name of ["addAnswer", "initHypotheses", "openCounterBullet"]) {
     const body = code(bodyOf(SCRIPT, name));
     assert.ok(body.length > 200, `${name}() body not captured — the check below would pass on nothing`);

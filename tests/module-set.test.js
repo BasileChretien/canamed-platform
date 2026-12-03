@@ -255,7 +255,7 @@ test("M4d: answers/moduleBranched is declared in BOTH trees and HARDENED", () =>
        to be a conjunct: an `||` there would make the room gate optional. */
     const gate = "auth != null && !" + root + ".child('closed').exists() && " +
       root + ".child('roomOf').child(auth.uid).child('room').val() == $roomId";
-    const authorClause = " && ((" + root + ".child('adminPasswordHash').exists() && ";
+    const authorClause = " && (((" + root + ".child('adminPasswordHash').exists() && ";
     assert.ok(e[".write"].startsWith(gate + authorClause),
       label + ": exact write predicate (authed AND not closed AND a member of THIS room), " +
       "then AND the author clause: " + e[".write"]);

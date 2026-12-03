@@ -107,15 +107,18 @@ const sessionClaim = (p) => p + ".child('roomOf').child(auth.uid).exists()";
 const whoInSession = (node, p) => "(" + sessionClaim(p) + " || (" + facilitatorOf(node, p) + "))";
 
 /* A reply carries its author (`cid`), and since replies became owner-bound a
-   THIRD clause follows the two above on that one node: the facilitator, or
+   THIRD clause follows the two above on that one node: the facilitator
+   (writing under a client id that is nobody's or its own, or deleting), or
    the reply's author — the client id on the entry as it stands, and on the
    entry as written, both bound to the writer by `clientMapping`. It is pinned
    whole, with the client facts it rests on, in
    tests/room-entries-author-bound.test.js; it is rebuilt here so that this
    pin stays whole. Appended: nothing above is taken away, and a facilitator
    with no claim on the room still writes one. */
-const ownsCid = (p, snap) => p + ".child('clientMapping').child(" + snap + ".child('cid').val()).val() == auth.uid";
-const authorOrFacilitator = (node, p) => "((" + facilitatorOf(node, p) + ") || ((!data.exists() || " +
+const bindingOf = (p, snap) => p + ".child('clientMapping').child(" + snap + ".child('cid').val())";
+const ownsCid = (p, snap) => bindingOf(p, snap) + ".val() == auth.uid";
+const authorOrFacilitator = (node, p) => "(((" + facilitatorOf(node, p) + ") && (!newData.exists() || !" +
+  bindingOf(p, "newData") + ".exists() || " + ownsCid(p, "newData") + ")) || ((!data.exists() || " +
   ownsCid(p, "data") + ") && (!newData.exists() || " + ownsCid(p, "newData") + ")))";
 
 /* What each of the seven carried before, and still carries: the clause is
