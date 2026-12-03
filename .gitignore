@@ -72,3 +72,6 @@ ethics/
 proxy/dist/
 proxy/*.zip
 hf-patient-proxy.zip
+
+# Deployment zip of lti/ (see lti/README.md)
+lti-gateway.zip
