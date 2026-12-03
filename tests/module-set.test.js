@@ -247,11 +247,21 @@ test("M4d: answers/moduleBranched is declared in BOTH trees and HARDENED", () =>
     const root = label === "sessions"
       ? "root.child('sessions').child($sessionId)"
       : "root.child('orgs').child($orgSlug).child('sessions').child($sessionId)";
-    assert.strictEqual(
-      e[".write"],
-      "auth != null && !" + root + ".child('closed').exists() && " +
-      root + ".child('roomOf').child(auth.uid).child('room').val() == $roomId",
-      label + ": exact write predicate (authed AND not closed AND a member of THIS room)");
+    /* …AND, since answers became their author's, the entry's author or the
+       facilitator. That clause is built and pinned whole — for every node that
+       carries it, in both trees — in tests/room-entries-author-bound.test.js.
+       Here it is cut off the end, so that what this test has always pinned
+       (the gate in front of it) is still compared exactly, and it is checked
+       to be a conjunct: an `||` there would make the room gate optional. */
+    const gate = "auth != null && !" + root + ".child('closed').exists() && " +
+      root + ".child('roomOf').child(auth.uid).child('room').val() == $roomId";
+    const authorClause = " && ((" + root + ".child('adminPasswordHash').exists() && ";
+    assert.ok(e[".write"].startsWith(gate + authorClause),
+      label + ": exact write predicate (authed AND not closed AND a member of THIS room), " +
+      "then AND the author clause: " + e[".write"]);
+    assert.ok(e[".write"].endsWith(
+      "(!newData.exists() || " + root + ".child('clientMapping').child(newData.child('cid').val()).val() == auth.uid)))"),
+      label + ": the write predicate must end with the author clause: " + e[".write"]);
     assert.strictEqual(e.$other[".validate"], false,
       label + ": unknown entry fields must be rejected ($other sentinel)");
     // Every field the client actually writes must be declared, or the $other

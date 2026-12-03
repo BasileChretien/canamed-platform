@@ -171,7 +171,11 @@ const TREES = [
    payload stamped once for the whole test would, on a slow run, be refused to
    the member for its age — failing the allow leg with a message about the
    gate. `key` is for the two nodes whose last segment is an id the writer
-   picks. */
+   picks. `make(cid)` is given the client id of the room's MEMBER: a reply
+   carries its author, and since replies became owner-bound it is accepted
+   only under an id its writer owns — or from the facilitator, which is how
+   the two facilitators below land the member's payload unchanged
+   (room-entries-author-bound.spec.js has that rule to itself). */
 const SIX_OF_THE_SEVEN = [
   { name: "teamName", path: () => "teamName", make: () => "Team Alpha" },
   { name: "roleplayRound", path: () => "roleplayRound", make: () => 2 },
@@ -180,7 +184,7 @@ const SIX_OF_THE_SEVEN = [
   { name: "moduleA/revealed/<item>", path: () => "moduleA/revealed/history:0",
     make: () => ({ by: "Room One", at: Date.now() }) },
   { name: "answerReplies/<entry>/<reply>", path: (key) => "answerReplies/e1/" + (key || "r1"),
-    make: () => ({ text: "a counter-point", by: "Room One", cid: "c-room-one", at: Date.now(), stance: "disagree" }) },
+    make: (cid) => ({ text: "a counter-point", by: "Room One", cid, at: Date.now(), stance: "disagree" }) },
   /* Write-once: each writer needs an id of its own. */
   { name: "events/<id>", path: (key) => "events/" + (key || "ev1"), appendOnly: true,
     make: () => ({ kind: "reveal", by: "Room One", at: Date.now(), payload: "{\"itemId\":\"history:0\"}" }) }
@@ -206,7 +210,7 @@ for (const [tree, baseOf, secretsOf] of TREES) {
     const uids = [creatorUid, member.uid, neighbour.uid, stranger.uid, cofac.uid];
     expect(new Set(uids).size, "five DISTINCT users, or every verdict below is about somebody else").toBe(5);
 
-    await claimRoom(member.page, base, "Room 1", member.uid);
+    const memberCid = await claimRoom(member.page, base, "Room 1", member.uid);
     await claimRoom(neighbour.page, base, "Room 2", neighbour.uid);
     expect(await tryWrite(cofac.page, `${secretsOf(id)}/proof/${cofac.uid}`, HEX_C),
       "the co-facilitator proves the password").toBe("ALLOWED");
@@ -225,7 +229,7 @@ for (const [tree, baseOf, secretsOf] of TREES) {
 
     for (const spec of SIX_OF_THE_SEVEN) {
       /* One payload object for this node, for every identity below. */
-      const node = { name: spec.name, path: spec.path, appendOnly: spec.appendOnly, payload: spec.make() };
+      const node = { name: spec.name, path: spec.path, appendOnly: spec.appendOnly, payload: spec.make(memberCid) };
       const at = `${room}/${node.path()}`;
 
       /* ── refused: no claim at all, and a claim on ANOTHER room ─────────── */

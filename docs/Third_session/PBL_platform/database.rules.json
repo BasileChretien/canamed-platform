@@ -361,7 +361,7 @@
                   },
                   "hypotheses": {
                     "$entryId":     {
-                      ".write": "auth != null && !root.child('sessions').child($sessionId).child('closed').exists() && root.child('sessions').child($sessionId).child('roomOf').child(auth.uid).child('room').val() == $roomId",
+                      ".write": "auth != null && !root.child('sessions').child($sessionId).child('closed').exists() && root.child('sessions').child($sessionId).child('roomOf').child(auth.uid).child('room').val() == $roomId && ((root.child('sessions').child($sessionId).child('adminPasswordHash').exists() && (root.child('sessions').child($sessionId).child('creatorUid').val() == auth.uid || root.child('adminSecrets').child($sessionId).child('hash').exists() && root.child('adminSecrets').child($sessionId).child('proof').child(auth.uid).val() == root.child('adminSecrets').child($sessionId).child('hash').val())) || ((!data.exists() || root.child('sessions').child($sessionId).child('clientMapping').child(data.child('cid').val()).val() == auth.uid) && (!newData.exists() || root.child('sessions').child($sessionId).child('clientMapping').child(newData.child('cid').val()).val() == auth.uid)))",
                       ".validate": "newData.val() == null || newData.hasChildren(['text','by','cid','at'])",
                       "text": {
                         ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 1000"
@@ -428,7 +428,7 @@
               },
               "hypotheses": {
                 "$entryId": {
-                  ".write": "auth != null && !root.child('sessions').child($sessionId).child('closed').exists() && root.child('sessions').child($sessionId).child('roomOf').child(auth.uid).child('room').val() == $roomId",
+                  ".write": "auth != null && !root.child('sessions').child($sessionId).child('closed').exists() && root.child('sessions').child($sessionId).child('roomOf').child(auth.uid).child('room').val() == $roomId && ((root.child('sessions').child($sessionId).child('adminPasswordHash').exists() && (root.child('sessions').child($sessionId).child('creatorUid').val() == auth.uid || root.child('adminSecrets').child($sessionId).child('hash').exists() && root.child('adminSecrets').child($sessionId).child('proof').child(auth.uid).val() == root.child('adminSecrets').child($sessionId).child('hash').val())) || ((!data.exists() || root.child('sessions').child($sessionId).child('clientMapping').child(data.child('cid').val()).val() == auth.uid) && (!newData.exists() || root.child('sessions').child($sessionId).child('clientMapping').child(newData.child('cid').val()).val() == auth.uid)))",
                   ".validate": "newData.val() == null || (newData.child('text').isString() && newData.child('text').val().length > 0 && newData.child('text').val().length <= 200 && newData.child('by').isString() && newData.child('by').val().length <= 40 && newData.child('cid').isString() && newData.child('at').isNumber() && newData.child('at').val() <= now + 5000 && newData.child('at').val() >= now - 1800000 && (!newData.hasChild('university') || (newData.child('university').isString() && newData.child('university').val().length <= 40)))"
                 }
               }
@@ -457,7 +457,7 @@
                   ".validate": "$slot.matches(/^[1-9]$/)",
 
                     "$entryId":     {
-                      ".write": "auth != null && !root.child('sessions').child($sessionId).child('closed').exists() && root.child('sessions').child($sessionId).child('roomOf').child(auth.uid).child('room').val() == $roomId",
+                      ".write": "auth != null && !root.child('sessions').child($sessionId).child('closed').exists() && root.child('sessions').child($sessionId).child('roomOf').child(auth.uid).child('room').val() == $roomId && ((root.child('sessions').child($sessionId).child('adminPasswordHash').exists() && (root.child('sessions').child($sessionId).child('creatorUid').val() == auth.uid || root.child('adminSecrets').child($sessionId).child('hash').exists() && root.child('adminSecrets').child($sessionId).child('proof').child(auth.uid).val() == root.child('adminSecrets').child($sessionId).child('hash').val())) || ((!data.exists() || root.child('sessions').child($sessionId).child('clientMapping').child(data.child('cid').val()).val() == auth.uid) && (!newData.exists() || root.child('sessions').child($sessionId).child('clientMapping').child(newData.child('cid').val()).val() == auth.uid)))",
                       ".validate": "newData.val() == null || newData.hasChildren(['text','by','cid','at'])",
                       "text": {
                         ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 1000"
@@ -490,7 +490,7 @@
               },
               "moduleA": {
                 "$entryId": {
-                  ".write": "auth != null && !root.child('sessions').child($sessionId).child('closed').exists() && root.child('sessions').child($sessionId).child('roomOf').child(auth.uid).child('room').val() == $roomId",
+                  ".write": "auth != null && !root.child('sessions').child($sessionId).child('closed').exists() && root.child('sessions').child($sessionId).child('roomOf').child(auth.uid).child('room').val() == $roomId && ((root.child('sessions').child($sessionId).child('adminPasswordHash').exists() && (root.child('sessions').child($sessionId).child('creatorUid').val() == auth.uid || root.child('adminSecrets').child($sessionId).child('hash').exists() && root.child('adminSecrets').child($sessionId).child('proof').child(auth.uid).val() == root.child('adminSecrets').child($sessionId).child('hash').val())) || ((!data.exists() || root.child('sessions').child($sessionId).child('clientMapping').child(data.child('cid').val()).val() == auth.uid) && (!newData.exists() || root.child('sessions').child($sessionId).child('clientMapping').child(newData.child('cid').val()).val() == auth.uid)))",
                   ".validate": "newData.val() == null || newData.hasChildren(['text','by','cid','at'])",
                   "text": {
                     ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 1000"
@@ -522,7 +522,7 @@
               },
               "moduleB": {
                 "$entryId": {
-                  ".write": "auth != null && !root.child('sessions').child($sessionId).child('closed').exists() && root.child('sessions').child($sessionId).child('roomOf').child(auth.uid).child('room').val() == $roomId",
+                  ".write": "auth != null && !root.child('sessions').child($sessionId).child('closed').exists() && root.child('sessions').child($sessionId).child('roomOf').child(auth.uid).child('room').val() == $roomId && ((root.child('sessions').child($sessionId).child('adminPasswordHash').exists() && (root.child('sessions').child($sessionId).child('creatorUid').val() == auth.uid || root.child('adminSecrets').child($sessionId).child('hash').exists() && root.child('adminSecrets').child($sessionId).child('proof').child(auth.uid).val() == root.child('adminSecrets').child($sessionId).child('hash').val())) || ((!data.exists() || root.child('sessions').child($sessionId).child('clientMapping').child(data.child('cid').val()).val() == auth.uid) && (!newData.exists() || root.child('sessions').child($sessionId).child('clientMapping').child(newData.child('cid').val()).val() == auth.uid)))",
                   ".validate": "newData.val() == null || newData.hasChildren(['text','by','cid','at'])",
                   "text": {
                     ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 1000"
@@ -554,7 +554,7 @@
               },
               "moduleBranched": {
                 "$entryId": {
-                  ".write": "auth != null && !root.child('sessions').child($sessionId).child('closed').exists() && root.child('sessions').child($sessionId).child('roomOf').child(auth.uid).child('room').val() == $roomId",
+                  ".write": "auth != null && !root.child('sessions').child($sessionId).child('closed').exists() && root.child('sessions').child($sessionId).child('roomOf').child(auth.uid).child('room').val() == $roomId && ((root.child('sessions').child($sessionId).child('adminPasswordHash').exists() && (root.child('sessions').child($sessionId).child('creatorUid').val() == auth.uid || root.child('adminSecrets').child($sessionId).child('hash').exists() && root.child('adminSecrets').child($sessionId).child('proof').child(auth.uid).val() == root.child('adminSecrets').child($sessionId).child('hash').val())) || ((!data.exists() || root.child('sessions').child($sessionId).child('clientMapping').child(data.child('cid').val()).val() == auth.uid) && (!newData.exists() || root.child('sessions').child($sessionId).child('clientMapping').child(newData.child('cid').val()).val() == auth.uid)))",
                   ".validate": "newData.val() == null || newData.hasChildren(['text','by','cid','at'])",
                   "text": {
                     ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 1000"
@@ -602,7 +602,7 @@
                   ".validate": "newData.isNumber() && newData.val() <= now + 5000 && newData.val() >= now - 1800000"
                 },
                 "cid": {
-                  ".validate": "newData.isString() && newData.val().length <= 64"
+                  ".validate": "newData.isString() && newData.val().length <= 64 && (root.child('sessions').child($sessionId).child('clientMapping').child(newData.val()).val() == auth.uid || (root.child('sessions').child($sessionId).child('adminPasswordHash').exists() && (root.child('sessions').child($sessionId).child('creatorUid').val() == auth.uid || root.child('adminSecrets').child($sessionId).child('hash').exists() && root.child('adminSecrets').child($sessionId).child('proof').child(auth.uid).val() == root.child('adminSecrets').child($sessionId).child('hash').val())))"
                 },
                 "bulletKey": {
                   ".validate": "newData.isString() && newData.val().length <= 40"
@@ -624,7 +624,7 @@
                   }
                 },
                 "committed": {
-                  ".write": "auth != null && !root.child('sessions').child($sessionId).child('closed').exists() && root.child('sessions').child($sessionId).child('roomOf').child(auth.uid).child('room').val() == $roomId",
+                  ".write": "auth != null && !root.child('sessions').child($sessionId).child('closed').exists() && !data.exists() && root.child('sessions').child($sessionId).child('roomOf').child(auth.uid).child('room').val() == $roomId",
                   ".validate": "newData.val() == null || (newData.hasChildren(['choice','at']) && newData.child('choice').isNumber() && newData.child('choice').val() >= 0 && newData.child('choice').val() <= 9 && newData.child('at').isNumber())"
                 }
               }
@@ -632,7 +632,7 @@
             "answerReplies": {
               "$entryId": {
                 "$replyId": {
-                  ".write": "auth != null && !root.child('sessions').child($sessionId).child('closed').exists() && (root.child('sessions').child($sessionId).child('roomOf').child(auth.uid).child('room').val() == $roomId || (root.child('sessions').child($sessionId).child('adminPasswordHash').exists() && (root.child('sessions').child($sessionId).child('creatorUid').val() == auth.uid || root.child('adminSecrets').child($sessionId).child('hash').exists() && root.child('adminSecrets').child($sessionId).child('proof').child(auth.uid).val() == root.child('adminSecrets').child($sessionId).child('hash').val())))",
+                  ".write": "auth != null && !root.child('sessions').child($sessionId).child('closed').exists() && (root.child('sessions').child($sessionId).child('roomOf').child(auth.uid).child('room').val() == $roomId || (root.child('sessions').child($sessionId).child('adminPasswordHash').exists() && (root.child('sessions').child($sessionId).child('creatorUid').val() == auth.uid || root.child('adminSecrets').child($sessionId).child('hash').exists() && root.child('adminSecrets').child($sessionId).child('proof').child(auth.uid).val() == root.child('adminSecrets').child($sessionId).child('hash').val()))) && ((root.child('sessions').child($sessionId).child('adminPasswordHash').exists() && (root.child('sessions').child($sessionId).child('creatorUid').val() == auth.uid || root.child('adminSecrets').child($sessionId).child('hash').exists() && root.child('adminSecrets').child($sessionId).child('proof').child(auth.uid).val() == root.child('adminSecrets').child($sessionId).child('hash').val())) || ((!data.exists() || root.child('sessions').child($sessionId).child('clientMapping').child(data.child('cid').val()).val() == auth.uid) && (!newData.exists() || root.child('sessions').child($sessionId).child('clientMapping').child(newData.child('cid').val()).val() == auth.uid)))",
                   ".validate": "newData.val() == null || (newData.child('text').isString() && newData.child('text').val().length > 0 && newData.child('text').val().length <= 400 && newData.child('by').isString() && newData.child('by').val().length <= 40 && newData.child('cid').isString() && newData.child('at').isNumber() && newData.child('at').val() <= now + 5000 && newData.child('at').val() >= now - 1800000 && (!newData.hasChild('stance') || (newData.child('stance').isString() && (newData.child('stance').val() == 'disagree' || newData.child('stance').val() == 'support'))))"
                 }
               }
@@ -1219,7 +1219,7 @@
                       },
                       "hypotheses": {
                         "$entryId":     {
-                          ".write": "auth != null && !root.child('orgs').child($orgSlug).child('sessions').child($sessionId).child('closed').exists() && root.child('orgs').child($orgSlug).child('sessions').child($sessionId).child('roomOf').child(auth.uid).child('room').val() == $roomId",
+                          ".write": "auth != null && !root.child('orgs').child($orgSlug).child('sessions').child($sessionId).child('closed').exists() && root.child('orgs').child($orgSlug).child('sessions').child($sessionId).child('roomOf').child(auth.uid).child('room').val() == $roomId && ((root.child('orgs').child($orgSlug).child('sessions').child($sessionId).child('adminPasswordHash').exists() && (root.child('orgs').child($orgSlug).child('sessions').child($sessionId).child('creatorUid').val() == auth.uid || root.child('adminSecrets').child('orgs').child($orgSlug).child($sessionId).child('hash').exists() && root.child('adminSecrets').child('orgs').child($orgSlug).child($sessionId).child('proof').child(auth.uid).val() == root.child('adminSecrets').child('orgs').child($orgSlug).child($sessionId).child('hash').val())) || ((!data.exists() || root.child('orgs').child($orgSlug).child('sessions').child($sessionId).child('clientMapping').child(data.child('cid').val()).val() == auth.uid) && (!newData.exists() || root.child('orgs').child($orgSlug).child('sessions').child($sessionId).child('clientMapping').child(newData.child('cid').val()).val() == auth.uid)))",
                           ".validate": "newData.val() == null || newData.hasChildren(['text','by','cid','at'])",
                           "text": {
                             ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 1000"
@@ -1286,7 +1286,7 @@
                   },
                   "hypotheses": {
                     "$entryId": {
-                      ".write": "auth != null && !root.child('orgs').child($orgSlug).child('sessions').child($sessionId).child('closed').exists() && root.child('orgs').child($orgSlug).child('sessions').child($sessionId).child('roomOf').child(auth.uid).child('room').val() == $roomId",
+                      ".write": "auth != null && !root.child('orgs').child($orgSlug).child('sessions').child($sessionId).child('closed').exists() && root.child('orgs').child($orgSlug).child('sessions').child($sessionId).child('roomOf').child(auth.uid).child('room').val() == $roomId && ((root.child('orgs').child($orgSlug).child('sessions').child($sessionId).child('adminPasswordHash').exists() && (root.child('orgs').child($orgSlug).child('sessions').child($sessionId).child('creatorUid').val() == auth.uid || root.child('adminSecrets').child('orgs').child($orgSlug).child($sessionId).child('hash').exists() && root.child('adminSecrets').child('orgs').child($orgSlug).child($sessionId).child('proof').child(auth.uid).val() == root.child('adminSecrets').child('orgs').child($orgSlug).child($sessionId).child('hash').val())) || ((!data.exists() || root.child('orgs').child($orgSlug).child('sessions').child($sessionId).child('clientMapping').child(data.child('cid').val()).val() == auth.uid) && (!newData.exists() || root.child('orgs').child($orgSlug).child('sessions').child($sessionId).child('clientMapping').child(newData.child('cid').val()).val() == auth.uid)))",
                       ".validate": "newData.val() == null || (newData.child('text').isString() && newData.child('text').val().length > 0 && newData.child('text').val().length <= 200 && newData.child('by').isString() && newData.child('by').val().length <= 40 && newData.child('cid').isString() && newData.child('at').isNumber() && newData.child('at').val() <= now + 5000 && newData.child('at').val() >= now - 1800000 && (!newData.hasChild('university') || (newData.child('university').isString() && newData.child('university').val().length <= 40)))"
                     }
                   }
@@ -1315,7 +1315,7 @@
                       ".validate": "$slot.matches(/^[1-9]$/)",
 
                         "$entryId":     {
-                          ".write": "auth != null && !root.child('orgs').child($orgSlug).child('sessions').child($sessionId).child('closed').exists() && root.child('orgs').child($orgSlug).child('sessions').child($sessionId).child('roomOf').child(auth.uid).child('room').val() == $roomId",
+                          ".write": "auth != null && !root.child('orgs').child($orgSlug).child('sessions').child($sessionId).child('closed').exists() && root.child('orgs').child($orgSlug).child('sessions').child($sessionId).child('roomOf').child(auth.uid).child('room').val() == $roomId && ((root.child('orgs').child($orgSlug).child('sessions').child($sessionId).child('adminPasswordHash').exists() && (root.child('orgs').child($orgSlug).child('sessions').child($sessionId).child('creatorUid').val() == auth.uid || root.child('adminSecrets').child('orgs').child($orgSlug).child($sessionId).child('hash').exists() && root.child('adminSecrets').child('orgs').child($orgSlug).child($sessionId).child('proof').child(auth.uid).val() == root.child('adminSecrets').child('orgs').child($orgSlug).child($sessionId).child('hash').val())) || ((!data.exists() || root.child('orgs').child($orgSlug).child('sessions').child($sessionId).child('clientMapping').child(data.child('cid').val()).val() == auth.uid) && (!newData.exists() || root.child('orgs').child($orgSlug).child('sessions').child($sessionId).child('clientMapping').child(newData.child('cid').val()).val() == auth.uid)))",
                           ".validate": "newData.val() == null || newData.hasChildren(['text','by','cid','at'])",
                           "text": {
                             ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 1000"
@@ -1348,7 +1348,7 @@
                   },
                   "moduleA": {
                     "$entryId": {
-                      ".write": "auth != null && !root.child('orgs').child($orgSlug).child('sessions').child($sessionId).child('closed').exists() && root.child('orgs').child($orgSlug).child('sessions').child($sessionId).child('roomOf').child(auth.uid).child('room').val() == $roomId",
+                      ".write": "auth != null && !root.child('orgs').child($orgSlug).child('sessions').child($sessionId).child('closed').exists() && root.child('orgs').child($orgSlug).child('sessions').child($sessionId).child('roomOf').child(auth.uid).child('room').val() == $roomId && ((root.child('orgs').child($orgSlug).child('sessions').child($sessionId).child('adminPasswordHash').exists() && (root.child('orgs').child($orgSlug).child('sessions').child($sessionId).child('creatorUid').val() == auth.uid || root.child('adminSecrets').child('orgs').child($orgSlug).child($sessionId).child('hash').exists() && root.child('adminSecrets').child('orgs').child($orgSlug).child($sessionId).child('proof').child(auth.uid).val() == root.child('adminSecrets').child('orgs').child($orgSlug).child($sessionId).child('hash').val())) || ((!data.exists() || root.child('orgs').child($orgSlug).child('sessions').child($sessionId).child('clientMapping').child(data.child('cid').val()).val() == auth.uid) && (!newData.exists() || root.child('orgs').child($orgSlug).child('sessions').child($sessionId).child('clientMapping').child(newData.child('cid').val()).val() == auth.uid)))",
                       ".validate": "newData.val() == null || newData.hasChildren(['text','by','cid','at'])",
                       "text": {
                         ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 1000"
@@ -1380,7 +1380,7 @@
                   },
                   "moduleB": {
                     "$entryId": {
-                      ".write": "auth != null && !root.child('orgs').child($orgSlug).child('sessions').child($sessionId).child('closed').exists() && root.child('orgs').child($orgSlug).child('sessions').child($sessionId).child('roomOf').child(auth.uid).child('room').val() == $roomId",
+                      ".write": "auth != null && !root.child('orgs').child($orgSlug).child('sessions').child($sessionId).child('closed').exists() && root.child('orgs').child($orgSlug).child('sessions').child($sessionId).child('roomOf').child(auth.uid).child('room').val() == $roomId && ((root.child('orgs').child($orgSlug).child('sessions').child($sessionId).child('adminPasswordHash').exists() && (root.child('orgs').child($orgSlug).child('sessions').child($sessionId).child('creatorUid').val() == auth.uid || root.child('adminSecrets').child('orgs').child($orgSlug).child($sessionId).child('hash').exists() && root.child('adminSecrets').child('orgs').child($orgSlug).child($sessionId).child('proof').child(auth.uid).val() == root.child('adminSecrets').child('orgs').child($orgSlug).child($sessionId).child('hash').val())) || ((!data.exists() || root.child('orgs').child($orgSlug).child('sessions').child($sessionId).child('clientMapping').child(data.child('cid').val()).val() == auth.uid) && (!newData.exists() || root.child('orgs').child($orgSlug).child('sessions').child($sessionId).child('clientMapping').child(newData.child('cid').val()).val() == auth.uid)))",
                       ".validate": "newData.val() == null || newData.hasChildren(['text','by','cid','at'])",
                       "text": {
                         ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 1000"
@@ -1412,7 +1412,7 @@
                   },
                   "moduleBranched": {
                     "$entryId": {
-                      ".write": "auth != null && !root.child('orgs').child($orgSlug).child('sessions').child($sessionId).child('closed').exists() && root.child('orgs').child($orgSlug).child('sessions').child($sessionId).child('roomOf').child(auth.uid).child('room').val() == $roomId",
+                      ".write": "auth != null && !root.child('orgs').child($orgSlug).child('sessions').child($sessionId).child('closed').exists() && root.child('orgs').child($orgSlug).child('sessions').child($sessionId).child('roomOf').child(auth.uid).child('room').val() == $roomId && ((root.child('orgs').child($orgSlug).child('sessions').child($sessionId).child('adminPasswordHash').exists() && (root.child('orgs').child($orgSlug).child('sessions').child($sessionId).child('creatorUid').val() == auth.uid || root.child('adminSecrets').child('orgs').child($orgSlug).child($sessionId).child('hash').exists() && root.child('adminSecrets').child('orgs').child($orgSlug).child($sessionId).child('proof').child(auth.uid).val() == root.child('adminSecrets').child('orgs').child($orgSlug).child($sessionId).child('hash').val())) || ((!data.exists() || root.child('orgs').child($orgSlug).child('sessions').child($sessionId).child('clientMapping').child(data.child('cid').val()).val() == auth.uid) && (!newData.exists() || root.child('orgs').child($orgSlug).child('sessions').child($sessionId).child('clientMapping').child(newData.child('cid').val()).val() == auth.uid)))",
                       ".validate": "newData.val() == null || newData.hasChildren(['text','by','cid','at'])",
                       "text": {
                         ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 1000"
@@ -1460,7 +1460,7 @@
                       ".validate": "newData.isNumber() && newData.val() <= now + 5000 && newData.val() >= now - 1800000"
                     },
                     "cid": {
-                      ".validate": "newData.isString() && newData.val().length <= 64"
+                      ".validate": "newData.isString() && newData.val().length <= 64 && (root.child('orgs').child($orgSlug).child('sessions').child($sessionId).child('clientMapping').child(newData.val()).val() == auth.uid || (root.child('orgs').child($orgSlug).child('sessions').child($sessionId).child('adminPasswordHash').exists() && (root.child('orgs').child($orgSlug).child('sessions').child($sessionId).child('creatorUid').val() == auth.uid || root.child('adminSecrets').child('orgs').child($orgSlug).child($sessionId).child('hash').exists() && root.child('adminSecrets').child('orgs').child($orgSlug).child($sessionId).child('proof').child(auth.uid).val() == root.child('adminSecrets').child('orgs').child($orgSlug).child($sessionId).child('hash').val())))"
                     },
                     "bulletKey": {
                       ".validate": "newData.isString() && newData.val().length <= 40"
@@ -1482,7 +1482,7 @@
                       }
                     },
                     "committed": {
-                      ".write": "auth != null && !root.child('orgs').child($orgSlug).child('sessions').child($sessionId).child('closed').exists() && root.child('orgs').child($orgSlug).child('sessions').child($sessionId).child('roomOf').child(auth.uid).child('room').val() == $roomId",
+                      ".write": "auth != null && !root.child('orgs').child($orgSlug).child('sessions').child($sessionId).child('closed').exists() && !data.exists() && root.child('orgs').child($orgSlug).child('sessions').child($sessionId).child('roomOf').child(auth.uid).child('room').val() == $roomId",
                       ".validate": "newData.val() == null || (newData.hasChildren(['choice','at']) && newData.child('choice').isNumber() && newData.child('choice').val() >= 0 && newData.child('choice').val() <= 9 && newData.child('at').isNumber())"
                     }
                   }
@@ -1490,7 +1490,7 @@
                 "answerReplies": {
                   "$entryId": {
                     "$replyId": {
-                      ".write": "auth != null && !root.child('orgs').child($orgSlug).child('sessions').child($sessionId).child('closed').exists() && (root.child('orgs').child($orgSlug).child('sessions').child($sessionId).child('roomOf').child(auth.uid).child('room').val() == $roomId || (root.child('orgs').child($orgSlug).child('sessions').child($sessionId).child('adminPasswordHash').exists() && (root.child('orgs').child($orgSlug).child('sessions').child($sessionId).child('creatorUid').val() == auth.uid || root.child('adminSecrets').child('orgs').child($orgSlug).child($sessionId).child('hash').exists() && root.child('adminSecrets').child('orgs').child($orgSlug).child($sessionId).child('proof').child(auth.uid).val() == root.child('adminSecrets').child('orgs').child($orgSlug).child($sessionId).child('hash').val())))",
+                      ".write": "auth != null && !root.child('orgs').child($orgSlug).child('sessions').child($sessionId).child('closed').exists() && (root.child('orgs').child($orgSlug).child('sessions').child($sessionId).child('roomOf').child(auth.uid).child('room').val() == $roomId || (root.child('orgs').child($orgSlug).child('sessions').child($sessionId).child('adminPasswordHash').exists() && (root.child('orgs').child($orgSlug).child('sessions').child($sessionId).child('creatorUid').val() == auth.uid || root.child('adminSecrets').child('orgs').child($orgSlug).child($sessionId).child('hash').exists() && root.child('adminSecrets').child('orgs').child($orgSlug).child($sessionId).child('proof').child(auth.uid).val() == root.child('adminSecrets').child('orgs').child($orgSlug).child($sessionId).child('hash').val()))) && ((root.child('orgs').child($orgSlug).child('sessions').child($sessionId).child('adminPasswordHash').exists() && (root.child('orgs').child($orgSlug).child('sessions').child($sessionId).child('creatorUid').val() == auth.uid || root.child('adminSecrets').child('orgs').child($orgSlug).child($sessionId).child('hash').exists() && root.child('adminSecrets').child('orgs').child($orgSlug).child($sessionId).child('proof').child(auth.uid).val() == root.child('adminSecrets').child('orgs').child($orgSlug).child($sessionId).child('hash').val())) || ((!data.exists() || root.child('orgs').child($orgSlug).child('sessions').child($sessionId).child('clientMapping').child(data.child('cid').val()).val() == auth.uid) && (!newData.exists() || root.child('orgs').child($orgSlug).child('sessions').child($sessionId).child('clientMapping').child(newData.child('cid').val()).val() == auth.uid)))",
                       ".validate": "newData.val() == null || (newData.child('text').isString() && newData.child('text').val().length > 0 && newData.child('text').val().length <= 400 && newData.child('by').isString() && newData.child('by').val().length <= 40 && newData.child('cid').isString() && newData.child('at').isNumber() && newData.child('at').val() <= now + 5000 && newData.child('at').val() >= now - 1800000 && (!newData.hasChild('stance') || (newData.child('stance').isString() && (newData.child('stance').val() == 'disagree' || newData.child('stance').val() == 'support'))))"
                     }
                   }
