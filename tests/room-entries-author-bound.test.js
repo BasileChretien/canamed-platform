@@ -33,9 +33,10 @@
  * each rule had.
  *
  * THE FACILITATOR HALF IS NARROW ON PURPOSE. A facilitator removes any entry,
- * and writes its own under its tab's id — which is bound to nobody, because
- * the facilitator's join binds none. It does not write an entry that names a
- * participant's id: with a bare "or the facilitator" anybody who proved the
+ * and writes its own under its tab's id — which its join binds to its own
+ * account (claimFacilitator(), since 2026-12-03; until then it was bound to
+ * nobody, see below). It does not write an entry that names a participant's
+ * id: with a bare "or the facilitator" anybody who proved the
  * session password could post as a student, or rewrite a student's answer
  * and leave the student's id on it, and the export would say the student
  * wrote it. No client path does either (asserted below).
@@ -58,20 +59,23 @@
  * true, these say which rule to look at again.
  *
  * WHAT THIS DOES NOT SAY.
- *   - RESIDUAL — that a FACILITATOR's entry is the facilitator's. Its tab id is
- *     bound to nobody, a binding is claimed by whoever writes it first, and
- *     the id is on every entry the facilitator wrote (and in its room claim,
- *     which the session's members can read). A participant can bind it to
- *     their own account; the rule then takes them for the author of those
- *     entries, lets them post more under that id — and refuses the
- *     facilitator's own next entry under it, since the id is now somebody
- *     else's. Not new with this rule (before it, every entry was every
- *     roommate's), and not closable in the rules: an entry carries no uid, and
- *     the binding's rule sees an id and a claimant, not who has been using the
- *     id. The repair is in the client — the facilitator's join binds its own
- *     id, as the participant's does. The last test of this file pins the
- *     client fact, and fails when that lands; the emulator spec pins what the
- *     rules then let a participant do, and says which lines to flip.
+ *   - That an entry under an id NOBODY bound is anybody's but a facilitator's
+ *     to keep. A binding is claimed by whoever writes it first, and an entry
+ *     shows its id to the room. Until 2026-12-03 that was every facilitator's
+ *     entry: the facilitator's join bound no id, so a participant could bind
+ *     the facilitator's to their own account, be taken for the author of its
+ *     entries, post more under it — and the facilitator's own next entry under
+ *     it was refused. Not closable in the rules (an entry carries no uid; the
+ *     binding's rule sees an id and a claimant, not who has been using the
+ *     id), so it was closed in the client: every way into the dashboard binds
+ *     the tab's id first, and an id somebody else already holds is replaced by
+ *     a fresh one (the tests under "the facilitator's id" below; the emulator
+ *     spec runs the real join against a participant trying to take the id).
+ *     WHAT IS LEFT: the binding is best-effort, like the participant's. A
+ *     facilitator whose binding did not land (the write failed and the join
+ *     went on) writes under an unbound id — the rule's "nobody's" branch is
+ *     there for exactly that — and so did every facilitator before this
+ *     change, in a session still open: those entries can still be taken.
  *   - That `by` is the writer's name. It is a display name the participant
  *     typed when joining; nothing binds it, and two participants may share
  *     one. The identity on an entry is `cid`.
@@ -249,9 +253,10 @@ test("a locked-in decision is written once, by a participant of the room", () =>
 test("a facilitator writes under an id that is nobody's or its own — never a participant's — and may always delete", () => {
   for (const [label, node, p] of TREES) {
     /* The three ways through the facilitator half, in this order: a delete;
-       an unbound id (the facilitator's own tab, whose join binds none); an id
-       bound to the writer (a facilitator who had joined as a participant in
-       the same tab). An id bound to SOMEBODY ELSE is none of the three. */
+       an unbound id (a facilitator's tab whose binding did not land — the
+       join binds it, best-effort); an id bound to the writer (the
+       facilitator's own tab, since its join binds it). An id bound to
+       SOMEBODY ELSE is none of the three. */
     assert.strictEqual(facilitatorHalf(node, p),
       "((" + facilitatorOf(node, p) + ") && (!newData.exists() || !" + p +
       ".child('clientMapping').child(newData.child('cid').val()).exists() || " + p +
@@ -312,11 +317,19 @@ test("that client id is bound to the account before the participant can reach a 
   assert.match(code(bodyOf(SCRIPT, "claimClientMapping")),
     /db\.ref\(sPath\("clientMapping\/" \+ clientId\)\)[\s\S]*ref\.set\(currentUser\.uid\)/,
     "claimClientMapping() no longer binds clientMapping/<clientId> to the account");
-  /* The id changes in one place after load, and that place is ahead of the
-     binding in the chain above. */
-  assert.strictEqual(count(code(SCRIPT), /\bclientId = mintClientId\(\)/g), 2,
+  /* The id changes in two places after load. One is ahead of the binding in
+     the chain above; the other is the binding itself, replacing an id it
+     found in somebody else's hands and binding the new one at once (the
+     facilitator's join — tested by running it, below). */
+  assert.strictEqual(count(code(SCRIPT), /\bclientId = mintClientId\(\)/g), 3,
     "clientId is assigned somewhere new: is it bound before an entry is written under it?");
   assert.match(code(bodyOf(SCRIPT, "ownClientId")), /clientId = mintClientId\(\)/);
+  assert.match(code(bodyOf(SCRIPT, "claimClientMapping")),
+    /if \(!fresh \|\| snap\.val\(\) === currentUser\.uid\) return;\s*clientId = mintClientId\(\);\s*return again\(\);/,
+    "claimClientMapping() no longer binds the id it mints, or mints one without being asked to");
+  assert.match(code(bodyOf(SCRIPT, "claimClientMapping")),
+    /const again = \(\) => \(fresh \? claimClientMapping\(fresh - 1\) : undefined\);/,
+    "claimClientMapping() no longer counts its second looks down: on a closed session it would never stop");
 });
 
 test("no facilitator path writes an entry that carries somebody else's client id", () => {
@@ -339,38 +352,154 @@ test("no facilitator path writes an entry that carries somebody else's client id
   assert.strictEqual(count(script, /answersDeleted"\)\)\.push\(/g), 1, "the deleted-answers log: a new writer");
 });
 
-test("RESIDUAL: a facilitator's client id is never bound — so the clause has a facilitator half, and the id can be taken", () => {
-  /* The facilitator's join claims membership and nothing else; inside the
-     first room it opens it holds a claim (the claim rule's facilitator
-     branch) and is shown the room's own controls. An answer it writes there
-     carries an id with no binding. Without the facilitator half that write —
-     allowed before the author clause existed — would be refused.
+/* ── the facilitator's id ────────────────────────────────────────────────
+ * Until 2026-12-03 the test here was titled "RESIDUAL" and asserted that the
+ * facilitator's join touched no binding. It does now; these say how, and the
+ * emulator spec says what a participant is refused because of it. */
 
-     THE RESIDUAL (see the header). An id with no binding can be bound by
-     anybody, so a participant can take the facilitator's and be its
-     "author". The repair is here, in the client: bind the id in the
-     facilitator's join. WHEN THAT LANDS THIS ASSERTION FAILS, and it is
-     meant to: then flip the lines marked RESIDUAL in
-     tests-e2e/emulator/room-entries-author-bound.spec.js (the participant's
-     binding write becomes a refusal, and with it everything after it), and
-     keep the facilitator half — "an unbound id" stops being the usual way
-     through it and "the writer's own" takes over, and a facilitator must
-     still be able to remove an entry. */
-  const client = code(SCRIPT) + code(ADMIN);
-  assert.strictEqual(count(client, /\bclaimClientMapping\(\)/g), 2,
-    "claimClientMapping() is called somewhere new (expected: its definition, and the participant join). " +
-    "If the facilitator's join now binds its client id, the residual is closed in the client: " +
-    "flip the RESIDUAL lines in tests-e2e/emulator/room-entries-author-bound.spec.js");
-  assert.match(code(bodyOf(SCRIPT, "joinAdmin")), /claimMembership\("admin"\)/,
-    "joinAdmin() body not captured — the check below would pass on nothing");
-  assert.doesNotMatch(code(bodyOf(SCRIPT, "joinAdmin")), /claimClientMapping|clientMapping/,
-    "the facilitator's join now touches clientMapping: see the message above");
+test("the facilitator's id: every way a tab becomes a facilitator binds its client id, before the dashboard", () => {
+  const script = code(SCRIPT);
+  const client = script + code(ADMIN);
+  /* One helper: membership first (the binding's read rule asks for it), then
+     the binding, with the count that replaces an id somebody else holds. Two
+     looks after the first is what a lost race needs: the write is refused;
+     the id is seen to be somebody's and replaced; the new one is bound. */
+  assert.match(code(bodyOf(SCRIPT, "claimFacilitator")),
+    /return claimMembership\(roleStr\)\.then\(\(\) => claimClientMapping\(2\)\);/,
+    "claimFacilitator() no longer claims membership and then binds the tab's id");
+  /* A tab is made a facilitator in two functions, one per role, and in each
+     the helper is called after the role is taken and its promise is waited
+     for before the dashboard is entered. The dashboard is where the id is
+     first shown to anybody: a room claim (openRoomAsAdmin() → enterRoom()),
+     then an entry. */
+  const MAKERS = [
+    ["admin", "joinAdmin",
+      /Promise\.all\(\[adminChunks, claimFacilitator\("admin"\)\]\)\.then\(\(\) => \{[\s\S]*?return _enterAdminAppLazy\(restore\);/],
+    ["superadmin", "joinSuperAdmin",
+      /Promise\.all\(\[[\s\S]*?claimFacilitator\("superadmin"\)\s*\]\)\.then\(\(\) => _enterAdminAppLazy\(\)\);/],
+  ];
+  for (const [roleName, fn, chain] of MAKERS) {
+    const body = code(bodyOf(SCRIPT, fn));
+    const taken = body.indexOf('role = "' + roleName + '"');
+    assert.ok(taken > -1, `${fn}() no longer takes the ${roleName} role — this test would pass on nothing`);
+    assert.strictEqual(count(client, new RegExp('\\brole = "' + roleName + '"', "g")), 1,
+      `the ${roleName} role is taken somewhere other than ${fn}(): does that path bind the client id?`);
+    assert.match(body.slice(taken), chain,
+      `${fn}() enters the dashboard without waiting for the client id to be bound`);
+  }
+  /* …and nothing else makes one. No third role; no membership claimed as a
+     facilitator around the helper; no way into the dashboard, or into a room
+     as a facilitator, but through the two functions above. */
+  assert.deepStrictEqual(script.match(/\brole = "[a-z]*"/g),
+    ['role = "participant"', 'role = "participant"', 'role = "admin"', 'role = "superadmin"'],
+    "a role is assigned somewhere new: if it is a facilitator's, it has to bind the client id");
+  assert.deepStrictEqual(client.match(/\bclaimMembership\([^)]*\)/g),
+    ["claimMembership(roleStr)", "claimMembership(roleStr)", 'claimMembership("participant")'],
+    "membership is claimed somewhere new (expected: the definition, claimFacilitator(), the participant join)");
+  assert.deepStrictEqual(client.match(/\bclaimFacilitator\([^)]*\)/g),
+    ["claimFacilitator(roleStr)", 'claimFacilitator("admin")', 'claimFacilitator("superadmin")']);
+  assert.deepStrictEqual(client.match(/\b_enterAdminAppLazy\([^)]*\)/g),
+    ["_enterAdminAppLazy(restore)", "_enterAdminAppLazy()", "_enterAdminAppLazy(restore)"],
+    "the dashboard is entered from somewhere new: is the client id bound by then?");
+  assert.strictEqual(count(script, /\benterAdminApp\(\); startAdmin\(\);/g), 1,
+    "the dashboard is started outside _enterAdminAppLazy()");
+  assert.match(code(bodyOf(SCRIPT, "_enterAdminAppLazy")), /enterAdminApp\(\); startAdmin\(\);/);
+  assert.deepStrictEqual(client.match(/\benterRoom\([^)]*\)/g),
+    ["enterRoom(mine.room, false)", "enterRoom(roomName, asAdmin)", "enterRoom(room, false)", "enterRoom(roomName, true)"],
+    "a room is entered from somewhere new: as a facilitator?");
+  assert.match(code(bodyOf(ADMIN, "openRoomAsAdmin")), /enterRoom\(roomName, true\)/,
+    "a room is entered as a facilitator from outside the dashboard");
+  /* The password proof is what makes an account a facilitator to the rules;
+     it is written in one place, and joinAdmin() is its one caller. */
+  assert.strictEqual(count(client, /\bverifyAdminPassword\(/g), 2,
+    "the facilitator's password is proved somewhere other than joinAdmin()");
+  assert.match(code(bodyOf(SCRIPT, "joinAdmin")), /verifyAdminPassword\(pass\)/);
+  /* Inside a room a facilitator still has the participant's own functions,
+     which send the tab's id and ask nothing about who is writing. */
   for (const name of ["addAnswer", "initHypotheses", "openCounterBullet"]) {
     const body = code(bodyOf(SCRIPT, name));
     assert.ok(body.length > 200, `${name}() body not captured — the check below would pass on nothing`);
     assert.doesNotMatch(body, /isRoomAdmin/,
       `${name}() now distinguishes a facilitator: look again at whether its node needs the facilitator half`);
   }
+});
+
+/* claimClientMapping() itself, run against a stub of the binding node that
+   keeps the rule's two properties: written once, and readable. `fresh` is
+   what claimFacilitator() passes; a participant's join passes nothing. */
+async function runBinding({ bound = {}, fresh, raced, closed } = {}) {
+  const store = Object.assign({}, bound);
+  const writes = [];
+  const minted = [];
+  const src = bodyOf(SCRIPT, "claimClientMapping") + "\nreturn { run: claimClientMapping, id: () => clientId };";
+  const denied = () => Promise.reject(Object.assign(new Error("denied"), { code: "PERMISSION_DENIED" }));
+  const env = {
+    db: { ref: (p) => {
+      const m = /^sessions\/abc-def\/clientMapping\/([^/]+)$/.exec(p);
+      assert.ok(m, "claimClientMapping() addressed something other than this session's binding: " + p);
+      const cid = m[1];
+      return {
+        once: () => Promise.resolve({ exists: () => cid in store, val: () => (cid in store ? store[cid] : null) }),
+        set: (v) => {
+          writes.push([cid, v]);
+          if (closed) return denied();
+          /* Somebody else's write landed between the read and this one. */
+          if (raced && writes.length === 1) store[cid] = raced;
+          if (cid in store) return denied();
+          store[cid] = v;
+          return Promise.resolve();
+        }
+      };
+    } },
+    currentUser: { uid: "uFac" }, sessionNum: "abc-def", clientId: "cTab",
+    sPath: (p) => "sessions/abc-def/" + p,
+    mintClientId: () => { minted.push("cFresh" + (minted.length + 1)); return minted[minted.length - 1]; },
+    console: { warn() {} }
+  };
+  const names = Object.keys(env);
+  const api = new Function(...names, src)(...names.map((n) => env[n]));
+  await api.run(fresh);
+  return { id: api.id(), store, writes, minted };
+}
+
+test("the facilitator's id: nobody's is bound to the facilitator, and its own is left alone", async () => {
+  const first = await runBinding({ fresh: 2 });
+  assert.deepStrictEqual([first.id, first.store, first.minted], ["cTab", { cTab: "uFac" }, []],
+    "an id nobody holds: bound to the facilitator's account, and kept");
+  /* A reload, or a facilitator who had joined as a participant in this tab:
+     the id is already this account's. No write (it would be refused), no new id. */
+  const again = await runBinding({ bound: { cTab: "uFac" }, fresh: 2 });
+  assert.deepStrictEqual([again.id, again.writes, again.minted], ["cTab", [], []]);
+});
+
+test("the facilitator's id: one somebody else holds is replaced by a fresh one, bound to the facilitator", async () => {
+  /* Already taken when the facilitator joins — by a participant who read it
+     off an entry, or by another account that used this tab. */
+  const taken = await runBinding({ bound: { cTab: "uThief" }, fresh: 2 });
+  assert.strictEqual(taken.id, "cFresh1", "the facilitator went on under an id that is somebody else's");
+  assert.deepStrictEqual(taken.store, { cTab: "uThief", cFresh1: "uFac" });
+  assert.deepStrictEqual(taken.writes, [["cFresh1", "uFac"]], "nothing is written to the id that was taken");
+  /* Taken between the read and the write: the write is refused, and the
+     facilitator does not stay on the id that was just lost. */
+  const raced = await runBinding({ raced: "uThief", fresh: 2 });
+  assert.strictEqual(raced.id, "cFresh1");
+  assert.deepStrictEqual(raced.store, { cTab: "uThief", cFresh1: "uFac" });
+  /* …and it ends. A closed session refuses every binding, of any id: the tab
+     keeps the id it has (it may key this person's row in another session),
+     the attempts stop, and the join goes on (the promise resolves). */
+  const closed = await runBinding({ closed: true, fresh: 2 });
+  assert.deepStrictEqual([closed.id, closed.writes.length, closed.minted, closed.store], ["cTab", 3, [], {}]);
+});
+
+test("ALLOW leg: a participant's join never changes its id in the binding — that is ownClientId()'s to decide", async () => {
+  /* Same function, no flag: the participant's pool row and consent record
+     are keyed by the id, so it is not swapped under them. */
+  const taken = await runBinding({ bound: { cTab: "uOther" } });
+  assert.deepStrictEqual([taken.id, taken.writes, taken.minted], ["cTab", [], []]);
+  const raced = await runBinding({ raced: "uOther" });
+  assert.deepStrictEqual([raced.id, raced.minted], ["cTab", []]);
+  const first = await runBinding();
+  assert.deepStrictEqual([first.id, first.store], ["cTab", { cTab: "uFac" }]);
 });
 
 test("the client offers edit and delete to the author only — the rule refuses nothing the screen offers", () => {

@@ -3592,25 +3592,28 @@ function claimMembership(roleStr) {
   }
 }
 
-/* R3 FINDING-01: bind this tab's clientId to auth.uid, write-once. The
- * rules for pool / presence / typing / tests / poll / observers accept a
- * write to $clientId only when this mapping is absent or is the caller's
- * uid, so one participant cannot overwrite another's slot. Best-effort +
- * idempotent: after a refresh the binding is already ours and the write-once
- * rule refuses the re-set, which is expected (PERMISSION_DENIED is swallowed). */
-function claimClientMapping() {
+/* R3 FINDING-01: bind this tab's clientId to auth.uid, write-once. The rules
+ * read the binding as who owns a $clientId slot and who wrote an entry's
+ * `cid`. Best-effort + idempotent. `fresh` (a facilitator, who looks again
+ * that many times): an id somebody else holds is replaced by a new one. */
+function claimClientMapping(fresh) {
   if (!db || !currentUser || !currentUser.uid || !sessionNum || !clientId) {
     return Promise.resolve();
   }
+  const again = () => (fresh ? claimClientMapping(fresh - 1) : undefined);
   try {
     // Read first: a doomed write is logged by the SDK as PERMISSION_DENIED
     // before our .catch sees it. The binding is write-once.
     const ref = db.ref(sPath("clientMapping/" + clientId));
     return ref.once("value").then(snap => {
-      if (snap.exists()) return; // already bound (ours or legacy): no-op
+      if (snap.exists()) {
+        if (!fresh || snap.val() === currentUser.uid) return;
+        clientId = mintClientId();
+        return again();
+      }
       return ref.set(currentUser.uid).catch(e => {
         const code = e && e.code;
-        if (code === "PERMISSION_DENIED") return; // raced another writer
+        if (code === "PERMISSION_DENIED") return again(); // raced another writer, or closed
         try { console.warn("claimClientMapping failed:", code); } catch (_) {}
       });
     }).catch(e => {
@@ -3651,6 +3654,12 @@ function claimStableIdMapping() {
     try { console.warn("claimStableIdMapping threw (continuing):", e); } catch (_) {}
     return Promise.resolve();
   }
+}
+
+/* Every way into the dashboard: membership (the reads need it), then this
+   tab's id bound to the account, before a room claim or an entry shows it. */
+function claimFacilitator(roleStr) {
+  return claimMembership(roleStr).then(() => claimClientMapping(2));
 }
 
 /* The tab's id survives Leave and keys the pool row (name, consent record).
@@ -5650,7 +5659,7 @@ function joinAdmin() {
       // R2-09: claim membership before installing read listeners, so the
       // narrowed session-level .read predicate is satisfied by the time
       // startAdmin() attaches .on("value") to the rooms / pool subtrees.
-      return Promise.all([adminChunks, claimMembership("admin")]).then(() => {
+      return Promise.all([adminChunks, claimFacilitator("admin")]).then(() => {
         try { rebuildCaseDerived(); } catch (_) {}
         return _enterAdminAppLazy(restore);
       });
@@ -5795,7 +5804,7 @@ function joinSuperAdmin() {
     const loader = window.CanamedLoader;
     return Promise.all([
       loader && loader.ensureAdminApp ? loader.ensureAdminApp().catch(() => {}) : Promise.resolve(),
-      claimMembership("superadmin")
+      claimFacilitator("superadmin")
     ]).then(() => _enterAdminAppLazy());
   }).catch(e => {
     if (e && e._canamedRecovery) {

@@ -925,6 +925,15 @@ const TTI_LIMIT_MS = onCI ? 6000 : 3000;
 //     counted; the facilitator's disabled exports and the account dialog's
 //     wording are in the lazy script-admin.js / admin-tools.js /
 //     account-ui.js. MARGIN ~0.50 KB.
+//   2026-12-03 (eighteenth entry): CAP UNCHANGED (326). A facilitator's join
+//     binds its tab's client id to its account before the dashboard, and
+//     takes a fresh id when somebody else holds the one it has. Same method,
+//     against its base at v204 (325.50 KB): script.js +96 B, the whole of it
+//     (claimFacilitator(), and the `fresh` branch of claimClientMapping(),
+//     whose header was cut by about what the branch's own comment added). It
+//     is the join path, so none of it can be lazy. The explanation is in
+//     tests/room-entries-author-bound.test.js. First-party 325.50 -> 325.59
+//     KB. MARGIN ~0.41 KB.
 const FIRST_PARTY_BYTES_LIMIT_KB = 326;
 
 test.describe("Perf budget — splash", () => {
