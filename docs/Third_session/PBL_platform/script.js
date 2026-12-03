@@ -433,21 +433,18 @@ function applyDefaultScenario() {
    Resolution priority: scenarioCustomJson (legacy pasted JSON) →
    scenarioRef (authored, fetched from scenarios/$ownerUid or
    sharedScenarios/$shareId) → scenarioId (built-in registry). */
-function loadSessionScenario(code) {
+function loadSessionScenario(code, purpose) {
   if (!code) return Promise.resolve(false);
   try { dbInit(); } catch (e) {}
   if (!db) return Promise.resolve(false);
-  // case-content.js is lazy-loaded by script-loader.js (out of the splash
-  // bundle to keep first-contentful-paint cheap). Make sure SCENARIOS +
-  // CASE are populated before we try to applyScenario(). The loader
-  // de-duplicates in-flight loads so concurrent callers share one fetch.
+  // case-content.js is lazy: SCENARIOS + CASE must be in place before
+  // applyScenario(). The loader shares one fetch between concurrent callers.
   const ensureContent = (window.CanamedLoader && window.CanamedLoader.ensureCaseContent)
     ? window.CanamedLoader.ensureCaseContent()
     : Promise.resolve();
   // session subtree .read requires auth != null under Round-2 rules
   return ensureContent.then(() => {
-    // Re-derive ITEM_IDS now that CASE is in place; rebuildCaseDerived()
-    // on first script.js parse ran when CASE was still undefined.
+    // ITEM_IDS again, now that CASE is in place.
     try { rebuildCaseDerived(); } catch (_) {}
     return ensureSignedIn();
   }).then(() => Promise.all([
@@ -457,28 +454,21 @@ function loadSessionScenario(code) {
     db.ref(oPath(code, "modules")).once("value"),
     db.ref(oPath(code, "sections")).once("value"),
     db.ref(oPath(code, "sectionBodies")).once("value"),
-    readSessionPurpose(code, 2)
+    // Read once per entry: the caller's read, when it has made one.
+    purpose === undefined ? readSessionPurpose(code, 2) : purpose
   ])).then(res => {
     setSessionPurpose(res[6]);
     const id = res[0] && res[0].val();
     const customJson = res[1] && res[1].val();
     const ref = res[2] && res[2].val();
-    // M2 — the facilitator's per-session narrowing, written write-once at create.
-    // Publish it BEFORE any applyScenario() below: applyScenario calls
-    // refreshModuleStages(), which must already see the narrowing or the first
-    // stageFlow() of the session would use the scenario's full set and briefly
-    // offer a stage this session does not run.
+    // M2 — the facilitator's per-session narrowing. Published BEFORE any
+    // applyScenario() below, whose refreshModuleStages() must already see it,
+    // or the session's first stageFlow() briefly offers a stage it does not run.
     setSessionModules(res[3] && res[3].val());
-    /* S3a — the facilitator's ordered SECTION pick, same write-once timing rule
-       as the narrowing above: publish it before any applyScenario(), or the
-       session's first stageFlow() runs the scenario's shape instead of the
-       picked one. Resolution needs the lazily-loaded section library, so a pick
-       read before that chunk lands simply falls back until it does. */
-    /* S7 — register any AUTHORED section snapshots into the library FIRST.
-       Order matters: setSessionSections() below triggers refreshModuleStages(),
-       which resolves every token against window.CANAMED_SECTIONS. Registering
-       after it would make the session's first stageFlow() drop each
-       custom-<slot> as unresolvable — the stage would simply not exist. */
+    /* S3a — the ordered SECTION pick, under the same timing rule. S7 — the
+       AUTHORED section snapshots are registered FIRST: setSessionSections()
+       resolves every token against window.CANAMED_SECTIONS, and would drop a
+       custom-<slot> registered after it (the stage would not exist). */
     registerSectionBodies(res[5] && res[5].val());
     setSessionSections(res[4] && res[4].val());
     let custom = null;
@@ -3288,9 +3278,24 @@ function initLobby() {
   // re-applied on a language switch.
   document.addEventListener("canamed:langchange", refreshJoinBtnState);
   refreshJoinBtnState();
+  // Retry: busy while it reads; a failure changes the alert's text, so it is
+  // spoken again; a success ends as a load does (saved consent, auto-rejoin).
   const retry = el("purpose-retry");
-  if (retry) retry.onclick = () => readSessionPurpose(sessionNum, 2)
-    .then(v => { setSessionPurpose(v); refreshJoinBtnState(); });
+  if (retry) retry.onclick = () => {
+    const box = retry.parentNode, msg = box.firstElementChild;
+    const busy = on => {
+      retry.disabled = on;
+      box.setAttribute("aria-busy", on);
+      msg.textContent = msg.dataset[on ? "busy" : "again"];
+    };
+    busy(true);
+    readSessionPurpose(sessionNum, 2).then(v => {
+      setSessionPurpose(v);
+      refreshJoinBtnState();
+      busy(false);
+      if (sessionPurpose) autoResume(!!_ltiPendingGrant);
+    });
+  };
   el("join-admin-btn").addEventListener("click", joinAdmin);
   el("admin-pass-input").addEventListener("keydown", e => {
     if (e.key === "Enter") joinAdmin();
@@ -10333,7 +10338,7 @@ function enterUnlockedSession(code, purpose) {
   // Warm the lazy room stylesheet now, not on the splash: the lobby renders
   // first, so room.css lands before the room paints (enterRoom re-calls this).
   try { CanamedLoader.ensureRoomStyles().catch(function () {}); } catch (e) {}
-  return loadSessionScenario(code).then(() => {
+  return loadSessionScenario(code, purpose).then(() => {
     initLobby();
     lobbyShowLockedSession();
     const ltiGrantWaits = applyLtiHandoff(code);

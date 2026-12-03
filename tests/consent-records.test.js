@@ -1100,3 +1100,62 @@ test("unreadable purpose: a saved teaching join is not rejoined either", () => {
   /* THE ALLOW LEG. */
   assert.strictEqual(openPage(storage, Object.assign({ inSession: HERE }, TEACHING)).sandbox.joins, 1);
 });
+
+test("unreadable purpose, then a Retry that reads it: the saved research join is restored and rejoined, as a normal load would", () => {
+  /* The defect: the load stopped before restoring anything (the purpose was
+     unknown), and Retry only re-applied the purpose. A returning research
+     participant then saw three UNTICKED boxes; ticking the first and joining
+     wrote research:false over the research:true they had given — a
+     withdrawal from research they never made. Retry now ends with the same
+     autoResume() a load ends with. */
+  const storage = {};
+  openPage(storage, { inSession: HERE }).join(ALL);
+  const tab = openPage(storage, Object.assign({ inSession: HERE }, UNREAD));
+  assert.strictEqual(tab.sandbox.joins, 0);
+  assert.strictEqual(tab.box("consent-research"), false, "premise: nothing was restored while the purpose was unknown");
+
+  /* What the Retry handler does on success: the purpose, then autoResume(false). */
+  tab.sandbox.sessionPurpose = "research";
+  vm.runInContext("autoResume(false);", tab.sandbox);
+  assert.strictEqual(tab.box("consent-workshop"), true);
+  assert.strictEqual(tab.box("consent-research"), true,
+    "the research box came back unticked: the next join records research:false");
+  assert.strictEqual(tab.box("consent-transcript"), true);
+  assert.strictEqual(tab.sandbox.joins, 1, "a normal load rejoins a participant whose notice has not changed");
+  tab.finishJoin();
+  assert.strictEqual(tab.record().research, true, "the rejoin recorded a withdrawal the participant never made");
+  assert.strictEqual(tab.record().transcript, true);
+  assert.strictEqual(saved(storage).consent.research, true);
+
+  /* THE SAME END STATE as a load on which the purpose read at once. */
+  const normal = openPage(storage, { inSession: HERE });
+  assert.deepStrictEqual(
+    [normal.sandbox.joins, normal.box("consent-research"), normal.record().research],
+    [tab.sandbox.joins, tab.box("consent-research"), tab.record().research]);
+});
+
+test("unreadable purpose, then Retry, on an LMS launch that carries a grant: the saved join is shown and nobody is rejoined", () => {
+  const storage = {};
+  openPage(storage, { inSession: HERE }).join(ALL);
+  const tab = openPage(storage, Object.assign({ inSession: HERE, lmsGrant: true }, UNREAD));
+  tab.sandbox.sessionPurpose = "research";
+  vm.runInContext("autoResume(true);", tab.sandbox);          // Retry passes: a grant still waits
+  assert.strictEqual(tab.sandbox.joins, 0);
+  assert.strictEqual(tab.box("consent-research"), false, "consent is left for the person at the screen");
+});
+
+test("unreadable purpose, then Retry, in a teaching session: rejoined under the notice now shown, and only under it", () => {
+  const storage = {};
+  openPage(storage, Object.assign({ inSession: HERE }, TEACHING)).join(NONE);
+  const tab = openPage(storage, Object.assign({ inSession: HERE }, UNREAD));
+  tab.sandbox.sessionPurpose = "teaching";
+  vm.runInContext("autoResume(false);", tab.sandbox);
+  assert.strictEqual(tab.sandbox.joins, 1);
+  tab.finishJoin();
+  assert.deepStrictEqual(withoutAt(tab.record()), teachingRecord());
+
+  const changed = openPage(storage, Object.assign({ inSession: HERE, teachNotice: "TEACH-v99-2030-01" }, UNREAD));
+  changed.sandbox.sessionPurpose = "teaching";
+  vm.runInContext("autoResume(false);", changed.sandbox);
+  assert.strictEqual(changed.sandbox.joins, 0, "rejoined under a notice the participant has not been shown");
+});

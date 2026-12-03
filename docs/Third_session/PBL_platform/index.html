@@ -1213,9 +1213,14 @@
         <!-- THE PURPOSE COULD NOT BE READ (a refused or failed read, after its
              retries). Neither form is shown: asking for consent would be wrong
              in a course activity, and waiving it wrong in a research workshop.
-             Join stays disabled until Retry reads it (initLobby in script.js). -->
+             Join stays disabled until Retry reads it (initLobby in script.js).
+             While Retry runs its button is disabled and the block is aria-busy,
+             showing data-busy; if it fails again the text becomes data-again,
+             and because that is a CHANGE of text in an alert it is spoken
+             again (the same sentence repeated would not be). -->
         <div class="consent-block hidden" id="purpose-unknown" data-purpose="unknown" role="alert">
-          <p>Could not load this session's settings. Check your connection and try again.</p>
+          <p data-busy="Trying again…"
+             data-again="Still could not load this session's settings. Check your connection and try again.">Could not load this session's settings. Check your connection and try again.</p>
           <button type="button" class="splash-link" id="purpose-retry">Retry</button>
         </div>
         <div class="consent-block teaching-notice hidden" id="teaching-notice" data-purpose="teaching">

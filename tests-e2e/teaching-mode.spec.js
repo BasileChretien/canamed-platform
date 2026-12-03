@@ -165,14 +165,19 @@ async function showWelcomeStage(page) {
   await expect(page.locator("#stage-0")).toBeVisible();
 }
 
-/** Make every read of a session's purpose be REFUSED on this page's later
- *  loads, the way the database refuses a read (a rejected once()), until the
- *  test sets window.__purposeRefused = false. With `probeToo` the read of
- *  `purposeProbe` is refused as well: rules from before the purpose.
+/** Make reads of a session's purpose be REFUSED on this page's later loads,
+ *  the way the database refuses a read (a rejected once()), until the test
+ *  sets window.__purposeRefused = false. Every such read is counted in
+ *  window.__purposeReads, refused or not.
+ *    probeToo   the read of `purposeProbe` is refused as well: rules from
+ *               before the purpose;
+ *    fromCall   only the Nth read of a purpose and the ones after it are
+ *               refused (default 1: all of them).
  *  LocalDB has no rules, so the refusal is put where the rules would put it. */
-async function refusePurposeReads(page, probeToo) {
-  await page.addInitScript((alsoProbe) => {
+async function refusePurposeReads(page, opts) {
+  await page.addInitScript((o) => {
     window.__purposeRefused = true;
+    window.__purposeReads = 0;
     let cls;
     Object.defineProperty(window, "LocalRef", {
       configurable: true,
@@ -181,15 +186,18 @@ async function refusePurposeReads(page, probeToo) {
         cls = v;
         const once = v.prototype.once;
         v.prototype.once = function () {
-          const refused = window.__purposeRefused &&
-            (/\/purpose$/.test(this._path) || (alsoProbe && this._path === "purposeProbe"));
+          const isPurpose = /\/purpose$/.test(this._path);
+          if (isPurpose) window.__purposeReads++;
+          const refused = window.__purposeRefused && (
+            (isPurpose && window.__purposeReads >= (o.fromCall || 1)) ||
+            (o.probeToo && this._path === "purposeProbe"));
           return refused
             ? Promise.reject(Object.assign(new Error("permission_denied"), { code: "PERMISSION_DENIED" }))
             : once.apply(this, arguments);
         };
       }
     });
-  }, !!probeToo);
+  }, opts || {});
 }
 
 /** Take the post-test to its score panel: first option, Submit, Next. */
@@ -499,7 +507,7 @@ test.describe("A session whose purpose cannot be read", () => {
     test(`a ${purpose} session: neither form is shown, Join is disabled, and Retry brings up the right one`, async ({ page }) => {
       await pinGateway(page, false);
       const code = await createSession(page, purpose);
-      await refusePurposeReads(page, false);
+      await refusePurposeReads(page);
       await openLobby(page, code);
 
       /* The read was refused, retried, and is still refused: the page does not
@@ -535,13 +543,32 @@ test.describe("A session whose purpose cannot be read", () => {
       expect(rows, "a row was written for a session whose purpose is unknown").toHaveLength(0);
       await page.evaluate(() => { document.getElementById("consent-workshop").checked = false; });
 
-      /* Retry while it is still refused: the message stays. */
+      /* Retry while it is still refused. The message is a live region
+         (role="alert"), and the control shows that it is working: for the
+         second and a half the read and its retries take, the button is
+         disabled and the block is busy. */
       const retry = page.locator("#purpose-retry");
+      const said = unknown.locator("p");
+      await expect(unknown).toHaveAttribute("role", "alert");
       await expect(retry).toBeVisible();
+      await expect(retry).toBeEnabled();
       await retry.dispatchEvent("click");
-      await page.waitForTimeout(2500);           // the read and its two retries
+      await expect(retry, "Retry must be disabled while it runs").toBeDisabled();
+      await expect(unknown).toHaveAttribute("aria-busy", "true");
+      await expect(said).toHaveText("Trying again…");
+      /* It failed again: the button is back, the block is no longer busy, and
+         the text has CHANGED — an alert that repeats the same sentence is not
+         spoken again; one that says something new is. */
+      await expect(retry).toBeEnabled({ timeout: 15_000 });
+      await expect(unknown).not.toHaveAttribute("aria-busy", "true");
+      await expect(said).toHaveText("Still could not load this session's settings. Check your connection and try again.");
       await expect(unknown).toBeVisible();
       await expect(join).toBeDisabled();
+      /* A third failure is spoken too: it passes through "Trying again…". */
+      await retry.dispatchEvent("click");
+      await expect(said).toHaveText("Trying again…");
+      await expect(said).toHaveText(/^Still could not load/, { timeout: 15_000 });
+      await expect(retry).toBeEnabled();
 
       /* The read works again: Retry brings up the form this session has. */
       await page.evaluate(() => { window.__purposeRefused = false; });
@@ -572,6 +599,86 @@ test.describe("A session whose purpose cannot be read", () => {
     });
   }
 
+  test("a returning research participant: after Retry their saved consent is back and they are rejoined, as on a normal load", async ({ page }) => {
+    /* THE DEFECT THIS PINS. With the purpose unread at load, the page stopped
+       before restoring the saved join, and Retry only brought the form up. A
+       participant who had consented to research then saw three UNTICKED
+       boxes; ticking the first and joining wrote research:false over their
+       research:true — a withdrawal from research nobody made. */
+    await pinGateway(page, false);
+    const code = await createSession(page);
+    await openLobby(page, code);
+    await page.locator("#name-input").fill("Aiko");
+    await page.locator("#uni-input").selectOption("Caen");
+    for (const box of BOXES) {
+      await page.locator(box).evaluate((b) => {
+        b.checked = true;
+        b.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+    }
+    await page.locator("#join-btn").dispatchEvent("click");
+    await expect(page.locator("#waiting")).toBeVisible({ timeout: 15_000 });
+    await expect.poll(async () => (await stored(page)).rows.length).toBe(1);
+    expect((await stored(page)).rows[0].consent).toMatchObject({ workshop: true, research: true, transcript: true });
+
+    /* They come back (a reload) while the purpose cannot be read. */
+    await refusePurposeReads(page);
+    await page.reload();
+    await expect(page.locator("#purpose-unknown")).toBeVisible({ timeout: 20_000 });
+    await expect(page.locator("#waiting"), "nobody is rejoined while the purpose is unknown").toBeHidden();
+    await expect(page.locator("#name-input")).toHaveValue("Aiko");
+    await expect(page.locator("#join-btn")).not.toHaveAttribute("title", /.+/, { timeout: 15_000 });
+    expect(await page.evaluate((ids) => ids.map((id) => document.querySelector(id).checked), BOXES),
+      "nothing is restored while no form is shown").toEqual([false, false, false]);
+
+    /* The read works again, and they press Retry. */
+    await page.evaluate(() => { window.__purposeRefused = false; });
+    await page.locator("#purpose-retry").dispatchEvent("click");
+
+    /* What a normal load does for a participant whose notice has not changed:
+       the three answers are back in their boxes, and they are rejoined
+       without being asked again. */
+    await expect(page.locator("#waiting")).toBeVisible({ timeout: 15_000 });
+    await expect(page.locator("#purpose-unknown")).toBeHidden();
+    /* (Read from the boxes themselves: the lobby is behind the waiting room now.) */
+    const ticked = await page.evaluate((ids) => ids.map((id) => document.querySelector(id).checked), BOXES);
+    expect(ticked, "workshop / research / transcript: a box came back unticked").toEqual([true, true, true]);
+    /* THE STORED RECORD still says what they said. */
+    const rows = (await stored(page)).rows;
+    expect(rows).toHaveLength(1);
+    expect(rows[0].consent, "the rejoin recorded a withdrawal the participant never made")
+      .toMatchObject({ workshop: true, research: true, transcript: true });
+    expect(rows[0].consent.version).toBe(await page.evaluate(() => CONSENT_NOTICE_VERSION));
+  });
+
+  test("the purpose is read once on the way in: a teaching session shows its notice even if every later read would fail", async ({ page }) => {
+    /* It used to be read twice — before the lobby, and again with the
+       session's content — and the second answer replaced the first. A
+       teaching session whose first read had SUCCEEDED came up with "could
+       not load" when the second failed. Here the first read of the purpose
+       works and every read after it is refused. */
+    await pinGateway(page, false);
+    const code = await createSession(page, "teaching");
+    await refusePurposeReads(page, { fromCall: 2 });
+    await openLobby(page, code);
+
+    await expect(page.locator("#teaching-notice")).toBeVisible({ timeout: 15_000 });
+    /* Once the lobby is wired (Join is enabled by it), nothing has changed its mind. */
+    await expect(page.locator("#join-btn")).toBeEnabled({ timeout: 15_000 });
+    await expect(page.locator("#purpose-unknown")).toBeHidden();
+    await expect(page.locator("#teaching-notice")).toBeVisible();
+    for (const box of BOXES) await expect(page.locator(box), box).toBeHidden();
+    expect(await page.evaluate(() => sessionPurpose)).toBe("teaching");
+    expect(await page.evaluate(() => window.__purposeReads),
+      "the purpose must be read exactly once on entering a session").toBe(1);
+
+    /* And the join works under it. */
+    await page.locator("#name-input").fill("Aiko");
+    await page.locator("#uni-input").selectOption("Caen");
+    await page.locator("#join-btn").dispatchEvent("click");
+    await expect(page.locator("#waiting")).toBeVisible({ timeout: 15_000 });
+  });
+
   test("rules from before the purpose (the probe is refused too): every session is a research session, at once", async ({ page }) => {
     /* The deploy ships the pages first and the rules after. Until the rules
        land, every read of a purpose is refused — and so is the probe, which
@@ -579,7 +686,7 @@ test.describe("A session whose purpose cannot be read", () => {
        platform must go on working as the research platform it was. */
     await pinGateway(page, false);
     const code = await createSession(page);
-    await refusePurposeReads(page, true);
+    await refusePurposeReads(page, { probeToo: true });
     await openLobby(page, code);
     expect(await page.evaluate(() => sessionPurpose)).toBe("research");
     await expect(page.locator("#purpose-unknown")).toBeHidden();

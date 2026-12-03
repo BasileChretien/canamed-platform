@@ -189,10 +189,91 @@ test("the page starts as it always was (research), and every way into a session 
   const callers = SCRIPT.match(/enterUnlockedSession\([^)]*\);/g) || [];
   assert.strictEqual(callers.length, 3, "a new caller of enterUnlockedSession() must pass the purpose it read");
   for (const c of callers) assert.match(c, /\.purpose\);$/, c + " does not pass the purpose its status read returned");
-  /* …and again with the session's content, which every way in loads (the
-     post-create hand-off to the dashboard does not go through the status read). */
+  /* …and handed on to the load of the session's content, which reads it
+     itself only when nobody has (the post-create hand-off to the dashboard
+     does not go through the status read). The next tests run both. */
+  assert.match(enter, /return loadSessionScenario\(code, purpose\)\.then\(/);
   const load = extractFn(SCRIPT, "loadSessionScenario");
-  assert.match(load, /readSessionPurpose\(code, 2\)\s*\]\)\)\.then\(res => \{\s*setSessionPurpose\(res\[6\]\);/);
+  assert.match(load, /purpose === undefined \? readSessionPurpose\(code, 2\) : purpose\s*\]\)\)\.then\(res => \{\s*setSessionPurpose\(res\[6\]\);/);
+});
+
+/* THE PURPOSE IS READ ONCE PER ENTRY. It used to be read twice — by
+ * sessionStatus(), then again inside loadSessionScenario() — each with its own
+ * retries, the second result overwriting the first. So a purpose read
+ * correctly was thrown away when the later read failed (a teaching session
+ * came up with "could not load" over a notice it had already been able to
+ * show), and a failing read made the participant wait through the retries
+ * twice. The real loadSessionScenario(), with the database counted.
+ */
+function scenarioLoad() {
+  const reads = [], set = [];
+  const sandbox = {
+    db: { ref: (p) => ({ once: () => { reads.push(p); return Promise.resolve({ val: () => null }); } }) },
+    oPath: (code, p) => "sessions/" + code + "/" + p,
+    window: { CanamedLoader: { ensureCaseContent: () => Promise.resolve() } },
+    dbInit() {}, rebuildCaseDerived() {}, ensureSignedIn: () => Promise.resolve({}),
+    readSessionPurpose: (code, tries) => { reads.push("READ-PURPOSE:" + code + ":" + tries); return Promise.resolve("teaching"); },
+    setSessionPurpose: (v) => { set.push(v); },
+    setSessionModules() {}, registerSectionBodies() {}, setSessionSections() {},
+    applyScenario: () => false, applyDefaultScenario: () => true, loadScenarioByRef: () => Promise.resolve(null),
+    console: { error() {} }, Promise, JSON
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(extractFn(SCRIPT, "loadSessionScenario"), sandbox);
+  return { reads, set, load: (purpose) => (purpose === "(none)"
+    ? sandbox.loadSessionScenario("abc-def") : sandbox.loadSessionScenario("abc-def", purpose)) };
+}
+
+test("a purpose the caller has read is not read again: whatever it was, it stands", async () => {
+  /* "teaching", "research", null (read, and absent: research) and false (read,
+     and refused after its retries): each is an ANSWER, and is used as it is. */
+  for (const known of ["teaching", "research", null, false]) {
+    const w = scenarioLoad();
+    await w.load(known);
+    assert.deepStrictEqual(w.reads.filter((p) => /purpose/i.test(p)), [],
+      "the purpose was read a second time, though the caller passed " + JSON.stringify(known));
+    assert.deepStrictEqual(w.set, [known]);
+    assert.strictEqual(w.reads.length, 6, "the six content reads are still made");
+  }
+});
+
+test("a load nobody has read the purpose for reads it — once, with its retries", async () => {
+  const w = scenarioLoad();
+  await w.load("(none)");
+  assert.deepStrictEqual(w.reads.filter((p) => /purpose/i.test(p)), ["READ-PURPOSE:abc-def:2"]);
+  assert.deepStrictEqual(w.set, ["teaching"]);
+  /* That is the post-create hand-off, the one caller that passes nothing. */
+  /* (With arguments: "loadSessionScenario()" is how comments name it.) */
+  const callers = SCRIPT.match(/[^\w.]loadSessionScenario\([^)]+\)/g).map((c) => c.slice(1));
+  assert.deepStrictEqual(callers.sort(),
+    ["loadSessionScenario(c.code)", "loadSessionScenario(code, purpose)", "loadSessionScenario(code, purpose)"],
+    "(the declaration, the entry and the hand-off) a new caller must say whether it has read the purpose");
+});
+
+test("entering a session hands the purpose it was given to the content load, read or not", async () => {
+  const calls = [];
+  const sandbox = {
+    setSessionPurpose: (v) => calls.push(["set", v]), setUnlockedSession() {},
+    CanamedLoader: { ensureRoomStyles: () => Promise.resolve() },
+    loadSessionScenario: (code, purpose) => { calls.push(["load", code, purpose]); return Promise.resolve(); },
+    initLobby() {}, lobbyShowLockedSession() {}, applyLtiHandoff: () => false,
+    subscribeClosedListener() {}, autoResume() {}
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(extractFn(SCRIPT, "enterUnlockedSession"), sandbox);
+  await sandbox.enterUnlockedSession("abc-def", "teaching");
+  await sandbox.enterUnlockedSession("abc-def", false);
+  await sandbox.enterUnlockedSession("abc-def");
+  assert.deepStrictEqual(plain(calls), plain([
+    ["set", "teaching"], ["load", "abc-def", "teaching"],
+    ["set", false], ["load", "abc-def", false],
+    ["set", undefined], ["load", "abc-def", undefined]      // nobody read it: the load will
+  ]));
+});
+
+test("the dashboard's own re-read does not unlearn a purpose already known", () => {
+  const admin = read(P, "script-admin.js");
+  assert.match(admin, /readSessionPurpose\(sessionNum, 2\)\.then\(v => \{\s*if \(v !== false \|\| !sessionPurpose\) setSessionPurpose\(v\);\s*paintResearchExports\(\);\s*\}\);/);
 });
 
 // ==================================================== the page, for 2 to 5
@@ -336,12 +417,97 @@ test("the Join button: enabled in a teaching session, by the box in a research o
   }
 });
 
-test("Retry reads the purpose again, with its retries, and re-applies it to the lobby and to the Join button", () => {
-  const lobby = extractFn(SCRIPT, "initLobby");
-  assert.match(lobby, /const retry = el\("purpose-retry"\);\s*if \(retry\) retry\.onclick = \(\) => readSessionPurpose\(sessionNum, 2\)\s*\.then\(v => \{ setSessionPurpose\(v\); refreshJoinBtnState\(\); \}\);/,
-    "an in-page retry, not a reload: an LMS launch's completion grant lives in this page until the join");
-  /* The control it is wired to, shown only in that state, with the message. */
-  assert.match(INDEX, /<div class="consent-block hidden" id="purpose-unknown" data-purpose="unknown" role="alert">\s*<p>Could not load this session's settings\. Check your connection and try again\.<\/p>\s*<button type="button" class="splash-link" id="purpose-retry">Retry<\/button>\s*<\/div>/);
+/* The Retry control of the "could not load" message: its handler, lifted out
+   of initLobby() as text and run. */
+function retryControl(o) {
+  const src = extractFn(SCRIPT, "initLobby");
+  const a = src.indexOf('const retry = el("purpose-retry");');
+  assert.notStrictEqual(a, -1, "initLobby() no longer wires #purpose-retry");
+  const handler = src.slice(a, src.indexOf("\n  };", a) + "\n  };".length);
+  const msg = fakeNode("msg");
+  msg.textContent = "Could not load this session's settings. Check your connection and try again.";
+  msg.dataset = { busy: "Trying again…", again: "Still could not load this session's settings." };
+  const box = fakeNode("purpose-unknown");
+  box.firstElementChild = msg;
+  const retry = fakeNode("purpose-retry");
+  retry.parentNode = box;
+  const log = [];
+  let settle;
+  const sandbox = {
+    el: (id) => (id === "purpose-retry" ? retry : null),
+    sessionNum: "abc-def", sessionPurpose: "", _ltiPendingGrant: o.grant ? { code: "abc-def", grant: "g" } : null,
+    readSessionPurpose: (code, tries) => { log.push(["read", code, tries]); return new Promise((r) => { settle = r; }); },
+    setSessionPurpose: (v) => { sandbox.sessionPurpose = lib.sessionPurposeOf(v); log.push(["set", v]); },
+    refreshJoinBtnState: () => log.push(["join-button"]),
+    autoResume: (confirmFirst) => log.push(["autoResume", confirmFirst]),
+    Promise
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(handler, sandbox);
+  assert.strictEqual(typeof retry.onclick, "function");
+  const state = () => ({ disabled: retry.disabled, busy: box.attrs["aria-busy"], text: msg.textContent });
+  return { log, state, click: () => retry.onclick(),
+    answer: async (v) => { settle(v); await new Promise((r) => setImmediate(r)); } };
+}
+
+test("Retry shows that it is working: its button is disabled and the message is busy while the read runs", async () => {
+  const r = retryControl({});
+  r.click();
+  assert.deepStrictEqual(r.state(), { disabled: true, busy: true, text: "Trying again…" },
+    "nothing changed on screen while the retry ran (about 1.5 s): the participant cannot tell it was pressed");
+  assert.deepStrictEqual(plain(r.log), [["read", "abc-def", 2]], "one read, with its retries");
+});
+
+test("a Retry that fails says so in words that CHANGE, so a screen reader speaks them again", async () => {
+  const r = retryControl({});
+  const before = "Could not load this session's settings. Check your connection and try again.";
+  r.click();
+  await r.answer(false);
+  const after = r.state();
+  assert.strictEqual(after.disabled, false, "the button must come back");
+  assert.strictEqual(String(after.busy), "false", "and the block is no longer busy");
+  assert.strictEqual(after.text, "Still could not load this session's settings.");
+  assert.notStrictEqual(after.text, before, "an alert whose text does not change is not announced again");
+  assert.deepStrictEqual(plain(r.log), [["read", "abc-def", 2], ["set", false], ["join-button"]],
+    "and nothing is resumed: the purpose is still unknown");
+  /* A second failure goes through "Trying again…" first, so it changes again. */
+  r.click();
+  assert.strictEqual(r.state().text, "Trying again…");
+  await r.answer(false);
+  assert.strictEqual(r.state().text, "Still could not load this session's settings.");
+});
+
+test("a Retry that succeeds ends as a normal load does: the saved join is resumed", async () => {
+  /* The load itself stopped before autoResume() restored anything (the
+     purpose was unknown). Without the resume here a returning research
+     participant got three UNTICKED boxes, ticked the first, joined — and that
+     join overwrote their earlier research:true with false: a withdrawal from
+     research they never made. */
+  for (const purpose of ["research", null, "teaching"]) {
+    const r = retryControl({});
+    r.click();
+    await r.answer(purpose);
+    assert.deepStrictEqual(plain(r.log),
+      plain([["read", "abc-def", 2], ["set", purpose], ["join-button"], ["autoResume", false]]),
+      JSON.stringify(purpose) + ": the saved consent was not restored after a successful Retry");
+    assert.strictEqual(r.state().disabled, false);
+  }
+  /* An LMS launch that carries a completion grant is still left to the person
+     at the screen, exactly as at load: autoResume(true) shows the saved
+     identity and joins nobody. */
+  const lms = retryControl({ grant: true });
+  lms.click();
+  await lms.answer("teaching");
+  assert.deepStrictEqual(lms.log[lms.log.length - 1], ["autoResume", true]);
+  /* And what a load passes is the same fact: whether a grant waits. */
+  assert.match(extractFn(SCRIPT, "applyLtiHandoff"),
+    /if \(h\.grant\) _ltiPendingGrant = \{ code: sanitizeCode\(code\), grant: h\.grant \};[\s\S]*return !!h\.grant;\s*\}$/);
+});
+
+test("the Retry control and its two messages are in the page, in a live region", () => {
+  /* An in-page retry, not a reload: an LMS launch's completion grant lives in
+     this page until the join. */
+  assert.match(INDEX, /<div class="consent-block hidden" id="purpose-unknown" data-purpose="unknown" role="alert">\s*<p data-busy="Trying again…"\s*data-again="Still could not load this session's settings\. Check your connection and try again\.">Could not load this session's settings\. Check your connection and try again\.<\/p>\s*<button type="button" class="splash-link" id="purpose-retry">Retry<\/button>\s*<\/div>/);
 });
 
 // ===================================================== 3. the consent record
