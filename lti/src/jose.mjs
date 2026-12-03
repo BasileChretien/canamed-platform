@@ -94,12 +94,24 @@ export async function verifyHS256(token, secret, nowMs, expectedTyp) {
   return t.payload;
 }
 
+/* Signs with the tool's own private key: the client assertion the LMS asks
+ * for before it will issue an access token. */
+export async function signRS256(payload, privateJwk, kid) {
+  const head = b64urlEncode(enc.encode(JSON.stringify({ alg: "RS256", typ: "JWT", kid })));
+  const body = b64urlEncode(enc.encode(JSON.stringify(payload)));
+  const key = await crypto.subtle.importKey(
+    "jwk", privateJwk, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["sign"]);
+  const sig = await crypto.subtle.sign("RSASSA-PKCS1-v1_5", key, enc.encode(head + "." + body));
+  return head + "." + body + "." + b64urlEncode(new Uint8Array(sig));
+}
+
 /* Reads at most `max` bytes and then stops the transfer. Checking the length
  * after res.text() would have buffered the whole body first. */
-async function readCapped(res, max) {
+export async function readCapped(res, max, tooLarge) {
+  const msg = tooLarge || "platform key set is too large";
   if (!res.body || !res.body.getReader) {
     const text = await res.text();
-    if (enc.encode(text).length > max) throw new Error("platform key set is too large");
+    if (enc.encode(text).length > max) throw new Error(msg);
     return text;
   }
   const reader = res.body.getReader();
@@ -111,7 +123,7 @@ async function readCapped(res, max) {
     total += value.length;
     if (total > max) {
       await reader.cancel();
-      throw new Error("platform key set is too large");
+      throw new Error(msg);
     }
     chunks.push(value);
   }
