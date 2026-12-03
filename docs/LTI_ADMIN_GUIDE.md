@@ -187,6 +187,10 @@ CaNaMED home page.
 | the page says | what it means |
 | --- | --- |
 | This course site is not registered with CaNaMED. | The registration has not been entered on the gateway, or its issuer or client ID differ. |
+| This course site is no longer registered with CaNaMED. | The registration was removed or edited between the two steps of the launch. For the maintainer. |
+| The request was too large. | The LMS posted more than the gateway accepts. For the administrator. |
+| There is nothing at this address. | The address is not one of the gateway's (`/login`, `/launch`, `/jwks`, `/complete`). Check the registered URLs. |
+| This address does not accept that request. | The address exists but was called with the wrong method, for example `/launch` opened directly in a browser. |
 | The launch request was incomplete. | The LMS sent no login hint. |
 | This launch has expired. | Usually: more than 10 minutes passed between the two steps of the launch. Open the activity again. |
 | Your browser did not keep the launch cookie. | Embedded frame, or cookies refused. Open in a new window. |

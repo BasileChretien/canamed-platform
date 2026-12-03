@@ -204,7 +204,10 @@ again from the course page.
 ### The tool's key pair (`LTI_PRIVATE_JWK` / `LTI_PUBLIC_JWKS`)
 
 Only completion reporting uses it (the client assertion sent to the LMS token
-endpoint). Launches do not, so a mistake here never stops a launch.
+endpoint). Launches do not sign with it, but the gateway checks at start-up
+that the private key has its public half in `LTI_PUBLIC_JWKS`: a private key
+with no published match makes **every** path answer 500, launches included.
+Follow the order below so the two never disagree.
 
 1. Generate a new pair with the command above, with a **new** `kid` (for
    example `tool-2`).

@@ -137,3 +137,14 @@ test("SECURITY.md lists the gateway and the proxy as in scope", () => {
     assert.ok(inScope.includes("(" + dir + "/README.md)"), "SECURITY.md: no link to " + dir + "/README.md");
   }
 });
+
+test("every sentence the gateway's error page can show has a row in the guide", () => {
+  /* The other direction of the test above: an administrator looking up the
+     sentence on the page must find it. */
+  const src = read("lti", "src", "gateway.mjs");
+  const shown = new Set([...src.matchAll(/(?:HttpError\(\d+,|errorPage\(\d+,) "([^"]+)"/g)].map((m) => m[1]));
+  assert.ok(shown.size >= 9, "the gateway's error sentences were not found (" + shown.size + ")");
+  for (const sentence of shown) {
+    assert.ok(GUIDE.includes("| " + sentence + " |"), "the guide has no row for: " + sentence);
+  }
+});
