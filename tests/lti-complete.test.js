@@ -122,15 +122,21 @@ function deps(opts) {
   };
 }
 
+/* opts.origin: a string, or null for a request with NO Origin header (curl, a
+ * server). opts.contentType: a string, or null for no Content-Type at all. */
 async function complete(opts) {
   const o = opts || {};
   if (!o.keepTokenCache) gw._resetLmsTokenCache();
   const d = o.deps || deps(o);
   const body = Object.assign({ grant: o.grant || await grantToken(o.grantOver), idToken: ID_TOKEN, cid: CID }, o.body);
+  const headers = {};
+  if (o.origin !== null) headers.origin = o.origin || APP;
+  if (o.contentType !== null) headers["content-type"] = o.contentType || "application/json";
+  // Bytes, not a string: fetch gives a string body a text/plain type of its
+  // own when the caller names none, and "no Content-Type" must mean none.
+  const text = o.rawBody !== undefined ? o.rawBody : JSON.stringify(body);
   const res = await gw.handleRequest(new Request(BASE + "/complete", {
-    method: "POST",
-    headers: { "content-type": "application/json", origin: o.origin || APP },
-    body: o.rawBody !== undefined ? o.rawBody : JSON.stringify(body)
+    method: "POST", headers, body: Buffer.from(text)
   }), o.env || env(), d);
   let json = null;
   try { json = await res.clone().json(); } catch (_e) { /* not JSON */ }
@@ -302,7 +308,7 @@ for (const [label, over] of [
 
 /* ── browser access ───────────────────────────────────────────────────── */
 
-test("the platform's origin may call /complete from a browser; no other origin may", async () => {
+test("the platform's origin may call /complete from a browser", async () => {
   const pre = await gw.handleRequest(new Request(BASE + "/complete", {
     method: "OPTIONS", headers: { origin: APP, "access-control-request-method": "POST" } }), env(), deps());
   assert.strictEqual(pre.status, 204);
@@ -311,14 +317,151 @@ test("the platform's origin may call /complete from a browser; no other origin m
   assert.match(pre.headers.get("access-control-allow-headers"), /content-type/i);
 
   const ok = await complete();
+  assert.strictEqual(ok.res.status, 200);
   assert.strictEqual(ok.res.headers.get("access-control-allow-origin"), APP);
   assert.match(ok.res.headers.get("vary"), /Origin/i);
+});
 
-  const other = await gw.handleRequest(new Request(BASE + "/complete", {
-    method: "OPTIONS", headers: { origin: "https://evil.example.test" } }), env(), deps());
-  assert.strictEqual(other.headers.get("access-control-allow-origin"), null);
-  const refused = await complete({ origin: "https://evil.example.test" });
-  assert.strictEqual(refused.res.headers.get("access-control-allow-origin"), null);
+/* The accepted report with ONLY the Origin changed. CORS headers would stop
+ * the foreign page reading the answer; they would not stop the request doing
+ * its work. So what is asserted is that NOTHING was done: no database read,
+ * no LMS call. */
+for (const origin of ["https://evil.example.test", APP + ".evil.example.test", "http://canamed-69785.web.app", "null"]) {
+  test("a browser on another origin is refused before anything is read: Origin " + origin, async () => {
+    const { res, json, seen } = await complete({ origin });
+    assert.strictEqual(res.status, 403);
+    assert.deepStrictEqual(json, { ok: false, status: "refused" });
+    assert.strictEqual(seen.rtdb.length, 0, "the database was read for a foreign origin");
+    assert.strictEqual(seen.token.length + seen.score.length, 0, "the LMS was called for a foreign origin");
+    assert.strictEqual(res.headers.get("access-control-allow-origin"), APP, "never the caller's origin, never *");
+    // The Origin is the caller's own text; it must not be written to the log.
+    assert.ok(seen.log.length > 0, "the refusal must still be logged");
+    if (origin !== "null") {
+      for (const line of seen.log) assert.ok(!line.includes(origin), "the caller's Origin was logged: " + line);
+    }
+  });
+}
+
+test("a preflight from another origin is refused too, and is not told it may proceed", async () => {
+  const res = await gw.handleRequest(new Request(BASE + "/complete", {
+    method: "OPTIONS",
+    headers: { origin: "https://evil.example.test", "access-control-request-method": "POST", "access-control-request-headers": "content-type" }
+  }), env(), deps());
+  assert.strictEqual(res.status, 403);
+  assert.strictEqual(res.headers.get("access-control-allow-origin"), APP);
+});
+
+test("a request with no Origin header (curl, a server) is served as before", async () => {
+  const { res, json, seen } = await complete({ origin: null });
+  assert.strictEqual(res.status, 200);
+  assert.deepStrictEqual(json, { ok: true, status: "reported" });
+  assert.strictEqual(seen.score.length, 1);
+  assert.strictEqual(res.headers.get("access-control-allow-origin"), APP);
+});
+
+/* The accepted report with ONLY the Content-Type changed; the body is still
+ * the valid JSON. The first three are the types a browser will POST to
+ * another site without asking (no preflight). */
+for (const contentType of ["text/plain", "text/plain;charset=UTF-8", "application/x-www-form-urlencoded",
+  "multipart/form-data; boundary=x", "application/jsonp", "text/json", null]) {
+  test("a POST that is not application/json is refused before anything is read: " + contentType, async () => {
+    const { res, json, seen } = await complete({ contentType });
+    assert.strictEqual(res.status, 400);
+    assert.deepStrictEqual(json, { ok: false, status: "refused" });
+    assert.strictEqual(seen.rtdb.length + seen.token.length + seen.score.length, 0);
+  });
+}
+
+for (const contentType of ["application/json", "application/json; charset=utf-8", "Application/JSON ;charset=UTF-8"]) {
+  test("application/json is accepted with or without parameters: " + contentType, async () => {
+    const { res, seen } = await complete({ contentType });
+    assert.strictEqual(res.status, 200);
+    assert.strictEqual(seen.score.length, 1);
+  });
+}
+
+test("every /complete answer names the platform's origin, so the host cannot answer * for it", async () => {
+  const e = env();
+  const noCompletion = env({ LTI_PRIVATE_JWK: undefined, FIREBASE_PROJECT_ID: undefined, RTDB_URL: undefined });
+  const answers = {
+    200: await complete(),
+    400: await complete({ rawBody: "grant=x" }),
+    401: await complete({ grantOver: { exp: NOW_S - 10 } }),
+    403: await complete({ db: db({ "sessions/abc-def/roomOf/uid-aiko": null }) }),
+    409: await complete({ db: db({ [POST]: null }) }),
+    413: await complete({ rawBody: JSON.stringify({ grant: "a".repeat(40000) }) }),
+    502: await complete({ scoreStatus: 500 }),
+    503: await complete({ env: noCompletion })
+  };
+  for (const [status, a] of Object.entries(answers)) {
+    assert.strictEqual(a.res.status, Number(status));
+    assert.strictEqual(a.res.headers.get("access-control-allow-origin"), APP, "HTTP " + status);
+  }
+  // The same answers to a caller with no Origin, and the gateway's own 405.
+  const curl = await complete({ origin: null, grantOver: { exp: NOW_S - 10 } });
+  assert.strictEqual(curl.res.headers.get("access-control-allow-origin"), APP);
+  const wrongMethod = await gw.handleRequest(new Request(BASE + "/complete", { headers: { origin: "https://evil.example.test" } }), e, deps());
+  assert.strictEqual(wrongMethod.status, 405);
+  assert.strictEqual(wrongMethod.headers.get("access-control-allow-origin"), APP);
+});
+
+test("the gateway's other answers name the platform's origin too, and /jwks stays open to any caller", async () => {
+  for (const headers of [{}, { origin: "https://lms.example.test" }]) {
+    const jwks = await gw.handleRequest(new Request(BASE + "/jwks", { headers }), env(), deps());
+    assert.strictEqual(jwks.status, 200, "an LMS server must be able to fetch the keys");
+    assert.deepStrictEqual((await jwks.json()).keys.map((k) => k.kid), ["tool-1"]);
+    assert.strictEqual(jwks.headers.get("access-control-allow-origin"), APP);
+  }
+  const login = await gw.handleRequest(new Request(BASE + "/login?" + new URLSearchParams({
+    iss: ISS, client_id: CLIENT, login_hint: "42" }), { headers: { origin: ISS } }), env(), deps());
+  assert.strictEqual(login.status, 302, "the LMS's own origin must not be refused at /login");
+  assert.strictEqual(login.headers.get("access-control-allow-origin"), APP);
+  const badLogin = await gw.handleRequest(new Request(BASE + "/login?iss=https://nobody.example.test&login_hint=1"), env(), deps());
+  assert.strictEqual(badLogin.status, 400);
+  assert.strictEqual(badLogin.headers.get("access-control-allow-origin"), APP);
+  const notFound = await gw.handleRequest(new Request(BASE + "/nope"), env(), deps());
+  assert.strictEqual(notFound.status, 404);
+  assert.strictEqual(notFound.headers.get("access-control-allow-origin"), APP);
+});
+
+test("the Scaleway adapter passes the explicit origin header through", async () => {
+  const { handle } = require("../lti/handler.js");
+  const saved = {};
+  const e = env();
+  for (const k of Object.keys(e)) { saved[k] = process.env[k]; process.env[k] = e[k]; }
+  try {
+    const out = await handle({ httpMethod: "POST", path: "/complete",
+      headers: { host: "h.example.test", origin: "https://evil.example.test", "content-type": "text/plain" },
+      body: JSON.stringify({ grant: "x", idToken: "y", cid: CID }) });
+    assert.strictEqual(out.statusCode, 403);
+    assert.strictEqual(out.headers["access-control-allow-origin"], APP);
+    assert.deepStrictEqual(JSON.parse(out.body), { ok: false, status: "refused" });
+  } finally {
+    for (const k of Object.keys(e)) {
+      if (saved[k] === undefined) delete process.env[k]; else process.env[k] = saved[k];
+    }
+  }
+});
+
+/* ── the deployed client keeps working, unedited ──────────────────────── */
+
+test("the platform's client sends what the endpoint now requires, and reads its refusals as final", async () => {
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const platform = path.join(__dirname, "..", "docs", "Third_session", "PBL_platform");
+  const client = fs.readFileSync(path.join(platform, "lti-complete.js"), "utf8");
+  // The request the client makes: JSON, to <gateway>/complete, by POST.
+  assert.match(client, /fetch\(url \+ "\/complete",\s*\{\s*method: "POST",\s*headers: \{ "Content-Type": "application\/json" \}/,
+    "lti-complete.js no longer sends Content-Type: application/json; /complete would refuse it");
+  // What it makes of each answer. A refusal it retried would be sent three
+  // times per page load for nothing.
+  const lib = require(path.join(platform, "lib.js"));
+  const foreign = await complete({ origin: "https://evil.example.test" });
+  const notJson = await complete({ contentType: "text/plain" });
+  const ok = await complete();
+  assert.strictEqual(lib.ltiCompletionStep(foreign.res.status, foreign.json.status), "refused");
+  assert.strictEqual(lib.ltiCompletionStep(notJson.res.status, notJson.json.status), "refused");
+  assert.strictEqual(lib.ltiCompletionStep(ok.res.status, ok.json.status), "reported");
 });
 
 test("responses are JSON and never cached", async () => {

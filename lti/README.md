@@ -13,6 +13,13 @@ completion report. The platform reads the launch ticket as an untrusted hint
 either, so a hand-made `#ltig=` link does make the browser send a report, which
 the gateway refuses (401).
 
+The refusals by `Origin` and `Content-Type` on `/complete`, the explicit
+`Access-Control-Allow-Origin` and `LTI_STATE_SECRET_PREVIOUS` were written
+after that deployment: they take effect at the next deploy of the function.
+
+For LMS administrators and teachers (what to register, what data moves, what a
+student sees): [`docs/LTI_ADMIN_GUIDE.md`](../docs/LTI_ADMIN_GUIDE.md).
+
 ## Endpoints
 
 | path | method | purpose |
@@ -57,9 +64,38 @@ The LMS gets a completion mark, never a test score. Answers are
 `lms-unavailable` or `unavailable`; the reason is logged, not returned.
 In the LMS, set the activity to complete **on receiving a grade**.
 
-Only the platform's origin may call it from a browser. A finished participant
-can call it repeatedly; that repeats the same report (the LMS access token is
-reused, not requested each time).
+A finished participant can call it repeatedly; that repeats the same report
+(the LMS access token is reused, not requested each time).
+
+### Who may call it
+
+From a browser, only the platform's own pages. The endpoint enforces that
+itself; it does not rely on the browser honouring CORS headers, nor on the
+host leaving them alone (Scaleway adds `Access-Control-Allow-Origin: *` to an
+answer that carries none):
+
+- A request whose `Origin` header is present and is not `LTI_APP_ORIGIN` gets
+  403 `{"ok":false,"status":"refused"}` before anything is read: no grant is
+  verified, no database read, no call to the LMS. Preflights (`OPTIONS`) from
+  another origin get the same 403. `Origin: null` is another origin.
+- A POST whose `Content-Type` is not `application/json` (parameters such as
+  `; charset=utf-8` are fine) gets 400 `refused`. `text/plain` and the two
+  form types are what a browser sends to another site without a preflight.
+  The status is 400 and not 415 because the platform's client treats
+  400/401/403/413 as final and retries anything else three times.
+- Every answer carries `Access-Control-Allow-Origin: <LTI_APP_ORIGIN>`: never
+  `*`, never an echo of the caller.
+
+A request with **no** `Origin` header (curl, a server) is not a browser on
+another site and is served as before. It still needs a valid grant and a valid
+sign-in token of a finished participant.
+
+The gateway's other answers (`/jwks`, `/login`, `/launch`, the error pages)
+carry the same `Access-Control-Allow-Origin`, for the same reason. There it
+only limits which web page may read the answer from a browser: an LMS server
+fetching `/jwks` and the browser navigations to `/login` and `/launch` do not
+consult it, and none of them is refused by `Origin`. The one answer without
+the header is the 500 of a gateway that could not read its configuration.
 
 **The mark is partly self-attested.** `started` and the room's stage can only
 be written by the facilitator, so a completion needs a session the facilitator
@@ -98,8 +134,9 @@ can replay its own launch, which only repeats what that browser may already do.
 | `LTI_BASE_URL` | the function's public URL, no trailing slash |
 | `LTI_APP_ORIGIN` | `https://canamed-69785.web.app` |
 | `LTI_STATE_SECRET` | **secret**, 32+ random characters |
+| `LTI_STATE_SECRET_PREVIOUS` | **secret**, optional: the secret being retired, during a rotation only (below) |
 | `LTI_REGISTRATIONS` | JSON array, one entry per LMS registration (below) |
-| `LTI_PUBLIC_JWKS` | JSON `{"keys":[...]}`, the tool's **public** keys only |
+| `LTI_PUBLIC_JWKS` | JSON `{"keys":[...]}`, the tool's **public** keys only; several during a rotation |
 | `LTI_PRIVATE_JWK` | **secret**: the tool's private key as a JWK (completion) |
 | `FIREBASE_PROJECT_ID` | `canamed-69785` (completion) |
 | `RTDB_URL` | the Realtime Database origin (completion) |
@@ -121,8 +158,9 @@ The last three go together: all of them, or none (then launches work and
 ```
 
 `org` is optional; leave it out for the default org. The gateway refuses to
-start on a short secret, a non-https URL, an empty registration list, or a
-private key in `LTI_PUBLIC_JWKS`.
+start on a short secret (current or previous), a non-https URL, an empty
+registration list, a private key in `LTI_PUBLIC_JWKS`, or a private key whose
+public half is not in `LTI_PUBLIC_JWKS`.
 
 Generate the key pair once (the private half goes in `LTI_PRIVATE_JWK`; it must
 never be committed or placed in `LTI_PUBLIC_JWKS`):
@@ -130,6 +168,72 @@ never be committed or placed in `LTI_PUBLIC_JWKS`):
 ```bash
 node -e "crypto.subtle.generateKey({name:'RSASSA-PKCS1-v1_5',modulusLength:2048,publicExponent:new Uint8Array([1,0,1]),hash:'SHA-256'},true,['sign','verify']).then(async k=>{const pub=await crypto.subtle.exportKey('jwk',k.publicKey);console.log('PUBLIC',JSON.stringify({keys:[{kty:pub.kty,n:pub.n,e:pub.e,alg:'RS256',use:'sig',kid:'tool-1'}]}));console.log('PRIVATE (keep secret)',JSON.stringify(await crypto.subtle.exportKey('jwk',k.privateKey)))})"
 ```
+
+## Rotating the keys
+
+There are two, and each can be replaced without an outage. Every step is a
+change of the function's variables followed by a deploy.
+
+### The state secret (`LTI_STATE_SECRET`)
+
+It signs the OIDC state (lives 10 minutes), the launch ticket (5 minutes) and
+the completion grant (12 hours). The gateway verifies the state and the grant;
+nothing verifies the ticket, the platform reads it as a hint.
+
+1. Generate the new secret:
+   `node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"`
+2. In one deploy, set `LTI_STATE_SECRET_PREVIOUS` to the **current** secret and
+   `LTI_STATE_SECRET` to the **new** one. From then on everything is signed
+   with the new secret; a state or a grant signed with the previous one is
+   still accepted until it expires.
+3. Wait 12 hours, the lifetime of the longest-lived token (the grant).
+4. Remove `LTI_STATE_SECRET_PREVIOUS` and deploy. The old secret now opens
+   nothing.
+
+`LTI_STATE_SECRET_PREVIOUS` is a secret like the other: 32+ characters, set as
+a Scaleway secret, never committed.
+
+**If the secret has leaked, skip step 2's `PREVIOUS`**: set only the new
+`LTI_STATE_SECRET`. Keeping the leaked secret valid for 12 more hours is the
+thing to avoid. The cost: a launch that was between `/login` and `/launch`
+fails with "This launch has expired" (the student opens the activity again),
+and grants already in students' tabs are refused (401), so a completion not
+yet reported from those tabs is lost unless the student opens the activity
+again from the course page.
+
+### The tool's key pair (`LTI_PRIVATE_JWK` / `LTI_PUBLIC_JWKS`)
+
+Only completion reporting uses it (the client assertion sent to the LMS token
+endpoint). Launches do not, so a mistake here never stops a launch.
+
+1. Generate a new pair with the command above, with a **new** `kid` (for
+   example `tool-2`).
+2. Add the new public key to `LTI_PUBLIC_JWKS` **next to** the old one and
+   deploy. `LTI_PRIVATE_JWK` is unchanged; the gateway still signs with the
+   old key, under the old `kid`.
+3. Wait until the LMS has the new key set. An LMS fetches `/jwks` and may
+   cache it; how long is the LMS's business and nothing here can observe it.
+   Where the LMS administrator cannot say, a day is a cautious wait.
+4. Replace `LTI_PRIVATE_JWK` with the new private key and deploy. The `kid`
+   sent to the LMS follows the private key: it is the `kid` of the published
+   key with the same modulus.
+5. Check that a completion is still reported (a `reported` answer; in the
+   function log, no `LMS: token endpoint HTTP 4xx`). If the LMS rejects the
+   new key, put the old private key back: its public half is still published.
+6. Once reports succeed, remove the old public key from `LTI_PUBLIC_JWKS` and
+   deploy.
+
+The gateway refuses to start if the private key's public half is not in
+`LTI_PUBLIC_JWKS`, so step 4 before step 2, or step 6 with the wrong key
+removed, fails at once (every path answers 500) instead of failing later at
+the LMS.
+
+**If the private key has leaked**, do steps 1, 2, 4 and 6 in a single deploy
+(only the new public key published). Reports fail (`lms-unavailable`) until
+the LMS has fetched the new key set; the platform's client tries again on the
+next page load while its grant lasts.
+
+`node --test tests/lti-rotation.test.js` exercises both procedures.
 
 ## Deploy (Scaleway `fr-par`)
 
@@ -143,7 +247,8 @@ zip -r lti-gateway.zip lti/handler.js lti/package.json lti/src proxy/src/firebas
 
 Create a function in the same `fr-par` namespace as the LLM proxy: runtime
 `node22`, handler `lti/handler.handle`, the variables above, `LTI_STATE_SECRET`
-and `LTI_PRIVATE_JWK` as secrets. Remember Scaleway's settings page has a second confirmation dialog.
+and `LTI_PRIVATE_JWK` (and `LTI_STATE_SECRET_PREVIOUS` while it exists) as
+secrets. Remember Scaleway's settings page has a second confirmation dialog.
 
 `lti/package.json` must be in the zip. Scaleway loads the handler as an ES
 module unless the nearest `package.json` says otherwise, and `handler.js` is
@@ -173,11 +278,19 @@ Each activity then sets one custom parameter: `session=<session code>`.
 ```bash
 curl -s <LTI_BASE_URL>/jwks                       # the public key set
 curl -s -o /dev/null -w '%{http_code}\n' "<LTI_BASE_URL>/login?iss=https://nobody.example&login_hint=1"   # 400
+# /complete refuses another origin (403) and a non-JSON POST (400):
+curl -s -i -X POST "<LTI_BASE_URL>/complete" -H 'Origin: https://example.org' -H 'Content-Type: application/json' -d '{}'
+curl -s -o /dev/null -w '%{http_code}\n' -X POST "<LTI_BASE_URL>/complete" -H 'Content-Type: text/plain' -d '{}'
 ```
 
+In the first `/complete` answer, check the header too:
+`Access-Control-Allow-Origin` must be `LTI_APP_ORIGIN`. If it reads `*`, the
+host is replacing the function's header; the 403 still holds, and the header
+is then to be fixed in the host's settings.
+
 Then launch from a test course and check the browser lands on the platform
-with the session code filled in. `node --test tests/lti-gateway.test.js` runs
-the unit suite.
+with the session code filled in. `node --test tests/lti-gateway.test.js
+tests/lti-complete.test.js tests/lti-rotation.test.js` runs the unit suite.
 
 ## Before real students use it
 
