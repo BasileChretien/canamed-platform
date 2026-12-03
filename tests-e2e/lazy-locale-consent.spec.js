@@ -158,8 +158,24 @@ test.describe("Lazy-loaded locales — consent first-paint safety (#48)", () => 
     await expect(notice).toHaveAttribute("lang", "fr");
     await expect(tab.locator('#consent-version [data-i18n="lobby.consent-version"]'))
       .toHaveAttribute("lang", "fr");
-    /* …and the English chrome is not marked as anything else. */
-    await expect(tab.locator("#join-btn")).not.toHaveAttribute("lang", /.*/);
+    /* The join button holds both: an English label and, while consent is not
+       ticked, a lock tooltip in the participant's language. The label states
+       its own language; the button carries the tooltip's. */
+    const joinBtn = tab.locator("#join-btn");
+    await expect(joinBtn.locator("span")).toHaveAttribute("lang", "en");
+    await expect(joinBtn.locator("span")).toHaveText("Join the waiting room");
+    await expect(joinBtn).toBeDisabled();
+    await expect(joinBtn).toHaveAttribute("lang", "fr");
+    await expect(joinBtn).not.toHaveAttribute("title", /Tick the workshop-consent box/);
+    /* The reminder shown when joining is tried without consent (Enter in the
+       name field: the button is disabled) is set from script, in a span that
+       says its language; #lobby-hint itself, reused for English messages,
+       carries none. */
+    await tab.locator("#name-input").press("Enter");
+    await expect(tab.locator("#lobby-hint span")).toHaveAttribute("lang", "fr");
+    await expect(tab.locator("#lobby-hint")).not.toHaveAttribute("lang", /.*/);
+    /* …and plain English chrome is not marked as anything else. */
+    await expect(tab.locator("#admin-toggle")).not.toHaveAttribute("lang", /.*/);
 
     // Japanese, the other cohort language: same rule.
     await tab.evaluate(() => window.setLang("ja"));
@@ -185,6 +201,9 @@ test.describe("Lazy-loaded locales — consent first-paint safety (#48)", () => 
     // Consent still works after the switch: tick enables Join.
     await tab.locator("#consent-workshop").check();
     await expect(tab.locator("#join-btn")).toBeEnabled();
+    // Unlocked: the tooltip is gone, and the language it brought with it.
+    await expect(tab.locator("#join-btn")).not.toHaveAttribute("lang", /.*/);
+    await expect(tab.locator("#join-btn")).not.toHaveAttribute("title", /.*/);
 
     await tab.close();
   });

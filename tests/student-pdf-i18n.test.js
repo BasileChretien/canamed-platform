@@ -251,10 +251,10 @@ test("showable() replaces a run the font cannot draw with one note, and keeps th
   assert.strictEqual(Pdf.showable("患者さんの痛みは慢性的です。 opioid は避ける"), N + " opioid " + N);
   assert.strictEqual(Pdf.showable("痛みは 慢性的 です"), N);
   // Full-width Latin and the ideographic space (a Japanese keyboard's default) are folded, not lost.
-  assert.strictEqual(Pdf.showable("Ｔａｎａｋａ　Ａｋａｒｉ"), "Tanaka Akari");
+  assert.strictEqual(Pdf.showable("Ｔａｎａｋａ\u3000Ａｋａｒｉ"), "Tanaka Akari");
   assert.strictEqual(Pdf.showable("ＮＳＡＩＤ（１２３）"), "NSAID(123)");
   // A decomposed accent is composed to the character the font has.
-  assert.strictEqual(Pdf.showable("été"), "été");
+  assert.strictEqual(Pdf.showable("e\u0301te\u0301"), "été");
   // Emoji are dropped without a note, as the booklet always did.
   assert.strictEqual(Pdf.showable("Akari 🙂"), "Akari ");
   assert.strictEqual(Pdf.showable(null), "");
@@ -301,7 +301,7 @@ test("a name in kanji gives a certificate that says so, with no character the fo
   const mixed = drawable(Pdf.buildCertificateDocDefinition({ name: "Akari 田中" }));
   assert.ok(mixed.includes("Akari " + N), "the Latin part of the name is kept");
 
-  const wide = drawable(Pdf.buildCertificateDocDefinition({ name: "Ｔａｎａｋａ　Ａｋａｒｉ" }));
+  const wide = drawable(Pdf.buildCertificateDocDefinition({ name: "Ｔａｎａｋａ\u3000Ａｋａｒｉ" }));
   assert.ok(wide.includes("Tanaka Akari"));
   assert.ok(!wide.some((s) => s.includes(N)), "a full-width Latin name needs no note");
 
@@ -363,4 +363,157 @@ test("the caller no longer passes a language: takehome.js builds both PDFs witho
     assert.ok(!/\blang\s*:/.test(body), fn + "() passes a `lang` again; the PDFs are English for everyone");
     assert.ok(!/getLang\s*\(/.test(body), fn + "() reads the selected language again");
   }
+});
+
+/* ── One symbol is not a script ─────────────────────────────────────────────
+ * The first version replaced EVERY run the font lacks by the long note, so one
+ * arrow in an English sentence became "[text in a script this PDF cannot
+ * show]": wrong (it is not a script) and worse than the box it replaced. The
+ * note is for letters of another script. A symbol takes its plain form, an
+ * invisible character goes, and any other symbol becomes a short mark. */
+
+test("showable(): arrows, bullets and odd spaces in English text take a plain form, never the note", () => {
+  const N = Pdf.NO_GLYPH_NOTE;
+  const cases = [
+    ["History → exam → plan", "History -> exam -> plan"],
+    ["plan ← review", "plan <- review"],
+    ["pain ⇒ analgesia", "pain => analgesia"],
+    ["A ↔ B, C ⇔ D, E ⇐ F", "A <-> B, C <=> D, E <= F"],
+    ["↑ CRP, ↓ Hb", "(up) CRP, (down) Hb"],
+    ["x ➜ y ➔ z ⟶ w", "x -> y -> z -> w"],
+    ["▶ Start here", "* Start here"],
+    ["● one ■ two ▪ three ◆ four ○ five", "* one * two * three * four * five"],
+    ["10\u202fmg, 5\u205fml", "10 mg, 5 ml"],           // narrow no-break space, medium mathematical space
+    ["line one\u2028line two", "line one\nline two"]    // line separator
+  ];
+  for (const [input, expected] of cases) {
+    const out = Pdf.showable(input);
+    assert.strictEqual(out, expected, JSON.stringify(input));
+    assert.ok(!out.includes(N), "the note in English text: " + JSON.stringify(out));
+  }
+});
+
+test("showable(): invisible format characters are dropped, not drawn and not noted", () => {
+  const N = Pdf.NO_GLYPH_NOTE, M = Pdf.NO_GLYPH_MARK;
+  const cases = [
+    ["\ufeffAkari Tanaka", "Akari Tanaka"],              // byte-order mark, as pasted from a file
+    ["Akari\u200e Tanaka\u200f", "Akari Tanaka"],        // LRM / RLM
+    ["Aka\u200dri\u200c", "Akari"],                      // zero-width joiner / non-joiner
+    ["co\u00adoperate", "cooperate"],                    // soft hyphen
+    ["\u202aAkari\u202c", "Akari"],                      // bidi embedding
+    ["1\ufe0f\u20e3 first, 2\u20e3 second", "1 first, 2 second"],   // keycap digits
+    ["A\ufe0f", "A"],                                    // a variation selector left behind
+    ["word\u2060joined", "wordjoined"]                   // word joiner
+  ];
+  for (const [input, expected] of cases) {
+    const out = Pdf.showable(input);
+    assert.strictEqual(out, expected, JSON.stringify(input));
+    assert.ok(!out.includes(N) && !out.includes(M));
+  }
+});
+
+test("showable(): another symbol gets a short mark; only letters or digits of another script get the note", () => {
+  const N = Pdf.NO_GLYPH_NOTE, M = Pdf.NO_GLYPH_MARK;
+  assert.strictEqual(M, "[?]");
+  // Symbols with no plain form here: marked, briefly.
+  assert.strictEqual(Pdf.showable("a ∴ b"), "a " + M + " b");
+  assert.strictEqual(Pdf.showable("⅓ of the dose"), M + " of the dose");
+  assert.strictEqual(Pdf.showable("step ① then ②"), "step " + M + " then " + M);
+  assert.strictEqual(Pdf.showable("OK。"), "OK" + M);
+  // Letters of a script the font lacks: the note, once per run.
+  for (const s of ["田中", "たなか", "タナカ", "김민준", "محمد", "שלום", "สวัสดี", "नमस्ते", "𠮷野"]) {
+    assert.strictEqual(Pdf.showable(s), N, s);
+  }
+  // Digits of another script are text too (an Arabic-locale date).
+  assert.strictEqual(Pdf.showable("٣ ديسمبر ٢٠٢٦"), N);
+  assert.strictEqual(Pdf.showable("٢٠٢٦"), N);
+  // A symbol between two such runs keeps its plain form.
+  assert.strictEqual(Pdf.showable("患者 → 医師"), N + " -> " + N);
+  // Emoji are dropped; an emoji beside an unknown symbol leaves the mark only.
+  assert.strictEqual(Pdf.showable("done 🎉"), "done ");
+  assert.strictEqual(Pdf.showable("done 🎉 ∴"), "done " + M);
+});
+
+test("showable(): everything it puts in place of a character is itself in the font", () => {
+  const inFont = fontCodepoints();
+  const outputs = Object.keys(Pdf._PLAIN).map((k) => Pdf._PLAIN[k]).concat([Pdf.NO_GLYPH_NOTE, Pdf.NO_GLYPH_MARK]);
+  assert.ok(Object.keys(Pdf._PLAIN).length >= 20);
+  for (const out of outputs) {
+    for (const ch of out) {
+      const cp = ch.codePointAt(0);
+      assert.ok(cp === 0x0A || inFont(cp), "a replacement uses U+" + cp.toString(16) + ", which the font lacks");
+    }
+  }
+  // And each symbol in the table is one the font really lacks (or the entry is dead weight).
+  for (const k of Object.keys(Pdf._PLAIN)) {
+    assert.ok(!inFont(k.codePointAt(0)), "U+" + k.codePointAt(0).toString(16) + " is in the font: it needs no plain form");
+  }
+  // An arrow in a booklet heading or cell survives the emoji pass as "->".
+  const s = J(Pdf.buildBookletDocDefinition({ name: "A", sessionCode: "S",
+    sections: [{ title: "Assess ➜ decide", blocks: [
+      { type: "p", text: "History → exam ⇒ plan" },
+      { type: "ul", items: ["▶ first", "↑ CRP"] },
+      { type: "table", header: true, rows: [["Step → next", "Norm"], ["a ← b", "c"]] }] }],
+    team: {} }));
+  for (const kept of ["Assess -> decide", "History -> exam => plan", "* first", "(up) CRP", "Step -> next", "a <- b"]) {
+    assert.ok(s.includes(kept), "the booklet lost " + JSON.stringify(kept));
+  }
+  assert.ok(!s.includes(Pdf.NO_GLYPH_NOTE), "an English booklet with arrows must not carry the note");
+});
+
+/* ── The date ───────────────────────────────────────────────────────────────
+ * It was formatted by the caller with toLocaleDateString() and no locale: the
+ * device's. On a device set to Arabic or Persian that is "٣\u200f/١٢\u200f/٢٠٢٦", digits
+ * the font lacks, and after the change above the whole date would have become
+ * the note. The builder now prints the time it is given, in English. */
+
+test("pdfDate(): English month, Latin digits, whatever the device's locale", () => {
+  const noon = Date.UTC(2026, 11, 3, 12);
+  assert.match(Pdf.pdfDate(noon), /^[34] December 2026$/);      // the 3rd, or the 4th east of UTC+12
+  assert.match(Pdf.pdfDate(Date.UTC(2027, 0, 15, 12)), /^1[56] January 2027$/);
+  // No time, or a value that is not one: today, never "Invalid Date".
+  for (const v of [undefined, null, NaN, "garbage"]) {
+    assert.match(Pdf.pdfDate(v), /^\d{1,2} [A-Z][a-z]+ \d{4}$/, String(v));
+  }
+  // It asks for English and Latin digits by name, and never for the default locale.
+  const asked = [];
+  const real = Date.prototype.toLocaleDateString;
+  Date.prototype.toLocaleDateString = function (locale, options) { asked.push([locale, options]); return real.call(this, locale, options); };
+  try { Pdf.pdfDate(noon); Pdf.pdfDate(); }
+  finally { Date.prototype.toLocaleDateString = real; }
+  assert.ok(asked.length >= 2);
+  for (const [locale, options] of asked) {
+    assert.strictEqual(locale, "en-GB");
+    assert.strictEqual(options && options.numberingSystem, "latn");
+    assert.strictEqual(options.month, "long");
+  }
+  // Every character of it is in the font, so showable() leaves it alone.
+  assert.strictEqual(Pdf.showable(Pdf.pdfDate(noon)), Pdf.pdfDate(noon));
+
+  /* What it replaces. Not vacuous: where this Node has the locale data, the
+     same instant in an Arabic locale IS digits the font lacks. */
+  const arabic = new Date(noon).toLocaleDateString("ar-EG");
+  if (/[٠-٩]/.test(arabic)) {
+    assert.ok(Pdf.showable(arabic).includes(Pdf.NO_GLYPH_NOTE), "premise: " + arabic + " cannot be drawn");
+  }
+});
+
+test("both PDFs print the time they are given in English; a dateStr still wins; takehome.js hands over a time", () => {
+  const noon = Date.UTC(2026, 11, 3, 12);
+  const cert = J(Pdf.buildCertificateDocDefinition({ name: "A", date: noon }));
+  assert.match(cert, /on [34] December 2026, taking part/);
+  assert.match(cert, /"Issued [34] December 2026"/);
+  const booklet = J(Pdf.buildBookletDocDefinition({ name: "A", sessionCode: "S", date: noon, sections: [], team: {} }));
+  assert.match(booklet, /[34] December 2026"/);
+  // No date at all: today, in the same form (never the device's numeric form).
+  const year = String(new Date().getFullYear());
+  assert.match(J(Pdf.buildCertificateDocDefinition({ name: "A" })), new RegExp("\"Issued \\d{1,2} [A-Z][a-z]+ " + year + "\""));
+  // A caller that formats its own string is still obeyed (the e2e suite does).
+  assert.ok(J(Pdf.buildCertificateDocDefinition({ name: "A", date: noon, dateStr: "2026-05-27" })).includes("Issued 2026-05-27"));
+
+  const src = fs.readFileSync(path.join(P, "takehome.js"), "utf8");
+  assert.strictEqual((src.match(/\bdate: serverNow\(\),/g) || []).length, 2, "the certificate and the booklet each hand over the server's time");
+  assert.ok(!/toLocaleDateString\(\s*\)/.test(src), "takehome.js formats a date in the device's locale again");
+  assert.ok(!/toLocaleDateString\(\s*\)/.test(fs.readFileSync(path.join(P, "student-pdf.js"), "utf8")),
+    "student-pdf.js formats a date in the device's locale again");
 });

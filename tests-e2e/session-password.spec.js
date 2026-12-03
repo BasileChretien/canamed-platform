@@ -87,7 +87,7 @@ test.describe("Session password — strong when it is set", () => {
     await expect(page.locator("#admin-app")).toBeVisible({ timeout: 20_000 });
   });
 
-  test("a typed password is masked, refused under 12 characters with a clear message, accepted at 12", async ({ page }) => {
+  test("a typed password is masked, refused when short, repetitive or padded with a clear message, accepted at 12", async ({ page }) => {
     await openCreateForm(page);
     const pass = page.locator("#splash-create-pass");
     const hint = page.locator("#splash-create-hint");
@@ -102,6 +102,20 @@ test.describe("Session password — strong when it is set", () => {
     await expect(page.locator("#splash-view-created")).toBeHidden();
     await expect(page.locator("#splash-view-create")).toBeVisible();
     await expect(pass).toHaveValue("elevenchars");        // nothing was thrown away
+
+    /* Long is not enough. Twelve of one character, or twelve spaces, are among
+       the first guesses made; and a space at either end is refused rather
+       than trimmed, because the entry form hashes what is typed as it is. */
+    await pass.fill("aaaaaaaaaaaa");
+    await page.locator("#splash-create-submit").click();
+    await expect(hint).toContainText(/at least 5 different characters/i);
+    await pass.fill("            ");
+    await page.locator("#splash-create-submit").click();
+    await expect(hint).toContainText(/cannot start or end with a space/i);
+    await pass.fill(" correct-horse-battery");
+    await page.locator("#splash-create-submit").click();
+    await expect(hint).toContainText(/cannot start or end with a space/i);
+    await expect(page.locator("#splash-view-created")).toBeHidden();
 
     await pass.fill("twelve-chars");                      // 12
     await page.locator("#splash-create-submit").click();

@@ -46,7 +46,8 @@ From the splash page (the landing card with the CANAMED logo):
      on the lobby and on the exported archive — useful for filing.
    - **Session password** — a random one is filled in and shown: copy it
      somewhere safe before you create the session (or press *Generate
-     another*). If you type your own, it needs at least 12 characters.
+     another*). If you type your own, it needs at least 12 characters, 5
+     of them different, and no space at the start or the end.
      You will need it to re-open the admin dashboard if you reload the
      page. It is what stands between a participant and the dashboard, and
      nothing limits how often it can be guessed, so a short one is refused.

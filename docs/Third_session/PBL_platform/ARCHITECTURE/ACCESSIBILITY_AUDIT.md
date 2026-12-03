@@ -125,8 +125,8 @@ PP = partial pass, F = fails, N/A = not applicable.
 | 2.5.2 | Pointer cancellation | P | All actions fire on `click`, which is cancellable by dragging out before release. |
 | 2.5.3 | Label in name | P | Visible button text matches the accessible name for every reviewed control. |
 | 2.5.4 | Motion actuation | N/A | No device-motion controls. |
-| 3.1.1 | Language of page | P | `<html lang>` is set on every page and is dynamically updated by `i18n.js` (`setLang`) when the user switches language. |
-| 3.1.2 | Language of parts | PP | `lang="fr"` / `lang="ja"` are NOT applied to inline foreign-language strings inside an English page (e.g. "要配慮個人情報" inside the English privacy notice). Recommend a follow-up PR to wrap these in `<span lang="ja">…</span>`. |
+| 3.1.1 | Language of page | P | `<html lang>` is set on every page. On the app shell (`index.html`, `verify.html`) it stays `en` whatever language is selected, because the interface is English-only: `i18n.js` (`setLang`) no longer writes it (it used to set `fr` / `ja` on an English page; corrected 2026-12). `privacy.html` shows one of three reviewed bodies and `privacy-lang.js` sets `<html lang>` to that body's language. |
+| 3.1.2 | Language of parts | PP | The strings that follow the participant's language (consent, privacy summary, data rights) carry their own `lang`: `applyI18n()` sets it on each node from the table that supplied the string, and the withdrawal dialog, its messages, the consent reminder and the join button's lock tooltip set it from script (2026-12). Still open: `lang="fr"` / `lang="ja"` are NOT applied to inline foreign-language strings inside an English text (e.g. "要配慮個人情報" inside the English privacy notice). Recommend a follow-up PR to wrap these in `<span lang="ja">…</span>`. |
 | 3.2.1 | On focus | P | Focus does not trigger navigation. |
 | 3.2.2 | On input | P | No form submit fires until a button is clicked. |
 | 3.2.3 | Consistent navigation | P | Header chrome is identical across screens; the splash → lobby → waiting → room transitions preserve nav landmarks. |
@@ -295,9 +295,15 @@ when the preference is set.
 ### 4.6 Language
 
 - `<html lang>` is set correctly on each privacy page (`en`/`fr`/
-  `ja`) and on `index.html` (default `en`). `i18n.js:setLang`
-  updates `document.documentElement.lang` when the user changes
-  language. Verified.
+  `ja`) and on `index.html`, where it is fixed at `en`: the
+  interface is English-only, so `i18n.js:setLang` does not touch
+  `document.documentElement.lang` (corrected 2026-12; it used to
+  write the selected language on an English page). Guarded by
+  `tests/html-lang.test.js` and `tests-e2e/lazy-locale-consent.spec.js`.
+- **Localized consent / privacy / data-rights strings** each carry
+  their own `lang` (set by `applyI18n()`, or by `sayIn()` in
+  `script.js` for messages set from script), taken from the table
+  that supplied the string.
 - **Inline foreign-language strings**: not yet wrapped in `<span
   lang="…">`. This is the single biggest screen-reader-impacting
   gap — see §5.

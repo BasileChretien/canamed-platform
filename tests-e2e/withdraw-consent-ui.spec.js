@@ -140,12 +140,17 @@ test("the withdrawal texts say which language they are in, while the page stays 
   await expect(btn).toHaveAttribute("lang", "fr");
   await btn.click();
   await expect(hint).not.toBeEmpty({ timeout: 10_000 });
-  await expect(hint).toHaveAttribute("lang", "fr");
+  /* The message sits in a span of its own, which says its language: the hint
+     node is reused, and the next plain (English) write removes the span and
+     its mark together. The node itself carries no language. */
+  await expect(hint.locator("span")).toHaveAttribute("lang", "fr");
+  await expect(hint).not.toHaveAttribute("lang", /.*/);
   await expect(page.locator("html")).toHaveAttribute("lang", "en");
 
   await page.evaluate(() => window.setLang("ja"));
   await expect(btn).toHaveAttribute("lang", "ja");
   await btn.click();
-  await expect(hint).toHaveAttribute("lang", "ja");
+  await expect(hint.locator("span")).toHaveAttribute("lang", "ja");
+  await expect(hint.locator("span")).toHaveCount(1);
   await expect(page.locator("html")).toHaveAttribute("lang", "en");
 });

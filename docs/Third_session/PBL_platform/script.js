@@ -1725,9 +1725,11 @@ function canamedConfirm(opts) {
   if (cancelBtn) {
     cancelBtn.textContent = opts.cancelLabel || (window.t ? window.t("modal.cancel") : "Cancel");
   }
-  /* opts.lang: the language of the caller's strings when it is not the page's. */
-  [titleNode, msgNode, detailNode, okBtn].forEach(n => {
-    if (n) opts.lang ? n.setAttribute("lang", opts.lang) : n.removeAttribute("lang");
+  /* opts.lang: the languages of the caller's title, message, detail and OK
+     label, when its strings are not the page's own English. One each: t()
+     falls back to English key by key. */
+  [titleNode, msgNode, detailNode, okBtn].forEach((n, i) => {
+    if (n) opts.lang ? n.setAttribute("lang", opts.lang[i]) : n.removeAttribute("lang");
   });
   return new Promise(resolve => {
     let settled = false;
@@ -1838,7 +1840,7 @@ function countUp(node, to) {
 /* one recycled bottom-centre toast - a bold headline plus an optional "why"
    line, so every score moment is a small formative lesson, not just a number */
 let toastTimer = null;
-function toast(msg, sub, kind) {
+function toast(msg, sub, kind, lang) {
   let t = el("toast");
   if (!t) {
     t = document.createElement("div");
@@ -1854,6 +1856,7 @@ function toast(msg, sub, kind) {
   const head = document.createElement("div");
   head.className = "toast-msg";
   head.textContent = msg;
+  if (lang) head.lang = lang;   // msg is not the page's English (see sayIn)
   t.appendChild(head);
   if (sub) {
     const why = document.createElement("div");
@@ -2128,21 +2131,17 @@ function withdrawResearchConsent(code, uid, opts) {
 function runWithdrawalFlow(code, hintNode) {
   const uid = (typeof currentUser !== "undefined" && currentUser) ? currentUser.uid : null;
   /* These strings follow the participant's language while the page stays
-     English, so what shows them says which language it is. */
-  const lang = CanamedI18n.langOf("data-rights.withdraw-title");
-  const say = (fn, key) => {
-    if (hintNode) { fn(hintNode, t(key)); hintNode.setAttribute("lang", lang); }
-  };
+     English, so each says which language IT is in (sayIn, below). */
+  const say = (fn, key) => { if (hintNode) { fn(hintNode, t(key)); sayIn(hintNode, key); } };
   if (!uid) {
     say(splashHintErr, "data-rights.withdraw-err-auth");
     return Promise.resolve(false);
   }
+  const keys = ["data-rights.withdraw-title", "data-rights.withdraw-confirm",
+                "data-rights.withdraw-detail", "data-rights.withdraw-ok"];
   return canamedConfirm({
-    title: t("data-rights.withdraw-title"),
-    message: t("data-rights.withdraw-confirm"),
-    detail: t("data-rights.withdraw-detail"),
-    okLabel: t("data-rights.withdraw-ok"),
-    lang: lang,
+    title: t(keys[0]), message: t(keys[1]), detail: t(keys[2]), okLabel: t(keys[3]),
+    lang: keys.map(CanamedI18n.langOf),
     danger: true
   }).then(ok => {
     if (!ok) return false;
@@ -3235,24 +3234,20 @@ function initLobby() {
     if (!joinBtn) return;
     const ok = !!(cWorkshop && cWorkshop.checked);
     joinBtn.disabled = !ok;
-    // Translated lock tooltip: visible only while the button is disabled,
-    // matched to whatever language i18n has chosen. Cleared once the user
-    // ticks consent so the unlocked button doesn't carry a stale "locked"
-    // message in screen readers / on hover.
+    /* The lock tooltip: only while disabled, in the participant's language
+       (the button says which; its English label is a <span lang="en">). */
+    const k = "lobby.consent-required-title";
     if (ok) {
       joinBtn.removeAttribute("title");
+      joinBtn.removeAttribute("lang");
     } else {
-      joinBtn.setAttribute("title", tt(
-        "lobby.consent-required-title",
-        "Tick the workshop-consent box above to enable this button."
-      ));
+      joinBtn.setAttribute("title", tt(k, "Tick the workshop-consent box above to enable this button."));
+      joinBtn.lang = CanamedI18n.langOf(k);
     }
   };
   if (cWorkshop) cWorkshop.addEventListener("change", refreshJoinBtnState);
-  // Re-apply the lock-tooltip in the new language when the user switches
-  // languages — applyI18n() handles all data-i18n* attributes but the
-  // join-btn title is set imperatively (so it can be CLEARED on unlock),
-  // and would otherwise stay in the pre-switch language.
+  // Set here and not by applyI18n(), so that unlocking can CLEAR it; hence
+  // re-applied on a language switch.
   document.addEventListener("canamed:langchange", refreshJoinBtnState);
   refreshJoinBtnState();
   el("join-admin-btn").addEventListener("click", joinAdmin);
@@ -3376,15 +3371,16 @@ function initSoundToggle() {
   });
 }
 
-// small helper that resolves an i18n key via window.t when available, falling
-// back to the supplied English default if t() isn't loaded or returns the key
-// unchanged (missing translation). Keeps script.js usable in tests/old browsers.
-function tt(key, fallback) {
-  if (typeof window !== "undefined" && typeof window.t === "function") {
-    const v = window.t(key);
-    if (v && v !== key) return v;
-  }
-  return fallback;
+function tt(key, fallback) { return tFallback(key, fallback); }
+/* Shows in `node` a string that follows the participant's language, in a
+   <span lang> of its own: that KEY's language, since t() falls back to English
+   key by key. The next plain write to the node removes the span and its mark. */
+function sayIn(node, key, fallback) {
+  const s = document.createElement("span");
+  s.lang = CanamedI18n.langOf(key);
+  s.textContent = tFallback(key, fallback);
+  node.textContent = "";
+  node.appendChild(s);
 }
 
 function readName(hintId) {
@@ -3440,10 +3436,8 @@ function joinParticipant() {
   // in the lobby and the certificate flow). Recorded true for the audit trail.
   const cVerification = true;
   if (!cWorkshop) {
-    el("lobby-hint").textContent = tt(
-      "lobby.consent-required-hint",
-      "Please read the data-use notice and tick the consent box above to take part."
-    );
+    sayIn(el("lobby-hint"), "lobby.consent-required-hint",
+      "Please read the data-use notice and tick the consent box above to take part.");
     if (el("consent-workshop")) el("consent-workshop").focus();
     return;
   }
@@ -5990,7 +5984,8 @@ function _debriefBucket(roomData) {
    never a ReferenceError out of the click. */
 function _wireDataRightsExport(btn) {
   const fail = () => toast(tFallback("data-rights.err.export-failed",
-    "Could not export your data — please try again, or contact the facilitator."));
+    "Could not export your data — please try again, or contact the facilitator."),
+    "", "", CanamedI18n.langOf("data-rights.err.export-failed"));
   btn.addEventListener("click", () => {
     const run = () => {
       const fn = window.downloadMyData;
@@ -12094,7 +12089,6 @@ function createSession(creatorName, workshopLabel, password, scenarioId, customJ
 
 function splashHintErr(node, msg, kind) {
   if (!node) return;
-  node.removeAttribute("lang");   // English, unless the caller then says otherwise
   node.textContent = msg || ""; node.className = "splash-hint" + (msg ? " " + (kind || "err") : "");
 }
 function splashHintOk(node, msg) { splashHintErr(node, msg, "ok"); }

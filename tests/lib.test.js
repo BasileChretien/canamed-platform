@@ -672,11 +672,21 @@ function withStubbedCrypto(getRandomValues, body) {
  * form offers. It matters most of the three — nothing limits how often a
  * session password can be guessed online — and all three are now one helper
  * in lib.js (_code), so the table checks that helper at each length it is
- * called with. More on the password: tests/session-password.test.js. */
+ * called with. More on the password: tests/session-password.test.js.
+ *
+ * `accepted` is the byte served once the rejected stretch is over, and
+ * `expected` what it must spell. Zeros for the two codes ("aaa-aaa"). Not for
+ * the password: one repeated character fails the rule a password must pass
+ * (five different characters), so the generator draws again, and on a source
+ * that only ever says zero it gives up — which is right, and is its own test
+ * in session-password.test.js. It is fed 0, 1, 2, … instead. */
 const GENERATORS = [
-  { name: "generateSessionCode", fn: () => lib.generateSessionCode(), chars: 6, allZero: "aaa-aaa" },
-  { name: "generateRecoveryCode", fn: () => lib.generateRecoveryCode(), chars: 12, allZero: "aaaa-aaaa-aaaa" },
-  { name: "generateSessionPass", fn: () => lib.generateSessionPass(), chars: 16, allZero: "aaaa-aaaa-aaaa-aaaa" }
+  { name: "generateSessionCode", fn: () => lib.generateSessionCode(), chars: 6,
+    accepted: () => 0, expected: "aaa-aaa" },
+  { name: "generateRecoveryCode", fn: () => lib.generateRecoveryCode(), chars: 12,
+    accepted: () => 0, expected: "aaaa-aaaa-aaaa" },
+  { name: "generateSessionPass", fn: () => lib.generateSessionPass(), chars: 16,
+    accepted: (k) => k % 31, expected: "abcd-efgh-jkmn-pqrs" }
 ];
 
 for (const g of GENERATORS) {
@@ -749,7 +759,7 @@ for (const g of GENERATORS) {
     const code = withStubbedCrypto(
       (buf) => {
         for (let i = 0; i < buf.length; i++) {
-          buf[i] = served < 600 ? 248 + (served % 8) : 0;
+          buf[i] = served < 600 ? 248 + (served % 8) : g.accepted(served - 600);
           served++;
         }
         return buf;
@@ -758,8 +768,8 @@ for (const g of GENERATORS) {
     );
     assert.ok(served > 600, "the rejected bytes must have been consumed and dropped");
     assert.strictEqual(
-      code, g.allZero,
-      "only the accepted byte (0 -> 'a') may reach the output; got " + code +
+      code, g.expected,
+      "only the accepted bytes may reach the output; got " + code +
         ", so a byte >= 248 was folded in"
     );
   });

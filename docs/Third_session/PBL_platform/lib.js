@@ -689,14 +689,25 @@
   // "xxxx-xxxx-xxxx-xxxx", 31^16 ≈ 79 bits: the session password offered on
   // the create form. The rules cannot limit guesses (an attacker mints
   // anonymous uids at will), so the password's strength is the defence.
-  function generateSessionPass() { return _code(16, 4); }
-  // The rule for a session password being SET (create, reset). "" when it is
-  // acceptable. Never applied to one being entered: older sessions have
-  // shorter ones and must still open.
+  // Redrawn on the draw (~1 in 10^12) the rule below refuses; a random source
+  // that keeps failing it is broken, and gets no password.
+  function generateSessionPass() {
+    for (let i = 0; i < 9; i++) {
+      const p = _code(16, 4);
+      if (!sessionPassError(p)) return p;
+    }
+    throw new Error("random source failed");
+  }
+  // The rule for a session password being SET; "" or what is wrong. Not for
+  // one being entered (older sessions), and not trimmed: entry hashes what is
+  // typed. The reasons: tests/session-password.test.js.
   const SESSION_PASS_MIN = 12;
   function sessionPassError(pass) {
-    return String(pass == null ? "" : pass).length < SESSION_PASS_MIN
-      ? "A session password needs at least " + SESSION_PASS_MIN + " characters." : "";
+    const p = String(pass == null ? "" : pass), c = Array.from(p);
+    const m = p !== p.trim() ? "cannot start or end with a space"
+      : c.length < SESSION_PASS_MIN ? "needs at least 12 characters"
+      : new Set(c).size < 5 ? "needs at least 5 different characters" : "";
+    return m && "A session password " + m + ".";
   }
 
   // ---------------------------------------------------------------

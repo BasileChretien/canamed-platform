@@ -334,6 +334,49 @@ test.describe("Student PDFs — always English, clickable links (per-device)", (
     expect(out.en).toContain("https://doi.org/10.1634/theoncologist.5-4-302");
   });
 
+  test("a symbol in English text takes a plain form, an invisible character goes, and the date is English", async ({ page }) => {
+    await page.goto("/");
+    const out = await page.evaluate(async () => {
+      await window.CanamedLoader.ensureStudentPdf();
+      const Pdf = window.CanamedPdf;
+      const ch = (n) => String.fromCharCode(n);
+      await window.setLang("ja");
+      const noon = Date.UTC(2026, 11, 3, 12);
+      const res = {
+        note: Pdf.showable("田中"),
+        arrows: Pdf.showable("History → exam ⇒ plan ← review"),
+        bullets: Pdf.showable("▶ first ● second"),
+        narrowSpace: Pdf.showable("10" + ch(0x202F) + "mg"),
+        invisible: Pdf.showable(ch(0xFEFF) + "Akari" + ch(0x200E) + " Tanaka" + ch(0x200F)),
+        keycap: Pdf.showable("1" + ch(0xFE0F) + ch(0x20E3) + " first"),
+        other: Pdf.showable("a ∴ b"),
+        mixed: Pdf.showable("患者 → 医師"),
+        cert: JSON.stringify(Pdf.buildCertificateDocDefinition({ name: "A", date: noon })),
+        booklet: JSON.stringify(Pdf.buildBookletDocDefinition({ name: "A", sessionCode: "S", date: noon,
+          sections: [{ title: "Assess → decide", blocks: [{ type: "p", text: "↑ CRP ⇒ treat" }] }], team: {} }))
+      };
+      await window.setLang("en");
+      return res;
+    });
+    // One arrow is not a script: it keeps its meaning, in characters the font has.
+    expect(out.arrows).toBe("History -> exam => plan <- review");
+    expect(out.bullets).toBe("* first * second");
+    expect(out.narrowSpace).toBe("10 mg");
+    expect(out.invisible).toBe("Akari Tanaka");
+    expect(out.keycap).toBe("1 first");
+    expect(out.other).toBe("a [?] b");
+    // The long note is kept for letters of another script, and only for them.
+    expect(out.mixed).toBe(out.note + " -> " + out.note);
+    expect(out.booklet).toContain("Assess -> decide");
+    expect(out.booklet).toContain("(up) CRP => treat");
+    expect(out.booklet).not.toContain(out.note);
+    // The date: an English month and Latin digits, with Japanese selected and
+    // whatever this device's locale is (the 4th east of UTC+12).
+    expect(out.cert).toMatch(/"Issued [34] December 2026"/);
+    expect(out.booklet).toMatch(/[34] December 2026"/);
+    expect(out.cert).not.toContain(out.note);
+  });
+
   test("a name or an answer in a script the font lacks becomes a note in words, and Latin text is kept", async ({ page }) => {
     await page.goto("/");
     const out = await page.evaluate(async () => {
@@ -343,7 +386,7 @@ test.describe("Student PDFs — always English, clickable links (per-device)", (
         note: Pdf.showable("田中"),
         cert: JSON.stringify(Pdf.buildCertificateDocDefinition({ name: "田中 明里", sessionCode: "ABC-DEF" })),
         mixed: JSON.stringify(Pdf.buildCertificateDocDefinition({ name: "Akari 田中" })),
-        fullWidth: JSON.stringify(Pdf.buildCertificateDocDefinition({ name: "Ｔａｎａｋａ　Ａｋａｒｉ" })),
+        fullWidth: JSON.stringify(Pdf.buildCertificateDocDefinition({ name: "Ｔａｎａｋａ\u3000Ａｋａｒｉ" })),
         booklet: JSON.stringify(Pdf.buildBookletDocDefinition({ name: "田中", sessionCode: "S",
           sections: [{ title: "Your answers", blocks: [
             { type: "p", text: "患者さんの痛みは慢性的です。 opioid は避ける" },
@@ -353,7 +396,7 @@ test.describe("Student PDFs — always English, clickable links (per-device)", (
           team: { name: "チーム1", score: 1, wins: ["よくできました"], cohort: [{ label: "チーム1", score: 1, you: true }] } }))
       };
     });
-    const cjk = /[　-鿿＀-￯]/;
+    const cjk = /[\u3000-\u9fff\uff00-\uffef]/;
     expect(out.note).toMatch(/^\[.*cannot show\]$/);
     // The certificate names the gap instead of drawing boxes where the name is.
     expect(out.cert).toContain(out.note);

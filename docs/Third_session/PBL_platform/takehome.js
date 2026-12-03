@@ -180,7 +180,9 @@ function downloadCertificatePdf() {
         // The record's `at` is the server's clock, so the PDF's date is taken
         // from it too. Same day as verify.html on a first download only: the
         // record is write-once and keeps the day it was first published.
-        dateStr: new Date(serverNow()).toLocaleDateString(),
+        // A time, not a string: the builder prints it in English with Latin
+        // digits whatever this device's locale (pdfDate in student-pdf.js).
+        date: serverNow(),
         partnership: "Université de Caen Normandie × Nagoya University",
         // Competencies omitted on purpose: the builder has its own default
         // set. (A caller may still pass competencies to override.) No `lang`
@@ -319,7 +321,7 @@ function downloadStudyBookletPdf() {
   const data = {
     name: myName || "",
     sessionCode: sessionNum || "",
-    dateStr: new Date().toLocaleDateString(),
+    date: serverNow(),   // printed by the builder, in English (pdfDate)
     partnership: "Université de Caen Normandie × Nagoya University",
     sections: _collectBookletSections(),
     team: _bookletTeamData()

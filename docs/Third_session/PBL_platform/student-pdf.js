@@ -51,7 +51,7 @@
    * punctuation, accents and dashes (— …) untouched. */
   function _deEmoji(v) {
     if (v == null) return "";
-    return String(v)
+    return _plain(String(v))   // an arrow keeps its meaning: "->", not nothing
       .replace(/[\u{1F000}-\u{1FAFF}]/gu, "")   // emoji & pictographs (📋 🎯 🗳️ …)
       .replace(/[\u{1F1E6}-\u{1F1FF}]/gu, "")   // regional-indicator flags (🇫🇷 🇯🇵)
       .replace(/[\u{2600}-\u{27BF}]/gu, "")     // misc symbols + dingbats (✓ ✗ ☀ ✏)
@@ -163,10 +163,19 @@
    * pdfmake does not drop a character Roboto lacks: it draws the font's
    * "missing glyph" box, one per character, and the PDF's text layer holds
    * nothing for it. A name typed in kanji came out as a row of crossed boxes.
-   * A CJK font would cost megabytes, so the PDFs say so in words instead:
-   * every run of such characters becomes one visible note and the rest of the
-   * text is kept. Full-width Latin (what a Japanese keyboard often types) is
-   * folded to ASCII first, and emoji are dropped as they always were.
+   * A CJK font would cost megabytes, so the PDFs say so in words instead, and
+   * keep everything else. In order:
+   *   - full-width Latin (what a Japanese keyboard often types) is folded to
+   *     ASCII, and a decomposed accent composed;
+   *   - a symbol with a plain equivalent takes it (_PLAIN: arrows, bullets,
+   *     the narrow no-break space);
+   *   - invisible format characters go (BOM, LRM / RLM, joiners, variation
+   *     selectors, the keycap mark): they draw nothing, or a box;
+   *   - then, of what the font still cannot draw: a run with LETTERS or digits
+   *     of another script becomes NO_GLYPH_NOTE, once per run; emoji are
+   *     dropped as they always were; any other symbol becomes NO_GLYPH_MARK.
+   *     The long note is for text in another script only: one stray symbol in
+   *     an English sentence must not turn into it.
    *
    * _GLYPHS is the character-class body of what all four Roboto faces in
    * vfs_fonts.js can draw (plus tab / line breaks, which pdfmake handles).
@@ -183,18 +192,44 @@
     "\\u212e\\u215b-\\u215e\\u2202\\u2206\\u220f\\u2211\\u2212\\u221a\\u221e\\u222b\\u2248" +
     "\\u2260\\u2264\\u2265\\u25ca\\ufb01-\\ufb04";
   var NO_GLYPH_NOTE = "[text in a script this PDF cannot show]";
+  var NO_GLYPH_MARK = "[?]";
+  var _PLAIN = {
+    "\u2190": "<-", "\u2192": "->", "\u2194": "<->", "\u21d0": "<=", "\u21d2": "=>", "\u21d4": "<=>",
+    "\u27f5": "<-", "\u27f6": "->", "\u2794": "->", "\u279c": "->", "\u27a1": "->", "\u2b05": "<-",
+    "\u2191": "(up)", "\u2193": "(down)", "\u2b06": "(up)", "\u2b07": "(down)",
+    "\u25b6": "*", "\u25ba": "*", "\u25b8": "*", "\u25cf": "*", "\u25cb": "*", "\u25e6": "*",
+    "\u25a0": "*", "\u25aa": "*", "\u25c6": "*", "\u2023": "*", "\u2043": "*", "\u2219": "*",
+    "\u202f": " ", "\u205f": " ", "\u2028": "\n", "\u2029": "\n"
+  };
+  var _PLAIN_RE = new RegExp("[" + Object.keys(_PLAIN).join("") + "]", "g");
+  function _plain(str) {
+    return str.replace(_PLAIN_RE, function (c) { return _PLAIN[c]; });
+  }
+  // Invisible: format characters (Cf), variation selectors, the keycap mark.
+  var _FORMAT_RE = /[\p{Cf}\uFE00-\uFE0F\u20E3]/gu;
   // A run the font lacks, taking in the spaces between two such runs, so a
   // sentence gets one note rather than one per word.
   var _NO_GLYPH_RE = new RegExp("[^" + _GLYPHS + "]+(?:\\s+[^\\s" + _GLYPHS + "]+)*", "gu");
-  var _EMOJI_ONLY_RE = /^[\s\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}\u{FE00}-\u{FE0F}\u{200D}]+$/u;
+  var _LETTER_RE = /[\p{L}\p{Nd}]/u;   // every character of such a run is one the font lacks
+  var _EMOJI_RE = /[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}]/gu;
   function showable(v) {
     var str = String(v == null ? "" : v)
       .replace(/[\uFF01-\uFF5E]/g, function (c) { return String.fromCharCode(c.charCodeAt(0) - 0xFEE0); })
       .replace(/\u3000/g, " ");
     if (str.normalize) str = str.normalize("NFC");
-    return str.replace(_NO_GLYPH_RE, function (run) {
-      return _EMOJI_ONLY_RE.test(run) ? "" : NO_GLYPH_NOTE;
+    return _plain(str).replace(_FORMAT_RE, "").replace(_NO_GLYPH_RE, function (run) {
+      if (_LETTER_RE.test(run)) return NO_GLYPH_NOTE;
+      return run.replace(_EMOJI_RE, "").trim() ? NO_GLYPH_MARK : "";
     });
+  }
+  /* The date as the PDFs print it: English with Latin digits ("3 December
+   * 2026") whatever the device's locale. Left to the locale, a device set to
+   * Arabic or Persian printed digits the font lacks. */
+  var _DATE = { day: "numeric", month: "long", year: "numeric", numberingSystem: "latn" };
+  function pdfDate(ms) {
+    var s = ms == null ? "" : new Date(ms).toLocaleDateString("en-GB", _DATE);
+    // No time given, or a value that is not one: today, as it always was.
+    return (s && s !== "Invalid Date") ? s : new Date().toLocaleDateString("en-GB", _DATE);
   }
   /* Applied to a finished docDefinition's content, so no string a builder puts
    * on a page can miss it: walks text / lists / stacks / columns / table cells. */
@@ -266,7 +301,7 @@
   function buildCertificateDocDefinition(data) {
     data = data || {};
     var name = _str(_deEmoji(data.name), "Participant");
-    var dateStr = _str(data.dateStr, new Date().toLocaleDateString());
+    var dateStr = _str(data.dateStr, pdfDate(data.date));   // data.date: ms; today if absent
     var partnership = _str(data.partnership, "Université de Caen Normandie × Nagoya University");
     var sessionLabel = _str(data.sessionLabel, "");
     var sessionCode = _str(data.sessionCode, "—");
@@ -441,7 +476,7 @@
     data = data || {};
     var L = _L(data);
     var name = _str(data.name, "");
-    var dateStr = _str(data.dateStr, new Date().toLocaleDateString());
+    var dateStr = _str(data.dateStr, pdfDate(data.date));
     var partnership = _str(data.partnership, "Université de Caen Normandie × Nagoya University");
     var sessionCode = _str(data.sessionCode, "—");
     var sections = Array.isArray(data.sections) ? data.sections : [];
@@ -576,8 +611,11 @@
     buildBookletDocDefinition: buildBookletDocDefinition,
     booklet: booklet,
     showable: showable,
+    pdfDate: pdfDate,
     NO_GLYPH_NOTE: NO_GLYPH_NOTE,
+    NO_GLYPH_MARK: NO_GLYPH_MARK,
     _GLYPHS: _GLYPHS,
+    _PLAIN: _PLAIN,
     _linkify: linkify
   };
   var _root = (typeof self !== "undefined") ? self

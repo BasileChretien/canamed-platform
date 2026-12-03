@@ -710,14 +710,15 @@
             <!-- Nothing limits how often this password can be guessed online,
                  so its strength is the defence. A random one is filled in when
                  the form opens and shown in clear, to be copied (wired in the
-                 lazy section-picker.js); a typed one needs 12 characters
+                 lazy section-picker.js); a typed one needs 12 characters, 5
+                 of them different, and no space at either end
                  (sessionPassError in lib.js). Plain English, no i18n key: the
                  interface is English-only. -->
             <p class="splash-sublabel splash-field-hint">
               <span id="splash-create-pass-rule">A random password is suggested
               and shown so that you can copy it: keep it somewhere safe before
               you create the session. If you type your own, it needs
-              at least 12 characters.</span>
+              at least 12 characters, 5 of them different.</span>
               <button type="button" class="splash-link" id="splash-create-pass-gen">
                 Generate another
               </button>
@@ -1179,10 +1180,13 @@
              script.js (refreshJoinBtnState) so language changes AND
              consent-toggle changes both stay in sync. Don't attach a
              data-i18n-title here — applyI18n would otherwise re-add
-             the locked-tooltip after the user unlocks the button. -->
+             the locked-tooltip after the user unlocks the button.
+             The tooltip follows the participant's language and the label
+             does not, so the button carries the tooltip's `lang` while it
+             is locked (same function) and the label states its own. -->
         <button id="join-btn" disabled
-                data-i18n="lobby.join-btn"
-                title="Tick the workshop-consent box above to enable this button.">Join the waiting room</button>
+                title="Tick the workshop-consent box above to enable this button."><span
+                data-i18n="lobby.join-btn" lang="en">Join the waiting room</span></button>
       </div>
 
       <div class="lobby-section" id="admin-lobby">

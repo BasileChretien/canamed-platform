@@ -891,14 +891,15 @@ const TTI_LIMIT_MS = onCI ? 6000 : 3000;
 //     change: a session password being set needs 12 characters and the create
 //     form offers a generated one; <html lang> stays "en" and the consent
 //     strings carry their own `lang`; the PDFs are English. Same method,
-//     against main at v202: lib.js -2 B (the two code generators and the new
-//     password generator are one helper; the rule is three lines), i18n.js
-//     -746 B (its header described a translated interface that no longer
-//     exists, and t() shares langOf()), script.js +264 B (the rule at two
-//     call sites, `lang` on the withdrawal dialog and hints), first-party
-//     325.75 -> 325.27 KB (-484 B). The Generate control's wiring is in the
-//     lazy section-picker.js and its markup in index.html, which is not
-//     counted. MARGIN ~0.73 KB.
+//     against main at v202: lib.js +184 B (the two code generators and the
+//     new password generator are one helper; the rule: 12 characters, 5
+//     different, no space at either end), i18n.js -746 B (its header
+//     described a translated interface that no longer exists, and t() shares
+//     langOf()), script.js +302 B (the rule at two call sites; each string
+//     set from script that follows the participant's language marked with
+//     its own key's language), first-party 325.75 -> 325.49 KB (-260 B). The
+//     Generate control's wiring is in the lazy section-picker.js and its
+//     markup in index.html, which is not counted. MARGIN ~0.51 KB.
 const FIRST_PARTY_BYTES_LIMIT_KB = 326;
 
 test.describe("Perf budget — splash", () => {

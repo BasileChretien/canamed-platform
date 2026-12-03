@@ -159,25 +159,220 @@ test("nothing in the app shell writes <html lang>; the standalone privacy pages 
   assert.match(read("privacy-ja.html"), /<html lang="ja">/);
 });
 
-test("the withdrawal texts shown from script say their language: the dialog, the hint, the account's button", () => {
+/* ── Strings set from script ────────────────────────────────────────────────
+ * applyI18n() marks what it renders. These are rendered by script.js itself,
+ * and are RUN here: the functions are taken out of script.js and driven with
+ * the real i18n.js and a small DOM.
+ *
+ * The language is each KEY's own. t() falls back to English key by key, so a
+ * locale that has the dialog's title and lacks its message shows a French
+ * title over an English message: one language for the whole dialog (the first
+ * version of this) marked the English message as French. */
+
+const vm = require("node:vm");
+
+/* A top-level function of a classic script, by brace matching. */
+function fnSource(src, name) {
+  const at = src.indexOf("\nfunction " + name + "(");
+  assert.ok(at >= 0, "function " + name + "() not found in script.js");
+  const open = src.indexOf("{", src.indexOf(")", at));
+  let depth = 0;
+  for (let i = open; i < src.length; i++) {
+    if (src[i] === "{") depth++;
+    else if (src[i] === "}" && --depth === 0) return src.slice(at + 1, i + 1);
+  }
+  throw new Error("unbalanced braces in " + name);
+}
+
+/* A DOM node that keeps what is set on it, its children and its listeners. */
+function domNode(tag) {
+  const attrs = {};
+  const node = {
+    tag: tag, children: [], listeners: {}, className: "", hidden: false, _text: "",
+    getAttribute: (k) => (k in attrs ? attrs[k] : null),
+    setAttribute(k, v) { attrs[k] = String(v); },
+    removeAttribute(k) { delete attrs[k]; },
+    hasAttribute: (k) => k in attrs,
+    appendChild(c) { node.children.push(c); return c; },
+    addEventListener(ev, cb) { (node.listeners[ev] = node.listeners[ev] || []).push(cb); },
+    removeEventListener(ev, cb) { node.listeners[ev] = (node.listeners[ev] || []).filter((x) => x !== cb); },
+    click() { (node.listeners.click || []).slice().forEach((cb) => cb({ preventDefault() {} })); },
+    classList: { toggle() {}, add() {}, remove() {} }
+  };
+  Object.defineProperty(node, "lang", { get: () => node.getAttribute("lang") || "", set: (v) => node.setAttribute("lang", v) });
+  Object.defineProperty(node, "title", { get: () => node.getAttribute("title") || "", set: (v) => node.setAttribute("title", v) });
+  // textContent as in a browser: setting it removes the children.
+  Object.defineProperty(node, "textContent", {
+    get: () => node._text + node.children.map((c) => c.textContent).join(""),
+    set: (v) => { node._text = String(v); node.children.length = 0; }
+  });
+  Object.defineProperty(node, "innerHTML", { get: () => "", set: () => { node._text = ""; node.children.length = 0; } });
+  return node;
+}
+
+/* script.js's own functions for these surfaces, in a sandbox with the real
+   i18n.js. `fr` is cut down to exactly `keys`, so every other key falls back. */
+function scriptSandbox(I, opts) {
   const script = read("script.js");
-  const at = script.indexOf("function runWithdrawalFlow(");
-  const flow = script.slice(at, script.indexOf("\n}\n", at));
-  assert.match(flow, /const lang = CanamedI18n\.langOf\("data-rights\.withdraw-title"\);/);
-  assert.match(flow, /canamedConfirm\(\{[^}]*lang: lang,/, "the dialog is told the language of its strings");
-  assert.match(flow, /hintNode\.setAttribute\("lang", lang\)/, "the hint says it too");
+  const nodes = {};
+  const el = (id) => (id in nodes ? nodes[id] : (nodes[id] = domNode(id)));
+  const sandbox = {
+    console, Promise, setTimeout: (fn) => { fn(); return 0; }, clearTimeout() {}, requestAnimationFrame() {},
+    window: { t: I.t, confirm: () => true }, CanamedI18n: I, t: I.t, el,
+    document: { createElement: (tag) => domNode(tag), body: domNode("body"), activeElement: null },
+    dialogShow: (d) => { d.open = true; return true; }, dialogClose: (d) => { d.open = false; },
+    currentUser: opts.uid ? { uid: opts.uid } : null,
+    withdrawResearchConsent: () => (opts.writeFails ? Promise.reject(new Error("refused")) : Promise.resolve()),
+    toastTimer: 0
+  };
+  vm.createContext(sandbox);
+  vm.runInContext("let _activeModalResolver = null;\n" +
+    ["tFallback", "sayIn", "splashHintErr", "splashHintOk", "canamedConfirm", "runWithdrawalFlow", "toast", "_wireDataRightsExport"]
+      .map((n) => fnSource(script, n)).join("\n"), sandbox);
+  ["canamed-modal", "canamed-modal-title", "canamed-modal-message", "canamed-modal-detail",
+   "canamed-modal-confirm", "canamed-modal-cancel"].forEach(el);
+  return { sandbox, el, nodes };
+}
 
-  const cAt = script.indexOf("function canamedConfirm(");
-  const confirm = script.slice(cAt, script.indexOf("\n}\n", cAt));
-  assert.match(confirm,
-    /\[titleNode, msgNode, detailNode, okBtn\]\.forEach\(n => \{\s*if \(n\) opts\.lang \? n\.setAttribute\("lang", opts\.lang\) : n\.removeAttribute\("lang"\);/,
-    "the dialog marks the caller's strings, and clears the mark for the next (English) caller");
-  assert.ok(!/cancelBtn\.setAttribute\("lang"/.test(confirm), "Cancel is interface text: English");
+async function frenchWithOnly(keys) {
+  const I = freshI18n();
+  const full = I._T.fr;
+  const cut = {};
+  for (const k of keys) { assert.ok(k in full, "premise: French has " + k); cut[k] = full[k]; }
+  I.register("fr", cut);
+  await I.setLang("fr");
+  return { I, full };
+}
 
-  // A hint node is reused for English messages: each write clears the mark first.
-  const hAt = script.indexOf("function splashHintErr(");
-  assert.match(script.slice(hAt, hAt + 260), /node\.removeAttribute\("lang"\);/);
-  assert.match(script.slice(hAt, hAt + 420), /function splashHintOk\(node, msg\) \{ splashHintErr\(node, msg, "ok"\); \}/);
+test("the withdrawal dialog: each string carries the language of ITS key, not the title's", async () => {
+  const { I, full } = await frenchWithOnly(["data-rights.withdraw-title"]);
+  const { sandbox, el } = scriptSandbox(I, { uid: "u1" });
+  const hint = domNode("p");
+
+  const done = sandbox.runWithdrawalFlow("abc-def", hint);
+  const title = el("canamed-modal-title"), msg = el("canamed-modal-message");
+  const detail = el("canamed-modal-detail"), ok = el("canamed-modal-confirm"), cancel = el("canamed-modal-cancel");
+
+  // The title is French and says so.
+  assert.strictEqual(title.textContent, full["data-rights.withdraw-title"]);
+  assert.strictEqual(title.getAttribute("lang"), "fr");
+  // The other three fell back to English, and must say English.
+  assert.strictEqual(msg.textContent, I._T.en["data-rights.withdraw-confirm"]);
+  assert.strictEqual(msg.getAttribute("lang"), "en", "an English message marked with the title's language");
+  assert.strictEqual(detail.textContent, I._T.en["data-rights.withdraw-detail"]);
+  assert.strictEqual(detail.getAttribute("lang"), "en");
+  assert.strictEqual(ok.textContent, I._T.en["data-rights.withdraw-ok"]);
+  assert.strictEqual(ok.getAttribute("lang"), "en");
+  // Cancel is interface text: English, unmarked.
+  assert.strictEqual(cancel.getAttribute("lang"), null);
+
+  // Confirm: the result message is another key again, here one French lacks.
+  ok.click();
+  assert.strictEqual(await done, true);
+  assert.strictEqual(hint.children.length, 1, "the message sits in a span of its own");
+  assert.strictEqual(hint.children[0].textContent, I._T.en["data-rights.withdraw-done"]);
+  assert.strictEqual(hint.children[0].getAttribute("lang"), "en");
+  assert.strictEqual(hint.getAttribute("lang"), null, "the reused hint node itself carries no language");
+  assert.match(hint.className, /\bok\b/);
+
+  // The next, English, use of the same dialog and the same hint: no mark is left.
+  const again = sandbox.canamedConfirm({ title: "End session?", message: "Sure?" });
+  for (const n of [title, msg, detail, ok]) assert.strictEqual(n.getAttribute("lang"), null);
+  cancel.click();
+  assert.strictEqual(await again, false);
+  sandbox.splashHintErr(hint, "Enter your name.");
+  assert.strictEqual(hint.children.length, 0, "a plain write removes the span, and its mark with it");
+  assert.strictEqual(hint.textContent, "Enter your name.");
+});
+
+test("the withdrawal dialog and its messages in a complete locale: every node says that locale", async () => {
+  const I = freshI18n();
+  await I.setLang("ja");
+  const { sandbox, el } = scriptSandbox(I, { uid: "u1", writeFails: true });
+  const hint = domNode("p");
+  const done = sandbox.runWithdrawalFlow("abc-def", hint);
+  for (const id of ["canamed-modal-title", "canamed-modal-message", "canamed-modal-detail", "canamed-modal-confirm"]) {
+    assert.strictEqual(el(id).getAttribute("lang"), "ja", id);
+  }
+  el("canamed-modal-confirm").click();
+  assert.strictEqual(await done, false);
+  assert.strictEqual(hint.children[0].getAttribute("lang"), "ja");
+  assert.strictEqual(hint.children[0].textContent, I._T.ja["data-rights.withdraw-err"]);
+  assert.match(hint.className, /\berr\b/);
+
+  // Nobody signed in: the guard's message, marked the same way, and no dialog.
+  const anon = scriptSandbox(I, { uid: null });
+  const hint2 = domNode("p");
+  assert.strictEqual(await anon.sandbox.runWithdrawalFlow("abc-def", hint2), false);
+  assert.strictEqual(hint2.children[0].getAttribute("lang"), "ja");
+  assert.strictEqual(anon.el("canamed-modal-title").textContent, "");
+});
+
+test("sayIn(): the consent reminder in #lobby-hint is marked with its own key's language", async () => {
+  const { I, full } = await frenchWithOnly(["lobby.consent-required-hint"]);
+  const { sandbox } = scriptSandbox(I, {});
+  const hint = domNode("p");
+  sandbox.sayIn(hint, "lobby.consent-required-hint", "fallback");
+  assert.strictEqual(hint.children[0].textContent, full["lobby.consent-required-hint"]);
+  assert.strictEqual(hint.children[0].getAttribute("lang"), "fr");
+  // A key French lacks: English text, English mark. A key nobody has: the fallback, English.
+  sandbox.sayIn(hint, "data-rights.withdraw-done");
+  assert.strictEqual(hint.children.length, 1);
+  assert.strictEqual(hint.children[0].getAttribute("lang"), "en");
+  sandbox.sayIn(hint, "lobby.consent-no-such-key", "the fallback");
+  assert.strictEqual(hint.children[0].textContent, "the fallback");
+  assert.strictEqual(hint.children[0].getAttribute("lang"), "en");
+
+  // …and that is how joinParticipant() writes the reminder.
+  const script = read("script.js");
+  assert.match(script, /sayIn\(el\("lobby-hint"\), "lobby\.consent-required-hint",/);
+  assert.ok(!/el\("lobby-hint"\)\.textContent = tt\(\s*"lobby\.consent/.test(script));
+});
+
+test("the export-failed toast says its key's language; an ordinary toast says nothing", async () => {
+  const { I, full } = await frenchWithOnly(["data-rights.err.export-failed"]);
+  const { sandbox, el } = scriptSandbox(I, {});
+  const btn = domNode("button");
+  sandbox._wireDataRightsExport(btn);
+  btn.click();                                   // no loader in this sandbox: the failure path
+  await new Promise((r) => setImmediate(r));
+  const head = el("toast").children[0];
+  assert.strictEqual(head.textContent, full["data-rights.err.export-failed"]);
+  assert.strictEqual(head.getAttribute("lang"), "fr");
+
+  sandbox.toast("Preparing your certificate…");
+  assert.strictEqual(el("toast").children[0].getAttribute("lang"), null);
+
+  const en = freshI18n();
+  await en.setLang("de");
+  const de = Object.assign({}, en._T.de);          // a copy: the locale module is shared
+  delete de["data-rights.err.export-failed"];
+  en.register("de", de);
+  const s2 = scriptSandbox(en, {});
+  const b2 = domNode("button");
+  s2.sandbox._wireDataRightsExport(b2);
+  b2.click();
+  await new Promise((r) => setImmediate(r));
+  assert.strictEqual(s2.el("toast").children[0].getAttribute("lang"), "en", "fallen back to English: says English");
+});
+
+test("the join button: its lock tooltip's language on the button, its English label in a span of its own", () => {
+  const html = read("index.html");
+  const at = html.indexOf('<button id="join-btn"');
+  const btn = html.slice(at, html.indexOf("</button>", at));
+  assert.match(btn, /<span\s+data-i18n="lobby\.join-btn" lang="en">Join the waiting room<\/span>$/,
+    "the label states its own language, so the button's lang can follow the tooltip");
+  assert.ok(!/<button id="join-btn"[^>]*data-i18n=/.test(btn), "applyI18n() must not replace the span");
+
+  const script = read("script.js");
+  const fn = script.slice(script.indexOf("const refreshJoinBtnState = () => {"));
+  const body = fn.slice(0, fn.indexOf("\n  };"));
+  assert.match(body, /const k = "lobby\.consent-required-title";/);
+  assert.match(body, /joinBtn\.setAttribute\("title", tt\(k, [^;]*;\s*joinBtn\.lang = CanamedI18n\.langOf\(k\);/,
+    "locked: the tooltip, and the language of that key");
+  assert.match(body, /joinBtn\.removeAttribute\("title"\);\s*joinBtn\.removeAttribute\("lang"\);/,
+    "unlocked: neither");
+  assert.match(script, /document\.addEventListener\("canamed:langchange", refreshJoinBtnState\);/);
 
   assert.match(read("account-ui.js"),
     /wd\.textContent = t\("data-rights\.withdraw-btn-short"\);\s*wd\.lang = CanamedI18n\.langOf\("data-rights\.withdraw-btn-short"\);/);
