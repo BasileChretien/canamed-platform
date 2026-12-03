@@ -11,6 +11,13 @@
  *   LTI_STATE_SECRET    >= 32 chars; signs the state and the tickets (SECRET)
  *   LTI_REGISTRATIONS   JSON array, one entry per LMS registration (see README)
  *   LTI_PUBLIC_JWKS     JSON { keys: [...] }: the tool's PUBLIC keys only
+ *
+ * Reporting completion to the LMS (POST /complete) needs three more, all or
+ * none. Without them the gateway still launches; /complete answers 503.
+ *
+ *   LTI_PRIVATE_JWK     the tool's PRIVATE key, as a JWK (SECRET)
+ *   FIREBASE_PROJECT_ID the project whose sign-in tokens are accepted
+ *   RTDB_URL            the Realtime Database origin, read as the participant
  */
 
 const MIN_SECRET_CHARS = 32;
@@ -69,6 +76,33 @@ function readPublicJwks(value) {
   return { keys: jwks.keys };
 }
 
+function readCompletion(e, publicJwks) {
+  const given = [e.LTI_PRIVATE_JWK, e.FIREBASE_PROJECT_ID, e.RTDB_URL].filter((v) => v !== undefined && v !== "");
+  if (!given.length) return null;
+  // Half a configuration is a mistake, not a choice: refuse it loudly.
+  if (given.length !== 3) throw new ConfigError("completion needs LTI_PRIVATE_JWK, FIREBASE_PROJECT_ID and RTDB_URL together");
+  const jwk = parseJson(e.LTI_PRIVATE_JWK, "LTI_PRIVATE_JWK");
+  if (!jwk || jwk.kty !== "RSA" || typeof jwk.d !== "string" || typeof jwk.n !== "string") {
+    throw new ConfigError("LTI_PRIVATE_JWK is not an RSA private key");
+  }
+  if (!/^[a-z0-9-]{4,40}$/.test(String(e.FIREBASE_PROJECT_ID))) throw new ConfigError("FIREBASE_PROJECT_ID is not a project id");
+  const db = httpsUrl(e.RTDB_URL, "RTDB_URL");
+  if (db.pathname !== "/" || db.search || db.hash) throw new ConfigError("RTDB_URL must be a bare origin");
+  // Participants' sign-in tokens are sent to this host: a typo must not
+  // send them to a third party.
+  if (!/\.(firebasedatabase\.app|firebaseio\.com)$/.test(db.hostname)) {
+    throw new ConfigError("RTDB_URL is not a Firebase Realtime Database host");
+  }
+  /* The LMS verifies our assertion with a key from the PUBLISHED set, found
+   * by its id. So the id must be that of the published key which really is
+   * this private key's other half, or every report would be rejected. */
+  const published = publicJwks.keys.find((k) => k && k.n === jwk.n && k.e === jwk.e);
+  if (!published) throw new ConfigError("LTI_PRIVATE_JWK has no matching key in LTI_PUBLIC_JWKS");
+  const kid = published.kid;
+  if (typeof kid !== "string" || !kid) throw new ConfigError("the tool's published key has no kid");
+  return { privateJwk: jwk, kid, projectId: String(e.FIREBASE_PROJECT_ID), rtdbUrl: db.origin };
+}
+
 export function loadConfig(env) {
   const e = env || {};
   const secret = String(e.LTI_STATE_SECRET || "");
@@ -83,12 +117,14 @@ export function loadConfig(env) {
     throw new ConfigError("LTI_REGISTRATIONS must list at least one platform");
   }
 
+  const publicJwks = readPublicJwks(e.LTI_PUBLIC_JWKS);
   return {
     secret,
     appOrigin: app.origin,
     launchUrl: base.href.replace(/\/+$/, "") + "/launch",
     registrations: registrations.map(readRegistration),
-    publicJwks: readPublicJwks(e.LTI_PUBLIC_JWKS)
+    publicJwks,
+    completion: readCompletion(e, publicJwks)
   };
 }
 
