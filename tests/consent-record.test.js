@@ -685,7 +685,7 @@ test("Leave keeps the consent record the leaver's answers are read against, as b
      The premise was that the record used to go with the pool row on Leave. It
      did not: leaveAndReload() removed the row while `joined` was still true,
      and the pool listener's safety net re-wrote it at once — consent included
-     (CLAUDE.md, "Leave does not take a participant off the list"). The
+     (docs/security-follow-ups.md, "Leave does not take a participant off the list"). The
      emulator test "the next student on a shared browser" pins that Ben's
      consent record survives his Leave and Zed's join; deleting it on Leave
      made that test fail and would exclude a leaver's answers from research
