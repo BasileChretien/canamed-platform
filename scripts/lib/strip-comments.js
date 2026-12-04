@@ -4,8 +4,10 @@
  * The source files keep their comments; only the copy Firebase Hosting serves
  * loses them. Nothing is reprinted: a real tokenizer (acorn for JavaScript,
  * css-tree for CSS) reports where each comment starts and ends, and those
- * ranges are cut out of the original text. Every other byte of code stays
- * where it was, so there is no renaming, no reordering and no syntax change.
+ * ranges are cut out of the original text. Apart from the comments, the only
+ * bytes removed are the spaces and tabs that stood before a comment ending
+ * its line (see below); no code byte changes, so there is no renaming, no
+ * reordering and no syntax change.
  *
  * LINE NUMBERS ARE KEPT. A comment is replaced by the line breaks it
  * contained, so line N of the served file is line N of the source file and a
@@ -37,8 +39,31 @@
 
 "use strict";
 
-const acorn = require("acorn");
-const csstree = require("css-tree");
+const path = require("node:path");
+
+/* The two parsers come from tools/hosting-build (its own package and lock)
+   and from nowhere else: the production deploy job installs that directory
+   only, and the tests must run the versions the deploy runs. */
+const DEPS_DIR = path.join(__dirname, "..", "..", "tools", "hosting-build");
+const INSTALL_HINT = "npm ci --prefix tools/hosting-build --ignore-scripts";
+function dep(name) {
+  let file;
+  try {
+    file = require.resolve(name, { paths: [DEPS_DIR] });
+  } catch (_) {
+    file = null;
+  }
+  /* A copy hoisted higher up (a root node_modules that happens to hold one)
+     is not the pinned one. */
+  if (!file || path.relative(DEPS_DIR, file).startsWith("..")) {
+    throw new Error(
+      "strip-comments: \"" + name + "\" is not installed in tools/hosting-build. Run: " + INSTALL_HINT
+    );
+  }
+  return require(file);
+}
+const acorn = dep("acorn");
+const csstree = dep("css-tree");
 
 const KEEP_RE = /^!|@license|@preserve|@cc_on|copyright|SPDX-License|[#@]\s*source(?:Mapping)?URL/i;
 const LINE_BREAK_RE = /\r\n|[\n\r\u2028\u2029]/g;
@@ -210,4 +235,4 @@ function sameCss(src, stripped) {
   return null;
 }
 
-module.exports = { stripJs, stripCss, sameJs, sameCss, jsComments, cssComments, KEEP_RE };
+module.exports = { stripJs, stripCss, sameJs, sameCss, jsComments, cssComments, KEEP_RE, DEPS_DIR, INSTALL_HINT };

@@ -55,6 +55,11 @@ jobs:
         # npm ci, not npm install: c8's version must match the lock so a
         # coverage number here is reproducible from the committed tree.
         run: npm ci --no-audit --no-fund
+      - name: Install the hosting build's parsers
+        # acorn and css-tree, from their own lock (tools/hosting-build): the
+        # versions the deploy job installs. tests/build-hosting.test.js runs
+        # the real build with them.
+        run: npm ci --prefix tools/hosting-build --no-audit --no-fund --ignore-scripts
       - name: Syntax-check every JS / JSON config file
         run: |
           node --check docs/Third_session/PBL_platform/lib.js

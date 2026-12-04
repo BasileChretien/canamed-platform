@@ -19,7 +19,7 @@ playwright/.cache/
 
 # scripts/build-hosting.js writes the directory Firebase Hosting deploys here
 # (the platform folder with comments removed from first-party JS and CSS).
-build/
+/build/
 
 # c8 coverage output (npm run test:coverage) — local artefact, never tracked
 coverage/

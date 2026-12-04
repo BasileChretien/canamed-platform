@@ -268,11 +268,11 @@ test("the build refuses to write into the source folder or over a directory it d
 
 test("the deploy workflow builds before any credential exists and deploys hosting from the build", () => {
   const yml = read(".github/workflows/firebase-deploy.yml");
-  const install = yml.indexOf("run: npm ci --no-audit --no-fund --ignore-scripts");
+  const install = yml.indexOf("run: npm ci --prefix tools/hosting-build --no-audit --no-fund --ignore-scripts");
   const build = yml.indexOf("run: node scripts/build-hosting.js");
   const credentials = yml.indexOf("- name: Write service-account credentials to a temp file");
   const hosting = yml.indexOf("- name: Deploy hosting");
-  assert.ok(install > 0 && build > install, "the root install comes before the build");
+  assert.ok(install > 0 && build > install, "the parsers are installed before the build");
   assert.ok(credentials > build, "the build runs before the service-account file is written");
   assert.ok(hosting > credentials);
   const hostingStep = yml.slice(hosting, yml.indexOf("- name:", hosting + 10));
@@ -296,20 +296,124 @@ test("the E2E matrix runs the suite against the build, and the deploy's gate req
   assert.ok(deploy.includes('"Playwright (chromium-stripped)"'), "the gate requires the stripped run");
   assert.ok(deploy.includes('"Playwright (perf)"'));
 
-  const config = require("../playwright.config.js");
-  const byName = Object.fromEntries(config.projects.map((p) => [p.name, p]));
-  const sourceUrl = config.use.baseURL;
-  const buildUrl = byName["chromium-stripped"].use.baseURL;
-  assert.ok(buildUrl && buildUrl !== sourceUrl, "chromium-stripped has its own server");
-  assert.equal(byName.perf.use.baseURL, buildUrl, "perf measures the build");
-  assert.equal(String(byName["chromium-stripped"].testIgnore), String(byName.chromium.testIgnore), "the stripped run covers the same specs as chromium");
-  for (const name of ["chromium", "firefox", "webkit", "a11y", "mobile-iphone", "mobile-ipad", "mobile-android"]) {
-    assert.equal(byName[name].use.baseURL, undefined, name + " keeps running against the source");
+});
+
+/* The Playwright config is read as TEXT: requiring it would load
+   @playwright/test, which the unit suite must not need (the same reason
+   tests/lti-admin-guide.test.js gives). */
+function projectBlocks(cfg) {
+  const blocks = {};
+  const re = /\n\s+name: "([a-z0-9-]+)",\n/g;
+  const starts = [];
+  let m;
+  while ((m = re.exec(cfg))) starts.push([m[1], m.index]);
+  const end = cfg.indexOf("\n  ],", starts[starts.length - 1][1]);
+  starts.forEach(([name, at], i) => {
+    blocks[name] = cfg.slice(at, i + 1 < starts.length ? starts[i + 1][1] : end);
+  });
+  return blocks;
+}
+
+test("playwright.config.js points chromium-stripped and perf at the build, and nothing else", () => {
+  const cfg = read("playwright.config.js");
+  const blocks = projectBlocks(cfg);
+  const { BUILD_PROJECTS } = require("../scripts/ops/playwright-build-server.js");
+  assert.deepEqual(BUILD_PROJECTS, ["chromium-stripped", "perf"]);
+  assert.ok(Object.keys(blocks).length >= 10, "the project list was not read: " + Object.keys(blocks).join(", "));
+  for (const [name, block] of Object.entries(blocks)) {
+    if (BUILD_PROJECTS.includes(name)) {
+      assert.match(block, /baseURL: BUILD_URL/, name + " must run against the build server");
+    } else {
+      assert.ok(!/baseURL/.test(block), name + " keeps running against the source");
+    }
   }
-  const buildServer = config.webServer.find((s) => s.env && s.env.CANAMED_SERVE_BUILD === "1");
-  assert.ok(buildServer, "a server is started on the build");
-  assert.equal(buildServer.reuseExistingServer, false, "a reused server could serve a build of older source");
-  assert.ok(buildUrl.endsWith(":" + buildServer.port));
+  assert.match(cfg, /const BUILD_URL = `http:\/\/127\.0\.0\.1:\$\{BUILD_PORT\}`;/);
+  assert.match(cfg, /const BUILD_PORT = parseInt\(process\.env\.BUILD_PORT \|\| String\(PORT \+ 1\), 10\);/);
+
+  const ignore = (block) => /testIgnore:\s*(\/.+\/)\s*$/m.exec(block);
+  assert.ok(ignore(blocks.chromium) && ignore(blocks["chromium-stripped"]), "both testIgnore patterns were read");
+  assert.equal(ignore(blocks["chromium-stripped"])[1], ignore(blocks.chromium)[1], "the stripped run covers the same specs as chromium");
+
+  const server = /const BUILD_SERVER = \{([^}]+\{[^}]+\}[^}]+)\};/.exec(cfg);
+  assert.ok(server, "the build server's definition is where this test looks for it");
+  assert.match(server[1], /CANAMED_SERVE_BUILD: "1"/);
+  assert.match(server[1], /port: BUILD_PORT/);
+  assert.match(server[1], /reuseExistingServer: false/, "a reused server could serve a build of older source");
+  assert.match(
+    cfg,
+    /webServer: needsBuildServer\(process\.argv\.slice\(2\)\) \? \[SOURCE_SERVER, BUILD_SERVER\] : \[SOURCE_SERVER\]/,
+    "the build server is started only for the runs that use it"
+  );
+});
+
+test("the build server is started only when a project that uses it is going to run", () => {
+  const { needsBuildServer, selectedProjects } = require("../scripts/ops/playwright-build-server.js");
+  assert.equal(needsBuildServer([]), true, "no --project means every project");
+  assert.equal(needsBuildServer(["tests-e2e/perf.spec.js"]), true);
+  assert.equal(needsBuildServer(["--project=chromium-stripped"]), true);
+  assert.equal(needsBuildServer(["--project=perf", "--workers=1"]), true);
+  assert.equal(needsBuildServer(["--project", "firefox", "perf", "--reporter=list"]), true);
+  assert.equal(needsBuildServer(["--project=CHROMIUM-*"]), true, "wildcards and case as Playwright reads them");
+  assert.equal(needsBuildServer(["--project=*"]), true);
+  for (const name of ["chromium", "firefox", "webkit", "a11y", "visual", "mobile-iphone", "mobile-ipad", "mobile-android"]) {
+    assert.equal(needsBuildServer(["--project=" + name]), false, name + " alone must not start the build server");
+  }
+  assert.equal(needsBuildServer(["--project", "chromium", "firefox", "--grep", "perf"]), false);
+  assert.equal(needsBuildServer(["--project=mobile-*"]), false);
+  assert.deepEqual(selectedProjects(["--project", "a", "b", "-g", "x", "--project=c"]), ["a", "b", "c"]);
+});
+
+test("a failed build stops the build server with a message of its own", () => {
+  const src = read("scripts/serve-platform.js");
+  assert.match(src, /DEPLOY BUILD FAILED/);
+  assert.match(src, /process\.exit\(1\)/);
+});
+
+test("the parsers come from tools/hosting-build, pinned, and the deploy job installs only that", () => {
+  const pkg = JSON.parse(read("tools/hosting-build/package.json"));
+  assert.deepEqual(Object.keys(pkg.dependencies).sort(), ["acorn", "css-tree"]);
+  for (const [name, range] of Object.entries(pkg.dependencies)) {
+    assert.match(range, /^\d+\.\d+\.\d+$/, name + " must be pinned to an exact version, got " + range);
+  }
+  const lock = JSON.parse(read("tools/hosting-build/package-lock.json"));
+  const locked = Object.keys(lock.packages).filter(Boolean).sort();
+  assert.deepEqual(
+    locked,
+    ["node_modules/acorn", "node_modules/css-tree", "node_modules/mdn-data", "node_modules/source-map-js"],
+    "the build's tree grew: every package here is installed on the job that holds the production credentials"
+  );
+  for (const name of locked) {
+    assert.ok(lock.packages[name].integrity, name + " has an integrity hash in the lock");
+    assert.ok(!lock.packages[name].hasInstallScript, name + " must not need an install script");
+  }
+  /* One source for the parsers: the root package must not carry a second
+     copy that the tests would run in place of the deploy's. */
+  const root = JSON.parse(read("package.json"));
+  for (const name of ["acorn", "css-tree"]) {
+    assert.ok(!(root.devDependencies || {})[name] && !(root.dependencies || {})[name], name + " belongs in tools/hosting-build only");
+  }
+  assert.equal(path.resolve(strip.DEPS_DIR), path.join(ROOT, "tools", "hosting-build"));
+
+  const deploy = read(".github/workflows/firebase-deploy.yml");
+  const job = deploy.slice(deploy.indexOf("\n  deploy:"));
+  const installs = job.split("\n").filter((l) => /^\s*run:\s*npm (ci|install|i)\b/.test(l)).map((l) => l.trim());
+  assert.deepEqual(installs, [
+    "run: npm ci --no-audit --no-fund",
+    "run: npm ci --prefix tools/hosting-build --no-audit --no-fund --ignore-scripts"
+  ], "the deploy job installs the pinned CLI and the build's parsers, and not the root dev tree");
+  assert.match(job, /cache-dependency-path: \|\n\s+tools\/firebase-cli\/package-lock\.json\n\s+tools\/hosting-build\/package-lock\.json\n/);
+
+  for (const wf of [".github/workflows/test.yml", ".github/workflows/e2e.yml"]) {
+    assert.ok(read(wf).includes("npm ci --prefix tools/hosting-build --no-audit --no-fund --ignore-scripts"), wf + " installs the same parsers");
+  }
+  const dependabot = read(".github/dependabot.yml");
+  assert.match(dependabot, /directory: "\/tools\/hosting-build"/, "Dependabot watches the build's lock");
+});
+
+test("the gitignore entry for the build is anchored to the repository root", () => {
+  const lines = read(".gitignore").split("\n");
+  assert.ok(lines.includes("/build/"));
+  assert.ok(!lines.includes("build/"), "an unanchored build/ ignores every directory of that name");
 });
 
 test("the dev server serves the source folder unless told to serve the build", () => {

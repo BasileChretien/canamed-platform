@@ -279,10 +279,13 @@ jobs:
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 20
-          # This job's only npm work is the pinned CLI below, so key the
-          # cache on ITS lock rather than the root one.
+          # This job's only npm work is the pinned CLI below and the hosting
+          # build's two parsers, so key the cache on THEIR locks rather than
+          # the root one.
           cache: npm
-          cache-dependency-path: tools/firebase-cli/package-lock.json
+          cache-dependency-path: |
+            tools/firebase-cli/package-lock.json
+            tools/hosting-build/package-lock.json
 
       - name: Install the pinned Firebase CLI
         # PINNED 2026-08-17. Was `npm install -g firebase-tools`: no version,
@@ -329,20 +332,28 @@ jobs:
       # written, but a copy of it made by scripts/build-hosting.js, in which
       # the first-party .js and .css files have their comments removed. The
       # comments are documentation for the repository; in the browser they
-      # were more than half of the first-screen download. Nothing else
-      # changes: no renaming, no reordering, line numbers kept, third-party
-      # files (the ones pinned in tests/vendored-integrity.json, *.min.js) and
-      # every non-JS/CSS file byte-identical. The build checks each stripped
+      # were more than half of the first-screen download. In those files the
+      # comments go, and with a comment that ended its line the spaces and
+      # tabs that stood before it; no code byte changes: no renaming, no
+      # reordering, line numbers kept. Third-party files (the ones pinned in
+      # tests/vendored-integrity.json, *.min.js) and every non-JS/CSS file
+      # are byte-identical. The build checks each stripped
       # file against its source (same tokens on the same lines, same syntax
       # tree) and fails the job, before any credential exists on disk, if one
       # differs. The same build is what the "Playwright (chromium-stripped)"
       # and "Playwright (perf)" jobs test, and `gate` requires both.
       #
-      # Both steps run BEFORE the credentials step on purpose, and the install
-      # runs no package scripts: the root dev dependencies are not otherwise
-      # needed by this job.
+      # The build needs two parsers (acorn, css-tree) and nothing else. They
+      # live in tools/hosting-build with their own lock, exactly so that this
+      # job, which holds the production credentials a few steps later, does
+      # NOT install the root dev tree (Playwright, firebase-admin, the AWS
+      # SDK, c8). Four packages, no install scripts run, cached with the CLI's
+      # lock (see the setup-node step). Both steps run BEFORE the credentials
+      # step on purpose. `--prefix`, not `working-directory:`, because
+      # tests/firebase-cli-pinning.test.js reads every `working-directory:
+      # tools/...` in this file as a Firebase CLI install.
       - name: Install the build's dependencies
-        run: npm ci --no-audit --no-fund --ignore-scripts
+        run: npm ci --prefix tools/hosting-build --no-audit --no-fund --ignore-scripts
 
       - name: Build the hosting directory (comments removed)
         run: node scripts/build-hosting.js --report

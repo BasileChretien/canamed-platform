@@ -192,8 +192,20 @@ const server = http.createServer((req, res) => {
    drives `server` on an ephemeral port of its own. */
 if (require.main === module) {
   /* Built here, at start-up, so the server can never serve a build older than
-     the source it was started on. A build that fails stops the server. */
-  if (SERVE_BUILD) require("./build-hosting.js").build({ out: ROOT });
+     the source it was started on. A build that fails stops the server, with
+     one message on stderr that says so: Playwright prints it when the server
+     it was waiting for exits. */
+  if (SERVE_BUILD) {
+    try {
+      require("./build-hosting.js").build({ out: ROOT });
+    } catch (err) {
+      console.error(
+        "DEPLOY BUILD FAILED, so the projects that test the deployed site (chromium-stripped, perf) cannot run.\n" +
+        (err && err.message ? err.message : String(err))
+      );
+      process.exit(1);
+    }
+  }
   server.listen(PORT, "127.0.0.1", () => {
     console.log("CaNaMED platform listening on http://127.0.0.1:" + PORT + (SERVE_BUILD ? " (deploy build, comments removed)" : ""));
   });

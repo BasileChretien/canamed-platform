@@ -4,6 +4,7 @@
   "private": true,
   "description": "CaNaMED Franco-Japanese medical-education platform — research analysis + the live web app.",
   "scripts": {
+    "pretest": "node scripts/ops/ensure-hosting-build-deps.js",
     "test": "node --test tests/*.test.js",
     "test:coverage": "c8 --reporter=text --reporter=lcov --reporter=html --include='docs/Third_session/PBL_platform/lib.js' --include='docs/Third_session/PBL_platform/i18n.js' --include='docs/Third_session/PBL_platform/localdb.js' --include='docs/Third_session/PBL_platform/telemetry.js' --include='docs/Third_session/PBL_platform/pure-utils.js' node --test tests/*.test.js",
     "test:e2e": "playwright test",
@@ -24,9 +25,7 @@
     "@aws-sdk/client-s3": "^3.1181.0",
     "@axe-core/playwright": "^4.14.1",
     "@playwright/test": "^1.63.0",
-    "acorn": "^8.19.0",
     "c8": "^12.0.0",
-    "css-tree": "^3.2.1",
     "firebase-admin": "^14.5.1"
   }
 }

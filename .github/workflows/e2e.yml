@@ -136,6 +136,14 @@ jobs:
         # silently resolving a different version than the other jobs got.
         run: npm ci --no-audit --no-fund
 
+      - name: Install the hosting build's parsers
+        # Only the two projects that run against the deploy build need them
+        # (acorn and css-tree, from tools/hosting-build, the versions the
+        # deploy job installs). playwright.config.js starts the build server
+        # for those two projects only.
+        if: matrix.project == 'chromium-stripped' || matrix.project == 'perf'
+        run: npm ci --prefix tools/hosting-build --no-audit --no-fund --ignore-scripts
+
       # NOTE: there is deliberately no browser install and no browser cache
       # here. The container already has them. Re-adding `playwright install`
       # would put the apt step — and its 15-40 minute tail — back on the

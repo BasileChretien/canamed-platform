@@ -92,12 +92,18 @@ Hosting + Realtime Database + anonymous Auth + App Check (reCAPTCHA v3).
   workflow runs `node scripts/build-hosting.js` and publishes `build/hosting/`
   (gitignored): the platform folder with comments removed from first-party
   `.js`/`.css` (`scripts/lib/strip-comments.js`; nothing renamed or reordered,
-  line numbers kept), everything else byte-identical. Write comments freely in
-  the source: they cost nothing in the browser. Never edit `build/`. The
-  Playwright projects `chromium-stripped` and `perf` run against that build
-  (second server on `BUILD_PORT`, default `PORT + 1`); every other project and
-  every unit test reads the source. A file the build cannot prove equivalent
-  to its source fails the build and so the deploy.
+  line numbers kept), everything else byte-identical. A comment in a
+  first-party `.js` or `.css` file therefore costs nothing in the download.
+  A comment in an HTML page still does: HTML is NOT stripped (`index.html` is
+  about 63 KB gz, roughly 26 KB of it comments). Never edit `build/`. The
+  parsers live in `tools/hosting-build` (own lock, the only thing the deploy
+  job installs for the build): run
+  `npm ci --prefix tools/hosting-build --ignore-scripts` once per checkout;
+  `npm test` does it for you. The Playwright projects `chromium-stripped` and
+  `perf` run against that build (second server on `BUILD_PORT`, default
+  `PORT + 1`, started only when one of those two projects runs); every other
+  project and every unit test reads the source. A file the build cannot prove
+  equivalent to its source fails the build and so the deploy.
 
 ## Standing instructions
 - **Per-device tests for every UI change.** When touching the platform UI,

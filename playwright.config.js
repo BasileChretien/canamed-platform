@@ -34,11 +34,36 @@ const BASE_URL = `http://127.0.0.1:${PORT}`;
  *   - perf measures it, so the first-screen size cap is about what users
  *     download.
  * Every other project keeps running against the unmodified source.
- * The server builds at start-up (about ten seconds) and is never reused: a
+ * The server builds at start-up (about five seconds) and is never reused: a
  * reused one could be serving a build of older source. BUILD_PORT defaults
- * to PORT + 1. */
+ * to PORT + 1.
+ *
+ * It is started ONLY when one of those two projects is going to run: a run
+ * of `--project=firefox` neither needs BUILD_PORT free nor fails because the
+ * build did. A build that fails (a file the stripper cannot prove equivalent
+ * to its source, or tools/hosting-build not installed) stops that server
+ * before it listens; Playwright then ends the run and prints the server's
+ * own message, which starts "DEPLOY BUILD FAILED". */
 const BUILD_PORT = parseInt(process.env.BUILD_PORT || String(PORT + 1), 10);
 const BUILD_URL = `http://127.0.0.1:${BUILD_PORT}`;
+const { needsBuildServer } = require("./scripts/ops/playwright-build-server.js");
+const SOURCE_SERVER = {
+  command: "node scripts/serve-platform.js",
+  port: PORT,
+  timeout: 10_000,
+  reuseExistingServer: !process.env.CI,
+  stdout: "ignore",
+  stderr: "pipe"
+};
+const BUILD_SERVER = {
+  command: "node scripts/serve-platform.js",
+  env: { PORT: String(BUILD_PORT), CANAMED_SERVE_BUILD: "1" },
+  port: BUILD_PORT,
+  timeout: 120_000,
+  reuseExistingServer: false,
+  stdout: "ignore",
+  stderr: "pipe"
+};
 
 module.exports = defineConfig({
   testDir: "./tests-e2e",
@@ -144,25 +169,8 @@ module.exports = defineConfig({
     }
   ],
   // Auto-start the static server before the suite runs; auto-shut down after.
-  // The second one builds and serves the deploy build, for chromium-stripped
-  // and perf.
-  webServer: [
-    {
-      command: "node scripts/serve-platform.js",
-      port: PORT,
-      timeout: 10_000,
-      reuseExistingServer: !process.env.CI,
-      stdout: "ignore",
-      stderr: "pipe"
-    },
-    {
-      command: "node scripts/serve-platform.js",
-      env: { PORT: String(BUILD_PORT), CANAMED_SERVE_BUILD: "1" },
-      port: BUILD_PORT,
-      timeout: 120_000,
-      reuseExistingServer: false,
-      stdout: "ignore",
-      stderr: "pipe"
-    }
-  ]
+  // The second one builds and serves the deploy build, and is started only
+  // when chromium-stripped or perf is going to run
+  // (scripts/ops/playwright-build-server.js).
+  webServer: needsBuildServer(process.argv.slice(2)) ? [SOURCE_SERVER, BUILD_SERVER] : [SOURCE_SERVER]
 });
