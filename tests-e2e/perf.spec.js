@@ -962,18 +962,46 @@ const TTI_LIMIT_MS = onCI ? 6000 : 3000;
 //     screen to roughly 200 KB. When that lands, bring this cap down to the
 //     measured figure plus a small margin. Do not spend the 2 KB on anything
 //     that could be lazy-loaded.
-//   2026-12-05 (twenty-first entry): CAP UNCHANGED (328). Participant reads
+//   2026-12-04 (twenty-first entry): CAP 328 -> 159. THE RECLAIM the entry
+//     above was waiting for, and a change in WHAT IS MEASURED. Until now this spec measured the source files, because the
+//     source files were what Firebase Hosting served. The deploy now
+//     publishes the output of scripts/build-hosting.js: the same files with
+//     the comments removed from first-party JS and CSS, nothing renamed,
+//     nothing reordered, line numbers kept, third-party files untouched. The
+//     `perf` project is pointed at a server on that build (playwright.config.js,
+//     BUILD_URL), so every figure from this entry on is the DEPLOYED size.
+//     The figures above this entry are source sizes and are not comparable
+//     with the ones below it.
+//     Same method otherwise (LF, gzip level 9, the 15 counted assets), main at
+//     v211 (after #506): first-party 326.05 KB as written -> 155.55 KB as
+//     deployed. (The entry above expected "roughly 200": it counted script.js
+//     alone.)
+//       script.js 189.54 -> 81.30      i18n.js 32.69 -> 23.65
+//       style.css 46.40 -> 22.01       lib.js 15.01 -> 7.56
+//       script-loader.js 9.43 -> 2.10  tokens.css 4.25 -> 2.01
+//       localdb.js 4.58 -> 1.98        pure-utils.js 3.41 -> 1.55
+//       firebase-config.js 3.35 -> 0.46, telemetry.js 2.26 -> 1.36,
+//       sw-register.js 1.93 -> 0.86, orgs.js 1.89 -> 0.70,
+//       platform-config.js 1.10 -> 0.33, theme-init.js 0.73 -> 0.21,
+//       purify.min.js 9.47 -> 9.47 (third-party, byte-identical).
+//     Keeping the line numbers (a removed comment leaves its line breaks, so
+//     a production stack trace points at the source line) costs about 2.8 KB
+//     of that against collapsing the blank lines; it was judged worth it.
+//     CONSEQUENCE FOR THIS BUDGET: a comment no longer costs anything here.
+//     Entries above that trimmed or moved comments to stay under the cap
+//     describe a constraint that is gone; code and strings still count.
+//     MARGIN ~3.45 KB.
+//   2026-12-05 (twenty-second entry): CAP UNCHANGED (159). Participant reads
 //     stop taking whole rooms (#507): the leaderboard watches each room's
 //     score and teamName (watchLeaderboard), the test and survey cards check
 //     the participant's clientMapping first and say so in the card when the
 //     answers cannot be saved (ensureOwnMapping, recordBlocked), and the
-//     super-admin reset writes its proof. Their styles and the dashboard's
-//     read-lost notice are in the lazy room.css / script-admin.js / admin.css;
-//     the notices carry no i18n keys (the workshop chrome is English-only);
-//     two long comments beside the changed lines were cut to their reference.
-//     Same method, against main at v211: script.js +201 B, script-loader.js
-//     +1 B. First-party ~326.05 -> 326.25 KB (+0.20 KB). MARGIN ~1.75 KB.
-const FIRST_PARTY_BYTES_LIMIT_KB = 328;
+//     super-admin reset writes its proof. The notices' styles and the
+//     dashboard's read-lost notice are in the lazy room.css / admin.css /
+//     script-admin.js. Measured as deployed (the build), main at v211 after
+//     #509: ~155.55 -> 156.26 KB (+0.71 KB, code and strings in script.js).
+//     MARGIN ~2.74 KB.
+const FIRST_PARTY_BYTES_LIMIT_KB = 159;
 
 test.describe("Perf budget — splash", () => {
   test("FCP, TTI, and first-party JS+CSS bytes are within budget", async ({ page }) => {
@@ -984,6 +1012,10 @@ test.describe("Perf budget — splash", () => {
     // <script> and <link rel="stylesheet"> bodies for the budget assertion;
     // CDN third-party scripts (gstatic Firebase SDK) are recorded for
     // diagnostics but excluded from the cap.
+    //
+    // This project runs against the DEPLOY BUILD (comments removed from
+    // first-party JS and CSS; see playwright.config.js BUILD_URL), so the
+    // bodies collected here are the bytes Firebase Hosting publishes.
     //
     // The local static dev server (scripts/serve-platform.js) does NOT gzip.
     // Production (Firebase Hosting) does. To make the budget mirror what
