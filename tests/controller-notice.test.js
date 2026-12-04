@@ -303,3 +303,24 @@ test("the name typed by a facilitator is escaped in the teaching notice", () => 
   i18n.setLang("en");
   global.CANAMED_SESSION_CONTROLLER = "";
 });
+
+test("a status probe of a listed session cannot change the controller the lobby names", () => {
+  /* sessionStatus() runs once per session in "my sessions" as well as for the
+     session being entered, and used to write the one global each time: a probe
+     resolving late put another session's controller on the lobby. */
+  const src = read(PLATFORM, "script.js");
+  const at = src.indexOf("function sessionStatus(code, probeOnly)");
+  assert.ok(at > 0, "sessionStatus no longer takes probeOnly");
+  const body = src.slice(at, src.indexOf("\nfunction ", at + 10));
+  const set = body.indexOf("window.CANAMED_SESSION_CONTROLLER =");
+  const guard = body.lastIndexOf("if (!probeOnly)", set);
+  assert.ok(set > 0 && guard > 0 && set - guard < 80,
+    "the controller global is written without the probeOnly guard");
+  assert.strictEqual((body.match(/CANAMED_SESSION_CONTROLLER\s*=/g) || []).length, 1);
+  /* Each caller: the two list probes pass true, the entering paths do not. */
+  const calls = [...src.matchAll(/sessionStatus\(([^()]*(?:\([^()]*\))?[^()]*)\)/g)]
+    .map((m) => m[1]).filter((a) => a !== "code, probeOnly" && a !== "");
+  const probes = calls.filter((a) => /,\s*true$/.test(a));
+  assert.deepStrictEqual(probes.sort(), ["c, true", "sanitizeCode(s.code), true"]);
+  assert.ok(calls.length - probes.length >= 3, "the entering paths were not found: " + calls.join(" | "));
+});
