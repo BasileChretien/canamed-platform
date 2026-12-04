@@ -283,15 +283,16 @@
   /* Whether any string in `data` has a character Roboto lacks that the
      Japanese font may have. Every page string that is not fixed English
      comes from `data`. Every string is scanned; an object met twice (a
-     cycle) is skipped, so the walk ends and the answer is exact. */
+     cycle) is skipped (WeakSet), so the walk ends and the answer is exact. */
   function wantsJapaneseFont(data) {
-    var seen = (typeof WeakSet === "function") ? new WeakSet() : null;
+    var seen = new WeakSet();
     return (function walk(v) {
       if (typeof v === "string") {
         return Array.from(_normal(v)).some(function (ch) { return !_ROBOTO_RE.test(ch) && _JP_WANT_RE.test(ch); });
       }
       if (!v || typeof v !== "object") return false;
-      if (seen) { if (seen.has(v)) return false; seen.add(v); }
+      if (seen.has(v)) return false;
+      seen.add(v);
       if (Array.isArray(v)) return v.some(walk);
       return Object.keys(v).some(function (k) { return walk(v[k]); });
     })(data);
@@ -336,14 +337,15 @@
      Resolves { bytes, has }, or null on a failure (offline, HTTP error, not a
      font, or a STALL: no data for JP_STALL_MS, first byte or next chunk), and
      the caller prints the note. A transfer that keeps moving is never cut
-     off. Without body streams only the wait for the headers is timed. A
+     off. Without body streams progress cannot be seen, so the body gets
+     JP_BODY_LIMIT_MS in all (enough for 2.4 MB on a very slow link). A
      failure is not remembered, so the next click tries again. */
   var JP_STALL_MS = 15000;
-  var _jpLoad = null;
+  var JP_BODY_LIMIT_MS = 360000;
+  var _jpLoad = null, _jpFont = null;
   function loadJapaneseFont() {
     if (_jpLoad) return _jpLoad;
     if (typeof fetch !== "function") return Promise.resolve(null);
-    if (typeof toast === "function") { try { toast("Preparing the Japanese font…"); } catch (e) { /* no status line */ } }
     var ctl = (typeof AbortController === "function") ? new AbortController() : null;
     var stall = _stallWatch(ctl);
     var load = Promise.resolve().then(function () {
@@ -352,7 +354,7 @@
       if (!r || !r.ok) throw new Error("HTTP " + (r && r.status));
       stall.arm();
       if (r.body && typeof r.body.getReader === "function") return _readBody(r.body.getReader(), stall);
-      stall.stop();
+      stall.arm(JP_BODY_LIMIT_MS, "the transfer took more than " + JP_BODY_LIMIT_MS + " ms");
       return r.arrayBuffer();
     }).then(function (buf) {
       stall.stop();
@@ -361,6 +363,7 @@
     });
     _jpLoad = Promise.race([load, stall.promise]).then(function (jp) {
       stall.stop();
+      _jpFont = jp;
       return jp;
     }, function (e) {
       stall.stop();
@@ -371,19 +374,25 @@
     return _jpLoad;
   }
 
-  /* A timer re-armed on every sign of progress; when it fires, the transfer
-     is aborted and `promise` rejects. */
+  /* A timer re-armed on every sign of progress (arm() with no argument: the
+     stall limit); when it fires, the body is cancelled, the fetch aborted,
+     and `promise` rejects. cancel() returns a promise that rejects when the
+     stream is already errored; it is handled so no rejection goes unhandled. */
   function _stallWatch(ctl) {
     var timer = null, fail, w = { reader: null };
     w.promise = new Promise(function (resolve, reject) { fail = reject; });
     w.promise.catch(function () { /* raced; never unhandled */ });
-    w.arm = function () {
+    w.arm = function (ms, why) {
+      var limit = ms || JP_STALL_MS;
       clearTimeout(timer);
       timer = setTimeout(function () {
+        if (w.reader) {
+          try { Promise.resolve(w.reader.cancel()).catch(function () { /* stream already errored */ }); }
+          catch (e) { /* a cancel() that throws at once */ }
+        }
         if (ctl) ctl.abort();
-        if (w.reader) { try { w.reader.cancel(); } catch (e) { /* already closed */ } }
-        fail(new Error("the transfer stalled: no data for " + JP_STALL_MS + " ms"));
-      }, JP_STALL_MS);
+        fail(new Error(why || ("the transfer stalled: no data for " + limit + " ms")));
+      }, limit);
     };
     w.stop = function () { clearTimeout(timer); timer = null; };
     w.arm();
@@ -446,19 +455,26 @@
 
   /* Build and download; the font only when the data wants it, and the note
      version if the font cannot be had or pdfmake refuses it. Rejects when
-     even the note version cannot be made. */
-  function _download(build, data, fname) {
+     even the note version cannot be made. While the font is being fetched,
+     ui.status(JP_PREPARING) is called once, and ui.status("") once the PDF
+     is handed over or has failed. */
+  var JP_PREPARING = "Preparing the Japanese font…";
+  function _download(build, data, fname, ui) {
     var pm = (typeof window !== "undefined") && window.pdfMake;
     if (!pm || typeof pm.createPdf !== "function") return Promise.resolve(false);
-    var font = wantsJapaneseFont(data) ? loadJapaneseFont() : Promise.resolve(null);
-    return font.then(function (jp) {
+    var want = wantsJapaneseFont(data);
+    var say = (ui && typeof ui.status === "function") ? ui.status : null;
+    var shown = !!(want && !_jpFont && say);
+    if (shown) say(JP_PREPARING);
+    var done = function () { if (shown) say(""); };
+    return (want ? loadJapaneseFont() : Promise.resolve(null)).then(function (jp) {
       if (jp) {
         try {
           return _save(function () { return _createPdf(pm, build(data, jp), jp); }, fname);
         } catch (e) { if (typeof console !== "undefined") console.warn("[pdf] Japanese font refused:", e && e.message); }
       }
       return _save(function () { return pm.createPdf(build(data)); }, fname);
-    });
+    }).then(function (v) { done(); return v; }, function (e) { done(); throw e; });
   }
   /* The date as the PDFs print it: English with Latin digits ("3 December
    * 2026") whatever the device's locale. Left to the locale, a device set to
@@ -676,11 +692,12 @@
 
   function _safe(s) { return String(s || "").replace(/[^\w.-]+/g, "_").replace(/^_+|_+$/g, ""); }
 
-  function certificate(data) {
+  // ui (optional): { status(text) }, a status line for the font download.
+  function certificate(data, ui) {
     // _safe() keeps ASCII only: a name with none adds nothing, not a bare "_".
     var who = _safe(data && data.name);
     var fname = "CaNaMED_certificate" + (who ? "_" + who : "") + ".pdf";
-    return _download(buildCertificateDocDefinition, data, fname);
+    return _download(buildCertificateDocDefinition, data, fname, ui);
   }
 
   /* ---- Study booklet -------------------------------------------------------
@@ -850,8 +867,15 @@
     };
   }
 
-  function booklet(data) {
-    return _download(buildBookletDocDefinition, data, "CaNaMED_study-booklet.pdf");
+  function booklet(data, ui) {
+    return _download(buildBookletDocDefinition, data, "CaNaMED_study-booklet.pdf", ui);
+  }
+
+  // Tests only: shorter limits (stall, download hand-over, body without streams).
+  function _setTimeouts(stallMs, pdfMs, bodyMs) {
+    if (stallMs) JP_STALL_MS = stallMs;
+    if (pdfMs) PDF_TIMEOUT_MS = pdfMs;
+    if (bodyMs) JP_BODY_LIMIT_MS = bodyMs;
   }
 
   // UMD-ish export: attach to the browser global for the lazy-loaded runtime,
@@ -867,8 +891,8 @@
     loadJapaneseFont: loadJapaneseFont,
     JP_FONT: JP_FONT,
     JP_URL: JP_URL,
-    // Tests only: a shorter stall limit for the font and a shorter download wait.
-    _setTimeouts: function (stallMs, pdfMs) { JP_STALL_MS = stallMs; PDF_TIMEOUT_MS = pdfMs; },
+    JP_PREPARING: JP_PREPARING,
+    _setTimeouts: _setTimeouts,
     pdfDate: pdfDate,
     NO_GLYPH_NOTE: NO_GLYPH_NOTE,
     NO_GLYPH_MARK: NO_GLYPH_MARK,
@@ -889,6 +913,7 @@
     _root.CanamedPdf.wantsJapaneseFont = wantsJapaneseFont;
     _root.CanamedPdf.loadJapaneseFont = loadJapaneseFont;
     _root.CanamedPdf.JP_URL = JP_URL;
+    _root.CanamedPdf._setTimeouts = _setTimeouts;
   }
   if (typeof module !== "undefined" && module.exports) module.exports = _api;
 })();

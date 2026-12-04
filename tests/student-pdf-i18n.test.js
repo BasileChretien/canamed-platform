@@ -360,7 +360,7 @@ test("the caller no longer passes a language: takehome.js builds both PDFs witho
     const at = src.indexOf("function " + fn + "(");
     assert.ok(at > 0, fn + "() is in takehome.js");
     const body = src.slice(at, src.indexOf("\nfunction ", at + 10));
-    assert.ok(/CanamedPdf\.(certificate|booklet)\(data\)/.test(body), fn + "() hands its data to the builder");
+    assert.ok(/CanamedPdf\.(certificate|booklet)\(data(, statusLine)?\)/.test(body), fn + "() hands its data to the builder");
     assert.ok(!/\blang\s*:/.test(body), fn + "() passes a `lang` again; the PDFs are English for everyone");
     assert.ok(!/getLang\s*\(/.test(body), fn + "() reads the selected language again");
   }

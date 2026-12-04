@@ -72,12 +72,30 @@ function _caseItemById(itemId, lang) {
  * answers, and the recap. Exports ONLY the participant's own room as Markdown,
  * read fresh from the room subtree (the student is a member, so the read is
  * allowed). Distinct from the admin export above, which dumps every room. */
+/* A status line under a take-away button, for a wait the button alone does
+   not explain (the Japanese font: about 47 s at 400 kbit/s). One
+   polite live region per button, made on the first click so it exists
+   before its text is set; set once per wait, emptied when it ends. */
+function _pdfStatusLine(btn) {
+  if (!btn || !btn.parentNode) return { status: function () {} };
+  let line = document.getElementById(btn.id + "-status");
+  if (!line) {
+    line = document.createElement("p");
+    line.id = btn.id + "-status";
+    line.className = "hint pdf-status";
+    line.setAttribute("role", "status");
+    btn.insertAdjacentElement("afterend", line);
+  }
+  return { status: function (text) { line.textContent = text || ""; } };
+}
+
 /* Student certificate of attendance (PDF). Lazy-loads pdfmake (~2.2 MB) then
    our generator, only on click. Best-effort: a network failure (e.g. offline)
    surfaces a toast rather than a dead button. */
 function downloadCertificatePdf() {
   const btn = el("wrapup-cert-btn");
   if (btn) btn.disabled = true;
+  const statusLine = _pdfStatusLine(btn);
   const loader = window.CanamedLoader || {};
 
   // ID + verification strategy (verifiable by DEFAULT, privacy-preserving):
@@ -192,7 +210,7 @@ function downloadCertificatePdf() {
         verifyUrl: id.verifyUrl
       };
       if (window.CanamedPdf && typeof window.CanamedPdf.certificate === "function") {
-        return window.CanamedPdf.certificate(data);   // resolves once the PDF is handed over
+        return window.CanamedPdf.certificate(data, statusLine);   // resolves once the PDF is handed over
       }
     })
     .catch(() => {
@@ -317,6 +335,7 @@ function _bookletTeamData() {
 function downloadStudyBookletPdf() {
   const btn = el("wrapup-booklet-btn");
   if (btn) btn.disabled = true;
+  const statusLine = _pdfStatusLine(btn);
   const loader = window.CanamedLoader || {};
   const data = {
     name: myName || "",
@@ -332,7 +351,7 @@ function downloadStudyBookletPdf() {
     .then(() => loader.ensureStudentPdf())
     .then(() => {
       if (window.CanamedPdf && typeof window.CanamedPdf.booklet === "function") {
-        return window.CanamedPdf.booklet(data);   // resolves once the PDF is handed over
+        return window.CanamedPdf.booklet(data, statusLine);   // resolves once the PDF is handed over
       }
     })
     .catch(() => {

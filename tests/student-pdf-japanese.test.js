@@ -312,6 +312,13 @@ test("wantsJapaneseFont() is exact on large data, both ways, and ends on a cycle
   assert.strictEqual(Pdf.wantsJapaneseFont(loop), false);
   loop.team.wins = ["田中"];
   assert.strictEqual(Pdf.wantsJapaneseFont(loop), true);
+  // Review of #505, round 4: a "no WeakSet" fallback left the walk with no
+  // cycle guard at all. WeakSet is required now (every target browser has
+  // it, as it has Set, which fontCoverage needs); no fallback branch remains.
+  const src = fs.readFileSync(MODULE, "utf8");
+  const fn = src.slice(src.indexOf("function wantsJapaneseFont("), src.indexOf("function fontCoverage("));
+  assert.ok(fn.includes("var seen = new WeakSet();"));
+  assert.ok(!/typeof WeakSet/.test(fn) && !/if \(seen\)/.test(fn), "no branch for a missing WeakSet");
 });
 
 /* ── The download: fetch only when needed, never fail the PDF ─────────── */
@@ -500,7 +507,9 @@ function streamedFont({ n = 16, gap = 20, stopAfter = Infinity } = {}) {
       i++;
       return { done: false, value };
     },
-    cancel: () => { cancelled = true; }
+    // As a browser's does once the fetch is aborted: the promise rejects. An
+    // unhandled rejection fails a node:test run, so this also checks it is handled.
+    cancel: () => { cancelled = true; return Promise.reject(new Error("AbortError: the body was aborted")); }
   };
   return { response: { ok: true, status: 200, body: { getReader: () => reader } }, wasCancelled: () => cancelled };
 }
@@ -545,9 +554,14 @@ test("a fetch whose headers never come falls back to the note after the stall li
   });
 });
 
-test("without body streams, only the wait for the headers is timed: a slow body still arrives", async () => {
+/* Without body streams no progress can be seen, so the body gets an overall
+   limit, JP_BODY_LIMIT_MS (6 min; shortened here). Review of #505, round 4:
+   the first version stopped every timer here, so a body that stalled left
+   the shared promise pending for good: every later click shared it, no PDF
+   was ever made, and the button never came back. */
+test("without body streams a slow body still arrives within the overall limit", async () => {
   const Mod = fresh(), pm = fakePdfMake();
-  Mod._setTimeouts(STALL, 5000);
+  Mod._setTimeouts(STALL, 5000, STALL * 20);
   const r = { ok: true, status: 200, arrayBuffer: async () => { await wait(STALL * 4); return fontResponse().arrayBuffer(); } };
   await withGlobals(pm, async () => r, async () => {
     assert.strictEqual(await Mod.certificate({ name: "田中" }), true);
@@ -555,24 +569,73 @@ test("without body streams, only the wait for the headers is timed: a slow body 
   });
 });
 
-test("two clicks during one transfer issue one fetch, and both PDFs get the font; the status line says so once", async () => {
+test("without body streams a body that never ends falls back to the note at the overall limit, and the next click fetches again", async () => {
+  const Mod = fresh(), pm = fakePdfMake();
+  Mod._setTimeouts(STALL, 5000, STALL * 3);
+  let fetches = 0;
+  await withGlobals(pm, async () => { fetches++; return { ok: true, status: 200, arrayBuffer: () => new Promise(() => {}) }; }, async (warnings) => {
+    assert.strictEqual(await Mod.certificate({ name: "田中 明里" }), true, "certificate() settles");
+    assert.strictEqual(pm.calls[0].args, 1, "no extra font");
+    assert.strictEqual(pm.calls[0].doc.content.find((n) => n && n.style === "name").text, N);
+    assert.ok(warnings.some((w) => /took more than 180 ms/.test(w)), warnings.join(" | "));
+    assert.strictEqual(await Mod.certificate({ name: "田中" }), true);
+    assert.strictEqual(fetches, 2, "the failed load was not kept: the second click started a new fetch");
+  });
+});
+
+/* Review of #505, round 4: a toast lasts 3.6 s and any other toast replaces
+   it, while the transfer can take about 47 s at 400 kbit/s. The caller
+   (takehome.js) passes a status line; it is told once when the wait starts
+   and once when it ends, never per chunk. */
+test("two clicks during one transfer issue one fetch; each button's status line is set once and cleared once", async () => {
   const Mod = fresh(), pm = fakePdfMake();
   Mod._setTimeouts(STALL, 5000);
   let fetches = 0;
+  const certSaid = [], bookletSaid = [];
+  await withGlobals(pm, async () => { fetches++; return streamedFont({ n: 8, gap: 20 }).response; }, async () => {
+    const a = Mod.certificate({ name: "田中" }, { status: (t) => certSaid.push(t) });
+    await wait(30);
+    const b = Mod.booklet({ name: "田中", sections: [], team: {} }, { status: (t) => bookletSaid.push(t) });
+    assert.deepStrictEqual(certSaid, [Mod.JP_PREPARING], "set at once, not per chunk");
+    assert.deepStrictEqual(await Promise.all([a, b]), [true, true]);
+    assert.strictEqual(fetches, 1, "one fetch for both clicks");
+    assert.ok(pm.calls.every((c) => c.args === 4), "both PDFs have the font");
+  });
+  assert.strictEqual(Mod.JP_PREPARING, "Preparing the Japanese font…");
+  assert.deepStrictEqual(certSaid, [Mod.JP_PREPARING, ""]);
+  assert.deepStrictEqual(bookletSaid, [Mod.JP_PREPARING, ""]);
+  // Once the font is in hand, nothing to wait for: no status. Nor for a Latin name.
+  const later = [];
+  await withGlobals(pm, async () => { throw new Error("no fetch expected"); }, async () => {
+    await Mod.certificate({ name: "田中" }, { status: (t) => later.push(t) });
+    await Mod.certificate({ name: "Akari" }, { status: (t) => later.push(t) });
+  });
+  assert.deepStrictEqual(later, []);
+});
+
+test("the status line is cleared when the font fails and the note version is made", async () => {
+  const Mod = fresh(), pm = fakePdfMake();
   const said = [];
-  const hadToast = global.toast;
-  global.toast = (msg) => said.push(msg);
-  try {
-    await withGlobals(pm, async () => { fetches++; return streamedFont({ n: 8, gap: 20 }).response; }, async () => {
-      const a = Mod.certificate({ name: "田中" });
-      await wait(30);
-      const b = Mod.booklet({ name: "田中", sections: [], team: {} });
-      assert.deepStrictEqual(await Promise.all([a, b]), [true, true]);
-      assert.strictEqual(fetches, 1, "one fetch for both clicks");
-      assert.ok(pm.calls.every((c) => c.args === 4), "both PDFs have the font");
-    });
-  } finally { global.toast = hadToast; if (hadToast === undefined) delete global.toast; }
-  assert.deepStrictEqual(said, ["Preparing the Japanese font…"]);
+  await withGlobals(pm, async () => { throw new TypeError("Failed to fetch"); }, async () => {
+    assert.strictEqual(await Mod.certificate({ name: "田中" }, { status: (t) => said.push(t) }), true);
+  });
+  assert.deepStrictEqual(said, [Mod.JP_PREPARING, ""]);
+});
+
+test("takehome.js gives each PDF button a polite status line and passes it on", () => {
+  const src = fs.readFileSync(path.join(P, "takehome.js"), "utf8");
+  const at = src.indexOf("function _pdfStatusLine(");
+  assert.ok(at > 0);
+  const helper = src.slice(at, src.indexOf("\n}\n", at));
+  assert.match(helper, /setAttribute\("role", "status"\)/, "role=status: announced politely");
+  assert.match(helper, /insertAdjacentElement\("afterend", line\)/, "next to the button that started it");
+  for (const [fn, call] of [["downloadCertificatePdf", "certificate"], ["downloadStudyBookletPdf", "booklet"]]) {
+    const f = src.indexOf("function " + fn + "(");
+    const body = src.slice(f, src.indexOf("\nfunction ", f + 10));
+    assert.match(body, /const statusLine = _pdfStatusLine\(btn\);/, fn + " makes its line on the click");
+    assert.ok(body.includes("window.CanamedPdf." + call + "(data, statusLine)"), fn + " passes it on");
+  }
+  assert.match(fs.readFileSync(path.join(P, "room.css"), "utf8"), /\.pdf-status \{/);
 });
 
 /* Review of #505: download() was called without its callback and true
@@ -617,7 +680,7 @@ test("takehome.js returns the PDF promise to the chain that re-enables the butto
   for (const [fn, call] of [["downloadCertificatePdf", "certificate"], ["downloadStudyBookletPdf", "booklet"]]) {
     const at = src.indexOf("function " + fn + "(");
     const body = src.slice(at, src.indexOf("\nfunction ", at + 10));
-    assert.ok(new RegExp("return window\\.CanamedPdf\\." + call + "\\(data\\)").test(body), fn + " returns the promise");
+    assert.ok(new RegExp("return window\\.CanamedPdf\\." + call + "\\(data, statusLine\\)").test(body), fn + " returns the promise");
     assert.ok(/\.catch\(/.test(body) && /btn\.disabled = false/.test(body), fn + " has the toast and the re-enable after it");
   }
 });

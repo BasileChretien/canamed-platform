@@ -662,25 +662,96 @@ test.describe("Student PDFs — a name in Japanese is printed (per-device)", () 
      on any connection slower than about 0.8 Mbit/s. The limit is on a stall
      now, so a slow connection that keeps moving gets the font. Chromium
      only: the throttling is CDP's Network.emulateNetworkConditions. At
-     400 kbit/s the font takes about 47 s from the uncompressed dev server. */
-  test("on a slow but steady connection (400 kbit/s) a kanji name still gets the font", async ({ page, browserName }) => {
+     400 kbit/s the font takes about 47 s from the uncompressed dev server.
+     Round 4: driven through the real wrap-up button, so the status line
+     takehome.js puts under it is checked too: still showing 10 s in, empty
+     once the PDF is handed over. */
+  test("on a slow but steady connection (400 kbit/s) a kanji name still gets the font, with a status line throughout", async ({ page, browserName }) => {
     test.skip(browserName !== "chromium", "network throttling is a Chromium CDP feature");
     test.setTimeout(240000);
     await page.goto("/");
     await page.evaluate(async () => {
       await window.CanamedLoader.ensurePdfmake();
       await window.CanamedLoader.ensureStudentPdf();
+      await window.CanamedLoader.ensureTakeHome();
+      // Show the wrap-up block and wire its buttons, as takehome-lazy.spec.js does.
+      for (let el = document.getElementById("stage-4"); el; el = el.parentElement) {
+        if (el.classList) el.classList.remove("hidden");
+      }
+      document.body.classList.remove("locked");
+      const splash = document.getElementById("splash");
+      if (splash) splash.classList.add("hidden");
+      myName = "田中 明里";   // eslint-disable-line no-undef -- script.js's global `let`
+      window.initEndPoll();
     });
     const cdp = await page.context().newCDPSession(page);
     await cdp.send("Network.enable");
     await cdp.send("Network.emulateNetworkConditions",
       { offline: false, latency: 150, downloadThroughput: 400 * 1000 / 8, uploadThroughput: 200 * 1000 / 8 });
+    const status = page.locator("#wrapup-cert-btn-status");
     const t0 = Date.now();
-    const out = await downloadCertificate(page, "田中 明里", 200000);
+    const downloaded = page.waitForEvent("download", { timeout: 200000 });
+    await page.locator("#wrapup-cert-btn").click();
+    await page.waitForTimeout(10000);
+    await expect(status, "the status line is still showing 10 s after the click").toBeVisible();
+    await expect(status).toHaveText("Preparing the Japanese font…");
+    await expect(status).toHaveAttribute("role", "status");
+    await expect(page.locator("#wrapup-cert-btn")).toBeDisabled();
+    const download = await downloaded;
     const took = Date.now() - t0;
+    const pdf = inspectPdf(require("node:fs").readFileSync(await download.path()));
+    await expect(status, "emptied once the PDF is handed over").toHaveText("");
+    await expect(page.locator("#wrapup-cert-btn")).toBeEnabled();
     expect(took, "the transfer lasted longer than the 15 s stall limit").toBeGreaterThan(15000);
-    expect(out.pdf.jpFont, "the font is embedded after a " + Math.round(took / 1000) + " s transfer").toBe(true);
-    expect(out.pdf.maps("田")).toBe(true);
-    expect(out.pdf.maps("["), "no note").toBe(false);
+    expect(pdf.jpFont, "the font is embedded after a " + Math.round(took / 1000) + " s transfer").toBe(true);
+    expect(pdf.maps("田")).toBe(true);
+    expect(pdf.maps("["), "no note").toBe(false);
+  });
+
+  /* Review of #505, round 4: on a stall the code aborted the fetch and then
+     cancelled the body; cancel() on a stream the abort had already errored
+     returns a promise that rejects, and nothing handled it: every stall
+     raised an unhandled rejection (a console error, and a telemetry event).
+     A body that stops part-way cannot be produced with page.route (it sends
+     a whole body at once), so the page's fetch is replaced, for the font URL
+     only, by one answering with a real ReadableStream that delivers part of
+     the font and then nothing, and that errors the stream when the request
+     is aborted, as a browser's fetch does. */
+  test("a transfer that stops part-way gives the note after the stall limit, with no unhandled rejection", async ({ page }) => {
+    await page.addInitScript(() => {
+      window.__unhandled = [];
+      window.addEventListener("unhandledrejection", (e) => { window.__unhandled.push(String(e.reason)); });
+    });
+    await page.goto("/");
+    const before = await page.evaluate(async (fontPath) => {
+      await window.CanamedLoader.ensurePdfmake();
+      await window.CanamedLoader.ensureStudentPdf();
+      window.CanamedPdf._setTimeouts(1500);
+      const realFetch = window.fetch.bind(window);
+      window.fetch = (url, init) => {
+        if (String(url).indexOf(fontPath) < 0) return realFetch(url, init);
+        let ctrl;
+        const body = new ReadableStream({
+          start(c) {
+            ctrl = c;
+            c.enqueue(new Uint8Array(64 * 1024));   // part of a body, then silence
+          }
+        });
+        if (init && init.signal) {
+          init.signal.addEventListener("abort", () => {
+            try { ctrl.error(new DOMException("The user aborted a request.", "AbortError")); } catch (e) { /* closed */ }
+          });
+        }
+        return Promise.resolve(new Response(body, { status: 200, headers: { "Content-Type": "font/ttf" } }));
+      };
+      return window.__unhandled.length;
+    }, JP_FONT_PATH);
+    expect(before).toBe(0);
+    const out = await downloadCertificate(page, "田中 明里");
+    await page.waitForTimeout(500);
+    expect(await page.evaluate(() => window.__unhandled), "no unhandledrejection").toEqual([]);
+    expect(out.pdf.jpFont).toBe(false);
+    expect(out.pdf.maps("["), "the note is printed").toBe(true);
+    expect(out.pdf.missing).toBe(0);
   });
 });
