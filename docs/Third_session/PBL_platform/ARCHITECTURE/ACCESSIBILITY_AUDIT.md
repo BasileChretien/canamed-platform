@@ -73,7 +73,7 @@ asserts:
   fail the build.
 - No axe rule is disabled. A node that has to be left out of one scan
   is excluded by selector, with a reason and a follow-up link, and
-  listed under §3.3 "Known issues" (no node is excluded at the moment; one page and theme is not scanned, see there).
+  listed under §3.3 "Known issues" (no node is excluded at the moment).
 
 States scanned (`a11y.spec.js`):
 
@@ -99,7 +99,7 @@ States scanned (`a11y-states.spec.js`, added 2026-12-03):
 15. Teaching-session lobby (information notice instead of consent
     boxes) and its "could not load this session's settings" state
 16. `compliance.html`, `verify.html` (empty and with a result),
-    `revisit.html` (a question, then answered), `healthcheck.html`,
+    `revisit.html` (a question, then answered), `healthcheck.html` (light and dark),
     `scenario-author.html`
 
 Keyboard (`keyboard-journey.spec.js`, desktop chromium + mobile-android):
@@ -252,10 +252,9 @@ two rows above.
 
 **Known issues** (excluded node by node, with the axe rule id): none.
 
-**Not scanned, and known to fail:** `healthcheck.html` in the dark theme. Its body text
-uses `--n-900` on the dark `--bg`, so axe `color-contrast` would fail there. It is a
-developer page scanned in the light theme only; a dark-theme pass of its stylesheet is
-a follow-up, and the scan should be added with it.
+`healthcheck.html` is scanned in the dark theme too since 2026-12-04: its text now uses
+`--ink` and a soft colour that follow the theme, and its status pills follow the chosen
+theme as well as the system setting.
 
 ---
 

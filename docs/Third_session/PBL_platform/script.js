@@ -1839,7 +1839,7 @@ function countUp(node, to) {
 /* one recycled bottom-centre toast - a bold headline plus an optional "why"
    line, so every score moment is a small formative lesson, not just a number */
 let toastTimer = null;
-function toast(msg, sub, kind, lang) {
+function toast(msg, sub, kind, lang, ms) {
   let t = el("toast");
   if (!t) {
     t = document.createElement("div");
@@ -1871,7 +1871,7 @@ function toast(msg, sub, kind, lang) {
   requestAnimationFrame(() => { t.setAttribute("aria-live", "polite"); });
   clearTimeout(toastTimer);
   // longer dwell for the two-line formative toast - second-language readers
-  toastTimer = setTimeout(() => t.classList.remove("show"), sub ? 8000 : 3600);
+  toastTimer = setTimeout(() => t.classList.remove("show"), ms || (sub ? 8000 : 3600));
 }
 function sharedAvailable() {
   return !!(window.CANAMED_FIREBASE && typeof firebase !== "undefined" &&
@@ -6007,7 +6007,7 @@ function _debriefBucket(roomData) {
 function _wireDataRightsExport(btn) {
   const fail = () => toast(tFallback("data-rights.err.export-failed",
     "Could not export your data — please try again, or contact the facilitator."),
-    "", "", CanamedI18n.langOf("data-rights.err.export-failed"));
+    "", "", CanamedI18n.langOf("data-rights.err.export-failed"), 8000);
   btn.addEventListener("click", () => {
     const run = () => {
       const fn = window.downloadMyData;

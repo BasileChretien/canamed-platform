@@ -249,6 +249,15 @@ test.describe("Accessibility (axe-core) — standalone pages", () => {
     await scan(page, testInfo, "healthcheck.html");
   });
 
+  test("healthcheck.html in the dark theme", async ({ page }, testInfo) => {
+    await page.addInitScript(() => { try { localStorage.setItem("canamed_theme", "dark"); } catch (e) {} });
+    await page.goto("/healthcheck.html");
+    await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+    await expect(page.locator("#hc-list")).toBeVisible();
+    await page.waitForTimeout(1500);
+    await scan(page, testInfo, "healthcheck.html, dark theme");
+  });
+
   test("scenario-author.html", async ({ page }, testInfo) => {
     await page.goto("/scenario-author.html");
     await expect(page.locator("h1").first()).toBeVisible();

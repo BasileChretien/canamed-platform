@@ -50,15 +50,21 @@
  * If the platform is in MODE === "local" (no Firebase), the function
  * walks the LocalDB the same way — useful for E2E + demos.
  */
+/* A toast, not alert(). 8 s: an alert stayed until dismissed, and these are
+   read in a second language. Same look as the loader's own failure toast. */
+function drSay(key, en) {
+  toast(tFallback(key, en), "", "", CanamedI18n.langOf(key), 8000);
+}
+
 function downloadMyData() {
   if (!sessionNum) {
-    alert(tFallback("data-rights.err.no-session",
-      "Join a session first — there's nothing to export yet."));
+    drSay("data-rights.err.no-session",
+      "Join a session first — there's nothing to export yet.");
     return;
   }
   if (!db || !clientId) {
-    alert(tFallback("data-rights.err.not-ready",
-      "The platform is still initialising. Please try again in a moment."));
+    drSay("data-rights.err.not-ready",
+      "The platform is still initialising. Please try again in a moment.");
     return;
   }
   const stamp = new Date();
@@ -183,8 +189,8 @@ function downloadMyData() {
     setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 250);
   }).catch(e => {
     console.error("Self-export failed", e);
-    alert(tFallback("data-rights.err.export-failed",
-      "Could not export your data — please try again, or contact the facilitator."));
+    drSay("data-rights.err.export-failed",
+      "Could not export your data — please try again, or contact the facilitator.");
   });
 }
 
