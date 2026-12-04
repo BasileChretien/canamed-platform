@@ -130,10 +130,16 @@ async function openLobby(page, code, fragment) {
 }
 
 /** What the database holds for this session: its purpose and its pool rows. */
+/* Each row carries, as `consent`, the record at consents/<code>/<cid>: its place
+   since shell v208 (tests/consent-record.test.js). `rowConsent` is whatever the
+   pool row itself holds, which every participant can read. */
 const stored = (page) => page.evaluate(() => Promise.all([
   window.db.ref(window.sPath("purpose")).once("value"),
-  window.db.ref(window.sPath("pool")).once("value")
-]).then(([purpose, pool]) => ({ purpose: purpose.val(), rows: Object.values(pool.val() || {}) })));
+  window.db.ref(window.sPath("pool")).once("value"),
+  window.db.ref(window.consentBasePath(window.sPath("").split("/").pop())).once("value")
+]).then(([purpose, pool, recs]) => ({ purpose: purpose.val(),
+  rows: Object.entries(pool.val() || {}).map(([cid, row]) =>
+    Object.assign({}, row, { consent: (recs.val() || {})[cid], rowConsent: row.consent })) })));
 
 /** Put the joined participant in a room, on the wrap-up stage, with the
  *  post-test card on screen (as lti-completion-report.spec.js does). */
@@ -286,6 +292,7 @@ test.describe("Teaching session (a course activity)", () => {
     });
     expect(row.consent.version).toBe(await page.evaluate(() => TEACHING_NOTICE_VERSION));
     expect(typeof row.consent.at).toBe("number");
+    expect(row.rowConsent, "the record is still in the peer-readable pool row").toBeUndefined();
 
     /* A reload resumes the session — still with nothing to tick. */
     await page.reload();
@@ -463,6 +470,7 @@ test.describe("Research session — unchanged by teaching mode", () => {
     expect(row.consent).toMatchObject({ workshop: true, research: true, transcript: true, verification: true });
     expect(row.consent.version).toBe(await page.evaluate(() => CONSENT_NOTICE_VERSION));
     expect(row.consent.purpose, "a research record carries no purpose").toBeUndefined();
+    expect(row.rowConsent, "the record is still in the peer-readable pool row").toBeUndefined();
 
     /* The questionnaire is still part of a research session's wrap-up. */
     await showPostTest(page);

@@ -33,9 +33,7 @@ let _ltiPendingGrant = null;   // until the participant joins
     try {
       const code = sanitizeCode(new URLSearchParams(window.location.search).get("s"));
       read = readLtiHandoff(fragment, code);
-      if (read && code && (read.hint || read.grant)) {
-        _ltiHandoff = { code: ltiCanonCode(code), hint: read.hint, grant: read.grant };
-      }
+      if (code) _ltiHandoff = Object.assign(read, { code: ltiCanonCode(code) });
     } catch (e) { _ltiHandoff = null; }
     window.history.replaceState(window.history.state, document.title,
       window.location.pathname + window.location.search);
@@ -49,7 +47,14 @@ function clearLtiGrants() {
       if (k && k.indexOf(LTI_GRANT_PREFIX) === 0) sessionStorage.removeItem(k);
     }
     delete document.body.dataset.ltiCompletion;
+    window.CanamedLtiStatus.reset();
   } catch (e) {}
+}
+
+/* lti-status.js (lazy) */
+function ltiUi(fn, arg) {
+  const l = window.CanamedLoader;
+  if (l && l.ensureLtiStatus) l.ensureLtiStatus().then(() => window.CanamedLtiStatus[fn](arg)).catch(() => {});
 }
 
 /* Name into an EMPTY field only (.value). Returns true when a grant waits
@@ -59,6 +64,7 @@ function applyLtiHandoff(code) {
   _ltiHandoff = null;
   _ltiPendingGrant = null;
   if (!h || h.code !== ltiCanonCode(code)) return false;
+  ltiUi("arrival", h);
   if (h.grant) _ltiPendingGrant = { code: sanitizeCode(code), grant: h.grant };
   if (h.hint) {
     const nameInput = el("name-input");
@@ -81,11 +87,12 @@ function keepLtiGrant(code) {
   try { sessionStorage.setItem(ltiGrantKey(g.code), g.grant); } catch (e) {}
 }
 
-/* Report the post-test to the LMS when a grant is held (lti-complete.js). */
+/* Report the post-test to the LMS when a grant is held, or show how an earlier
+   report ended (lti-complete.js). */
 function ltiReportCompletion() {
   try {
-    if (!sessionStorage.getItem(ltiGrantKey(sessionNum))) return;
-    document.body.dataset.ltiCompletion = "pending";
+    if (sessionStorage.getItem(ltiGrantKey(sessionNum))) document.body.dataset.ltiCompletion = "pending";
+    else if (!sessionStorage.getItem("canamed_lti_done:" + sessionNum)) return;
     const l = window.CanamedLoader;
     if (myRoom && l && l.ensureLtiComplete) l.ensureLtiComplete().then(() => ltiCompleteRun()).catch(() => {});
   } catch (e) {}
@@ -1832,7 +1839,7 @@ function countUp(node, to) {
 /* one recycled bottom-centre toast - a bold headline plus an optional "why"
    line, so every score moment is a small formative lesson, not just a number */
 let toastTimer = null;
-function toast(msg, sub, kind, lang) {
+function toast(msg, sub, kind, lang, ms) {
   let t = el("toast");
   if (!t) {
     t = document.createElement("div");
@@ -1864,7 +1871,7 @@ function toast(msg, sub, kind, lang) {
   requestAnimationFrame(() => { t.setAttribute("aria-live", "polite"); });
   clearTimeout(toastTimer);
   // longer dwell for the two-line formative toast - second-language readers
-  toastTimer = setTimeout(() => t.classList.remove("show"), sub ? 8000 : 3600);
+  toastTimer = setTimeout(() => t.classList.remove("show"), ms || (sub ? 8000 : 3600));
 }
 function sharedAvailable() {
   return !!(window.CANAMED_FIREBASE && typeof firebase !== "undefined" &&
@@ -2066,6 +2073,12 @@ function certIdBasePath(code) {
 function certIdPath(code, clientId) {
   return certIdBasePath(code) + "/" + clientId;
 }
+/* Consent records: owner + facilitators only (tests/consent-record.test.js). */
+function consentBasePath(code) {
+  return (_sessionPrefix(currentOrg) === "sessions/")
+    ? "consents/" + code
+    : "consents/orgs/" + currentOrg + "/" + code;
+}
 /* Where a participant records that they are withdrawing research consent
    (GDPR Art. 7(3)). Same out-of-cascade placement as roomChat/certIds, for a
    different reason: this one must stay writable AFTER the session is closed.
@@ -2079,20 +2092,10 @@ function withdrawalPath(code, uid) {
     : "withdrawals/orgs/" + currentOrg + "/" + code;
   return base + "/" + uid;
 }
-/* GDPR Art. 7(3): withdraw research consent, in the product. Annex VI G12.
- *
- * Writes withdrawals/<code>/<uid>, which the rules allow EVEN ON A CLOSED
- * SESSION — see withdrawalPath() above for why that node sits outside
- * sessions/<code>. Also best-effort flips pool/<cid>/consent/research; that
- * write IS closed-guarded, so its failure is expected and ignored, and the
- * withdrawals node is what scripts/pseudonymise-export.js actually reads.
- *
- * It deletes NOTHING: erasure touches shared room content and the certificate
- * registry, so it belongs to scripts/erase-participant.js, not to a client.
- * `erasure: true` records the ask. The full reasoning is in the DPA's G12 item
- * and in tests/withdrawal.test.js — deliberately not restated here, because
- * this file ships to every visitor in the eager bundle.
- */
+/* GDPR Art. 7(3), Annex VI G12. Writes withdrawals/<code>/<uid> (writable on a
+ * closed session; what the export reads), then lowers `research` in the
+ * consent record and the pool row, best effort. Deletes nothing: erasure is
+ * scripts/erase-participant.js's. Why: tests/withdrawal.test.js. */
 function withdrawResearchConsent(code, uid, opts) {
   opts = opts || {};
   if (!db || !code || !uid) return Promise.reject(new Error("not ready"));
@@ -2108,13 +2111,14 @@ function withdrawResearchConsent(code, uid, opts) {
       if (mine(sanitizeResume(r))) localStorage.setItem(RESUME_KEY, JSON.stringify(low(r)));
     } catch (e) {}
     if (mine(resumeData)) resumeData = low(resumeData);
-    /* Best effort, and its failure is expected on a closed session. Only for
-       the session this page is IN: sPath() addresses that one, not `code`. */
+    // Only the session this page is IN: sPath() addresses that one.
     if (code !== sessionNum) return null;
     if (myConsent) myConsent = off(myConsent);
     if (!clientId) return null;
-    return db.ref(sPath("pool/" + clientId + "/consent/research")).set(false)
-      .catch(() => null);
+    const c = sPath("pool/" + clientId + "/consent");
+    return Promise.all([db.ref(consentBasePath(code) + "/" + clientId + "/research").set(false),
+      db.ref(c).once("value").then(s => s.val() != null && db.ref(c + "/research").set(false))]
+      .map(p => p.catch(() => null))).then(() => null);
   });
 }
 
@@ -2166,7 +2170,7 @@ function verifyAdminPassword(pass) {
   return hashPassword(pass, sessionNum).then(candidate => {
     if (useAdminSecrets() && currentUser && currentUser.uid) {
       return db.ref(adminSecretPath(sessionNum, "proof/" + currentUser.uid)).set(candidate)
-        .then(() => "ok")
+        .then(() => { window._adminProof = true; return "ok"; })
         .catch(() => legacyVerify());   // denied: wrong pw OR pre-adminSecrets session
     }
     return legacyVerify();
@@ -2205,9 +2209,13 @@ function setSessionPurpose(v) {
 function linkId() {
   return sessionPurpose !== "teaching" && typeof stableId === "string" && stableId;
 }
-/* The pool row. A teaching session's has no year, English level or linkage id. */
+/* The pool row (everyone reads it). A teaching session's has no year, English
+   level or linkage id; the consent record only if its node refused it in
+   this session. */
+let consentInPool = "";
 function poolRow(room) {
-  const row = { name: myName, university: myUniversity, at: serverNow(), room: room, consent: myConsent };
+  const row = { name: myName, university: myUniversity, at: serverNow(), room: room };
+  if (consentInPool === sessionNum) row.consent = myConsent;
   return sessionPurpose === "teaching" ? row
     : Object.assign(row, { year: myYear, english: myEnglish, stableId: stableId });
 }
@@ -3718,6 +3726,15 @@ function writeRoster() {
   }
 }
 
+function writeConsentRecord() {
+  if (!myConsent) return Promise.resolve();
+  return db.ref(consentBasePath(sessionNum) + "/" + clientId).set(myConsent).catch(e => {
+    try { consentInPool === sessionNum || CanamedTelemetry.record("consent-record-fallback", { code: String(e && e.code) }); } catch (_) {}
+    consentInPool = sessionNum;
+    return refMyPool.child("consent").set(myConsent).catch(() => {});
+  });
+}
+
 function _joinParticipantWireUp() {
   refPool = db.ref(sPath("pool"));
   refMyPool = refPool.child(clientId);
@@ -3733,6 +3750,7 @@ function _joinParticipantWireUp() {
   // so a stale server-side remove cannot wipe the entry we are about to write
   try { refMyPool.onDisconnect().cancel(); } catch (e) {}
   refMyPool.set(poolRow(resumeRoom));
+  writeConsentRecord();
   // Under the signed-in user's history; a no-op for anonymous joiners (#347).
   pushSessionToHistory(sessionNum);
   // Membership is persistent: no onDisconnect().remove() here, or locking a
@@ -5800,7 +5818,8 @@ function joinSuperAdmin() {
       });
     })
     .then(() => useAdminSecrets() && currentUser && currentUser.uid &&
-      db.ref(adminSecretPath(sessionNum, "proof/" + currentUser.uid)).set(newHash).catch(() => {}))
+      db.ref(adminSecretPath(sessionNum, "proof/" + currentUser.uid)).set(newHash)
+        .then(() => { window._adminProof = true; }, () => {}))
     .then(() => {
     joined = true;
     role = "superadmin";
@@ -6008,7 +6027,7 @@ function _debriefBucket(roomData) {
 function _wireDataRightsExport(btn) {
   const fail = () => toast(tFallback("data-rights.err.export-failed",
     "Could not export your data — please try again, or contact the facilitator."),
-    "", "", CanamedI18n.langOf("data-rights.err.export-failed"));
+    "", "", CanamedI18n.langOf("data-rights.err.export-failed"), 8000);
   btn.addEventListener("click", () => {
     const run = () => {
       const fn = window.downloadMyData;

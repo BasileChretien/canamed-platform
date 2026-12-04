@@ -97,7 +97,9 @@ function sandbox(purpose) {
     activeRooms: () => ["Room 1"],
     /* One PBL section at slot 1 — what roomSlotBuckets() walks. */
     sectionSlots: () => [{ position: 1, stage: 1, type: "pbl", sectionId: "s" }],
-    LEGACY_SLOT_KEY: { pbl: "moduleA", roleplay: "moduleB", branched: "moduleBranched" }
+    LEGACY_SLOT_KEY: { pbl: "moduleA", roleplay: "moduleB", branched: "moduleBranched" },
+    /* lib.js global: the record-or-pool-row rule (tests/consent-record.test.js). */
+    effectiveConsent: require("../docs/Third_session/PBL_platform/lib.js").effectiveConsent
   };
   vm.createContext(s);
   vm.runInContext(

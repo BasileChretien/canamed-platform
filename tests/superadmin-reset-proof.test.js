@@ -52,8 +52,7 @@ test("the reset keeps the hash it wrote", () => {
 });
 
 test("the proof is written with that hash, under the super-admin's own uid, only when there is one", () => {
-  assert.match(body,
-    /useAdminSecrets\(\) && currentUser && currentUser\.uid &&\s*db\.ref\(adminSecretPath\(sessionNum, "proof\/" \+ currentUser\.uid\)\)\.set\(newHash\)\.catch\(\(\) => \{\}\)/);
+  assert.match(body, /useAdminSecrets\(\) && currentUser && currentUser\.uid &&\s*db\.ref\(adminSecretPath\(sessionNum, "proof\/" \+ currentUser\.uid\)\)\.set\(newHash\)/);
 });
 
 /* Run joinSuperAdmin() itself in a sandbox: shared mode, the initial-set path
@@ -84,16 +83,23 @@ function runSuperAdmin(user) {
     window: {}, firebase: undefined,
   };
   sandbox._enterAdminAppLazy = () => { sandbox.entered++; };
+  sandbox.window = sandbox;
   vm.createContext(sandbox);
   vm.runInContext(body, sandbox);
   vm.runInContext("joinSuperAdmin()", sandbox);
-  return new Promise((r) => setTimeout(r, 30)).then(() => ({ writes, entered: sandbox.entered, hint: el("admin-hint").textContent }));
+  return new Promise((r) => setTimeout(r, 30)).then(() => ({ writes, entered: sandbox.entered,
+    hint: el("admin-hint").textContent, adminProof: sandbox._adminProof }));
 }
 
 test("signed in: the proof is written with the new hash and the dashboard is entered", async () => {
   const out = await runSuperAdmin({ uid: "u-super" });
   assert.deepStrictEqual(out.writes.find(([p]) => p.endsWith("/proof/u-super")), ["adminSecrets/abc123/proof/u-super", "v2$100000$abcd"]);
   assert.strictEqual(out.entered, 1);
+  /* #506: consentRefused() (script-admin.js) takes a non-creator facilitator
+     without window._adminProof for a legacy (client-verified) login. The
+     recovered super-admin wrote a proof, so it must say so, as
+     verifyAdminPassword() does. */
+  assert.strictEqual(out.adminProof, true, "window._adminProof is set once the proof is written");
 });
 
 test("no signed-in user: no proof, and the dashboard is still entered", async () => {
@@ -102,6 +108,7 @@ test("no signed-in user: no proof, and the dashboard is still entered", async ()
   assert.ok(out.writes.some(([p]) => p === "adminSecrets/abc123/hash"), "the hash is still written");
   assert.strictEqual(out.entered, 1, "_enterAdminAppLazy is still called");
   assert.strictEqual(out.hint, "", "no database error shown");
+  assert.notStrictEqual(out.adminProof, true, "no proof, no _adminProof");
 });
 
 test("before the dashboard is entered, and without blocking it", () => {

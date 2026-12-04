@@ -78,6 +78,9 @@ html[data-theme="dark"] .dec-branch p { color: var(--ink, #f1eee6); }
 
 .wrapup-download-btn.hidden { display: none; }
 
+/* Status line under a PDF button while the Japanese font downloads (takehome.js). */
+.pdf-status { margin: var(--s-1) 0 var(--s-2); }
+
 
 /* Spaced-reinforcement retention card at wrap-up (link + scan-to-save QR). */
 a.wrapup-download-btn { display: inline-block; text-decoration: none; }
@@ -1828,7 +1831,7 @@ body.session-closed .leaderboard-card[open] { /* no behaviour change yet */ }
 
 
 .test-result .score {
-  font-size: 1.5rem; font-weight: 800; color: var(--secondary, #2e9fdf);
+  font-size: 1.5rem; font-weight: 800; color: var(--primary);
   margin: 0 0 var(--s-2);
 }
 
@@ -2753,3 +2756,22 @@ body.moda-llm-active #group-history {
   border-radius: var(--r-md);
 }
 .record-blocked p { margin: 0 0 8px; }
+
+/* LMS (LTI) arrival notice on the join screen and completion status in the
+   post-test card (lti-status.js). The status stays in the DOM while empty so
+   its live region is announced when text arrives. */
+.lti-note, .lti-status:not(:empty) {
+  margin: var(--s-3) 0 0;
+  padding: var(--s-2) var(--s-3);
+  border-left: 4px solid var(--primary);
+  border-radius: var(--r-sm);
+  background: var(--surface-sunk);
+  color: var(--ink);
+  font-size: 0.92rem;
+  line-height: 1.5;
+}
+.lti-status:empty { margin: 0; padding: 0; }
+.lti-note[data-kind="expired"], .lti-note[data-kind="unreadable"],
+.lti-status[data-state="notsent"] { border-left-color: var(--key); }
+.lti-status[data-state="sent"] { border-left-color: var(--ok); }
+.lti-retry { margin-top: var(--s-2); }

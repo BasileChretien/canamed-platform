@@ -484,6 +484,26 @@ function adminReadLost(err) {
   app.insertBefore(box, app.firstChild);
 }
 
+let refConsents = null;
+/* The collection read was refused (tests/consent-record.test.js): by rights,
+   or by deployed rules that predate consents/? Our own bound id's record is
+   readable under the new rules, refused under the old. */
+function consentRefused() {
+  const uid = currentUser && currentUser.uid;
+  window._consentRefusal = "unknown";
+  return Promise.all([db.ref(sPath("clientMapping/" + clientId)).once("value"),
+    db.ref(sPath("creatorUid")).once("value")]).then(([m, c]) => {
+    if (!uid || m.val() !== uid) return;
+    return db.ref(consentBasePath(sessionNum) + "/" + clientId).once("value").then(() => {
+      window._consentRefusal = (c.val() !== uid && !window._adminProof) ? "legacy" : "rights";
+    }, e => {
+      if (!/permission/i.test(String(e && (e.code || e.message)))) return;
+      window._consentRefusal = "rules";
+      window._consentByCid = {};
+      toast("This site's database rules are behind the app: consent is read from the session records.");
+    });
+  }).catch(() => {});
+}
 function startAdmin() {
   // Reset the sticky-presence view (otherwise an admin re-entering the
   // dashboard after switching sessions would see students from the
@@ -504,6 +524,13 @@ function startAdmin() {
   refCertIds = db.ref(certIdBasePath(sessionNum));
   refCertIds.on("value", function (snap) { window._certIdByCid = snap.val() || {}; },
     function () { /* read denied → leave the map empty */ });
+  // Consent records (admin-only read): null = loading, false = refused; the
+  // research exports and the archive wait or refuse on either.
+  window._consentByCid = null;
+  if (refConsents) refConsents.off();
+  refConsents = db.ref(consentBasePath(sessionNum));
+  refConsents.on("value", function (snap) { window._consentByCid = snap.val() || {}; },
+    function () { window._consentByCid = false; consentRefused(); });
   refTeams = db.ref(sPath("teamsLink"));
   refQuiz = db.ref(sPath("questionnaireLink"));
   refPreQuiz = db.ref(sPath("preQuestionnaireLink"));
@@ -2149,11 +2176,23 @@ function backToDashboard() {
    review their team's work, but the social signal is unambiguous - the
    facilitator has ended the workshop, and the full record is in the
    facilitator's downloads folder. */
-function closeSession() {
+/* The archive folds in the consent records (startAdmin: null = loading, false
+   = refused): wait for them, and ask before an archive without them. */
+function consentRecordsForArchive() {
+  const recs = window._consentByCid;
+  if (recs === null) { toast("Consent records are still loading: try again in a moment."); return Promise.resolve(false); }
+  return recs !== false ? Promise.resolve(true) : canamedConfirm({
+    title: "Consent records could not be read",
+    message: "This archive will hold only consent recorded in pool rows. Continue anyway?",
+    okLabel: "Continue without them", danger: true
+  });
+}
+function closeSession(checked) {
   if (!sessionNum || !db) {
     alert("No session loaded — nothing to close.");
     return;
   }
+  if (checked !== true) return void consentRecordsForArchive().then(ok => { if (ok) closeSession(true); });
   const btn = el("admin-close-btn");
   const orig = btn && btn.textContent;
   const resetBtn = (text) => {
@@ -2197,6 +2236,15 @@ function closeSession() {
     .then(result => {
       if (!result || result.cancelled) return null;
       const tree = result.tree;
+      // Consent records live outside the session tree: back into each pool
+      // row, as the archive has always carried them (effectiveConsent, lib.js).
+      const recs = window._consentByCid || {};
+      Object.keys(tree.pool || {}).forEach(cid => {
+        const row = tree.pool[cid];
+        if (row && typeof row === "object" && Object.prototype.hasOwnProperty.call(recs, cid)) {
+          row.consent = effectiveConsent(row.consent, recs[cid]);
+        }
+      });
       // strip the password hash from the archive
       if (tree.adminPasswordHash) delete tree.adminPasswordHash;
       // …and a leftover of the old reset flag: it held the recovery code.
