@@ -780,7 +780,9 @@ test("the research questionnaire is not shown in a teaching session — to the s
       _surveyBank: () => [{ id: "q1" }],
       _tFmt: (k, fallback) => fallback || k,
       _mountSurveyForm: () => { mounted++; },
-      _loadSurveyStatus: () => { loaded++; return new Promise(() => {}); }
+      _loadSurveyStatus: () => { loaded++; return new Promise(() => {}); },
+      // the participant's mapping is in place (tests/record-mapping-guard.test.js)
+      ensureOwnMapping: () => ({ then: (f) => f(true) })
     };
     vm.createContext(sandbox);
     vm.runInContext(extractFn(SCRIPT, "renderSurvey"), sandbox);

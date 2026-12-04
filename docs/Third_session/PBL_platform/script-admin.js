@@ -461,6 +461,29 @@ function checkCallAlerts() {
   document.title = n > 0 ? "(" + n + ") " + baseTitle : baseTitle;
 }
 
+/* The rooms listener is cancelled when the rules stop taking this tab for a
+   facilitator: the session read needs a proof equal to the CURRENT password
+   hash, so another facilitator's password reset ends it. Say so in the page
+   instead of leaving the dashboard frozen (tests/admin-read-lost.test.js). */
+function adminReadLost(err) {
+  try { console.warn("[dashboard] rooms read cancelled:", err && err.code); } catch (_) {}
+  const app = el("admin-app");
+  if (!app || app.querySelector(".admin-read-lost")) return;
+  const box = document.createElement("div");
+  box.className = "admin-read-lost";
+  box.setAttribute("role", "alert");
+  const p = document.createElement("p");
+  p.textContent = tFallback("admin.read-lost",
+    "This dashboard has stopped updating: the session password may have been changed. Reload the page and enter the current password to continue.");
+  const b = document.createElement("button");
+  b.type = "button";
+  b.className = "teams-btn";
+  b.textContent = tFallback("admin.read-lost-btn", "Reload and sign in again");
+  b.addEventListener("click", () => location.reload());
+  box.append(p, b);
+  app.insertBefore(box, app.firstChild);
+}
+
 function startAdmin() {
   // Reset the sticky-presence view (otherwise an admin re-entering the
   // dashboard after switching sessions would see students from the
@@ -580,7 +603,7 @@ function startAdmin() {
     }
     clearTimeout(dashRenderTimer);
     dashRenderTimer = setTimeout(_flushDashRender, 400);
-  });
+  }, adminReadLost);
   // keep the "minutes in stage" timers fresh even when nothing changes
   setInterval(() => {
     if (started) { renderDashboard(); renderSidebar(); }

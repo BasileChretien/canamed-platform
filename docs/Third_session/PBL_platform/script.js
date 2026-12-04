@@ -3864,6 +3864,29 @@ function _testRef(which) {
   return db.ref(sPath("rooms/" + myRoom + "/tests/" + clientId + "/" + which));
 }
 
+function ensureOwnMapping(tries) {
+  if (MODE !== "shared" || !db || !currentUser || !currentUser.uid || !sessionNum || !clientId) return Promise.resolve(true);
+  return db.ref(sPath("clientMapping/" + clientId)).once("value").then(s => s.val() === currentUser.uid, () => false)
+    .then(ok => ok || tries <= 0 ? ok : claimClientMapping()
+      .then(() => new Promise(r => setTimeout(r, 600))).then(() => ensureOwnMapping(tries - 1)));
+}
+function recordBlocked(card, retry) {
+  let box = card && card.querySelector(".record-blocked");
+  if (box) box.remove();
+  if (!card || !retry) return;
+  box = document.createElement("div");
+  box.className = "record-blocked";
+  box.setAttribute("role", "alert");
+  const p = document.createElement("p");
+  p.textContent = "Your answers cannot be saved right now. Check your connection, then try again.";
+  const b = document.createElement("button");
+  b.type = "button";
+  b.className = "teams-btn record-retry";
+  b.textContent = "Try again";
+  b.addEventListener("click", () => { box.remove(); retry(); });
+  box.append(p, b);
+  card.appendChild(box);
+}
 
 function _tFmt(key, vars) {
   let s = (typeof window.t === "function") ? window.t(key) : key;
@@ -4094,9 +4117,16 @@ function _renderTestCard(which) {
     return;
   }
   card.classList.remove("hidden");
+  const again = () => _renderTestCard(which);
+  const blocked = () => {
+    [el(startBtnId), el(skipBtnId), el(bodyId)].forEach(n => n && n.classList.add("hidden"));
+    const b = el(bodyId); if (b) b.innerHTML = "";
+    recordBlocked(card, again);
+  };
 
   // Pull persisted state once and show the right view.
-  _loadTestStatus(which).then(rec => {
+  ensureOwnMapping(3).then(ok => ok ? _loadTestStatus(which) : Promise.reject(blocked())).then(rec => {
+    recordBlocked(card);
     const startBtn = el(startBtnId);
     const skipBtn = el(skipBtnId);
     const body = el(bodyId);
@@ -4128,7 +4158,7 @@ function _renderTestCard(which) {
     if (!startBtn.dataset.bound) {
       startBtn.dataset.bound = "1";
       startBtn.addEventListener("click", () => {
-        _saveTestStart(which);
+        _saveTestStart(which).then(ok => ok || blocked());
         startBtn.classList.add("hidden");
         skipBtn.classList.add("hidden");
         _TEST_RUNTIME[which] = { index: 0, score: 0, picked: null, answered: false };
@@ -4138,7 +4168,7 @@ function _renderTestCard(which) {
     if (!skipBtn.dataset.bound) {
       skipBtn.dataset.bound = "1";
       skipBtn.addEventListener("click", () => {
-        _saveTestSkipped(which);
+        _saveTestSkipped(which).then(ok => ok || blocked());
         startBtn.classList.remove("hidden");
         skipBtn.classList.add("hidden");
         body.classList.add("hidden");
@@ -4149,7 +4179,7 @@ function _renderTestCard(which) {
         if (which === "post" && typeof renderSurvey === "function") renderSurvey();
       });
     }
-  });
+  }).catch(e => { if (e) console.warn("record card failed", e); });
 }
 
 /* ===================== END-OF-SESSION FEEDBACK SURVEY =====================
@@ -4391,7 +4421,12 @@ function renderSurvey() {
   // Post-test gate dropped 2026-06-16 (PI request): the questionnaire now always
   // shows for students at wrap-up, independent of the post-test.
   card.classList.remove("hidden");
-  _loadSurveyStatus().then(rec => {
+  const blocked = () => {
+    ["survey-start-btn", "survey-skip-btn", "survey-body"].forEach(id => { const n = el(id); if (n) n.classList.add("hidden"); });
+    recordBlocked(card, renderSurvey);
+  };
+  ensureOwnMapping(3).then(ok => ok ? _loadSurveyStatus() : Promise.reject(blocked())).then(rec => {
+    recordBlocked(card);
     const startBtn = el("survey-start-btn");
     const skipBtn = el("survey-skip-btn");
     const body = el("survey-body");
@@ -4418,7 +4453,7 @@ function renderSurvey() {
     if (!startBtn.dataset.bound) {
       startBtn.dataset.bound = "1";
       startBtn.addEventListener("click", () => {
-        _saveSurveyStart();
+        _saveSurveyStart().then(ok => ok || blocked());
         startBtn.classList.add("hidden");
         skipBtn.classList.add("hidden");
         _mountSurveyForm();
@@ -4427,7 +4462,7 @@ function renderSurvey() {
     if (!skipBtn.dataset.bound) {
       skipBtn.dataset.bound = "1";
       skipBtn.addEventListener("click", () => {
-        _saveSurveySkipped();
+        _saveSurveySkipped().then(ok => ok || blocked());
         startBtn.classList.remove("hidden");
         skipBtn.classList.add("hidden");
         body.classList.add("hidden");
@@ -4435,7 +4470,7 @@ function renderSurvey() {
         if (intro) intro.textContent = _tFmt("survey.skipped");
       });
     }
-  });
+  }).catch(e => { if (e) console.warn("record card failed", e); });
 }
 
 /* the wrap-up "your team did well" card - every room leaves with a named set

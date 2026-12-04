@@ -2745,3 +2745,11 @@ body.moda-llm-active #group-history {
 
   .answer-add-btn { width: 100%; }
 }
+
+.record-blocked {
+  margin: 12px 0;
+  padding: 12px 14px;
+  border: 1.5px solid var(--warn, #E7B800);
+  border-radius: var(--r-md);
+}
+.record-blocked p { margin: 0 0 8px; }
