@@ -507,3 +507,42 @@ test.describe("Coming back after a withdrawal made from the front page does not 
       .toBeUndefined();
   });
 });
+
+/* Since shell v208 the record lives at consents/<code>/<cid>, not in the pool
+   row every participant reads (tests/consent-record.test.js). Two things the
+   page must not do to the pool row any more, and one it must do on Leave. */
+test.describe("The consent record at its own node", () => {
+  test("a withdrawal invents no partial record in the pool row; the other answers stand", async ({ page }) => {
+    const mine = await joinAllTicked(page, "consent records: no partial pool record");
+    expect(mine.rowConsent, "fixture: the join left no record in the pool row").toBeUndefined();
+    await page.locator("#gdpr-withdraw-btn").click();
+    await expect(page.locator("#canamed-modal")).toBeVisible();
+    await page.locator("#canamed-modal-confirm").click();
+    await expect(page.locator("#gdpr-withdraw-hint")).toHaveText(DONE, { timeout: 10_000 });
+
+    const after = await storedPoolEntry(page);
+    /* LocalDB has no rules: an unconditional pool-flag write would have made
+       pool/<cid>/consent = {research:false} here, and every other answer
+       would then read as refused through effectiveConsent(). */
+    expect(after.rowConsent, "the withdrawal wrote a consent key into the pool row").toBeUndefined();
+    expect(after.entry.consent.research, "the record's research answer is lowered").toBe(false);
+    const eff = await page.evaluate(({ row, rec }) =>
+      // @ts-ignore — lib.js global
+      effectiveConsent(row, rec), { row: after.rowConsent, rec: after.entry.consent });
+    expect(eff).toMatchObject({ workshop: true, research: false, transcript: true, verification: true });
+  });
+
+  /* Leave keeps the record, as it always kept the consent a leaver's answers
+     are read against (tests/consent-record.test.js says why). */
+  test("Leave keeps the participant's record; the pool row carries none", async ({ page }) => {
+    const mine = await joinAllTicked(page, "consent records: leave");
+    const before = (await storedTree(page)).consents[mine.code][mine.cid];
+    expect(before, "fixture: the record is there").toBeTruthy();
+    await page.locator("#waiting-leave").click();
+    await expect(page.locator("#splash-code")).toBeVisible({ timeout: 20_000 });
+    const tree = await storedTree(page);
+    expect(((tree.consents || {})[mine.code] || {})[mine.cid], "Leave removed the consent record").toEqual(before);
+    const row = (((tree.sessions || {})[mine.code] || {}).pool || {})[mine.cid];
+    expect(row && row.consent, "the consent record reappeared in the pool row").toBeFalsy();
+  });
+});

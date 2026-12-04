@@ -482,13 +482,13 @@ function startAdmin() {
   refCertIds = db.ref(certIdBasePath(sessionNum));
   refCertIds.on("value", function (snap) { window._certIdByCid = snap.val() || {}; },
     function () { /* read denied → leave the map empty */ });
-  // Consent records (admin-only read). null = not loaded yet: the research
-  // exports wait (_notAResearchSession). Denied = none: pool rows only.
+  // Consent records (admin-only read): null = loading, false = refused; the
+  // research exports and the archive wait or refuse on either.
   window._consentByCid = null;
   if (refConsents) refConsents.off();
   refConsents = db.ref(consentBasePath(sessionNum));
   refConsents.on("value", function (snap) { window._consentByCid = snap.val() || {}; },
-    function () { window._consentByCid = {}; });
+    function () { window._consentByCid = false; });
   refTeams = db.ref(sPath("teamsLink"));
   refQuiz = db.ref(sPath("questionnaireLink"));
   refPreQuiz = db.ref(sPath("preQuestionnaireLink"));
@@ -2134,11 +2134,20 @@ function backToDashboard() {
    review their team's work, but the social signal is unambiguous - the
    facilitator has ended the workshop, and the full record is in the
    facilitator's downloads folder. */
+/* The archive folds in the consent records (startAdmin: null = loading, false
+   = refused): wait for them, and ask before an archive without them. */
+function consentRecordsForArchive() {
+  const recs = window._consentByCid;
+  if (recs === null) { alert("Consent records are still loading: try again in a moment."); return false; }
+  return recs !== false || confirm("The consent records could not be read: this archive will hold " +
+    "only consent recorded in pool rows. Reload and sign in again to include them. Continue anyway?");
+}
 function closeSession() {
   if (!sessionNum || !db) {
     alert("No session loaded — nothing to close.");
     return;
   }
+  if (!consentRecordsForArchive()) return;
   const btn = el("admin-close-btn");
   const orig = btn && btn.textContent;
   const resetBtn = (text) => {

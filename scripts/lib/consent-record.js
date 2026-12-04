@@ -22,8 +22,11 @@
  * read, through ONE decision: effectiveConsent() in the platform's lib.js — the
  * same function the facilitator's dashboard uses, so the browser and the
  * scripts cannot disagree about who is in. The new node is read first and the
- * pool row is the fallback; when both hold a record, each flag is true only if
- * BOTH say true. A withdrawal or a refusal recorded in either place excludes.
+ * pool row is the fallback. When both hold a record, a flag is false if either
+ * copy says false (or holds anything but a boolean), the other copy decides a
+ * flag one of them lacks, and it is true only if a copy says true and none
+ * says otherwise. A withdrawal or a refusal recorded in either place excludes,
+ * and research never becomes true unless a copy says so.
  *
  * HOW THE SCRIPTS USE IT. applyConsentRecords() folds the records into the
  * pool rows, in memory, before anything else looks at consent — the same move
@@ -51,8 +54,8 @@ const hasOwn = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
  * @param {object} [report] counters to add to:
  *   records   consent records in the node
  *   folded    pool rows that now carry the effective record
- *   disagreed of those, rows whose own record differed on a flag the new
- *             record also states (the stricter value was kept)
+ *   disagreed of those, rows whose own record and the new one both state a
+ *             flag and differ on it (the stricter value was kept)
  *   orphaned  records with no pool row (ignored)
  * @returns {object} a NEW session; the input is not mutated
  */
@@ -70,7 +73,7 @@ function applyConsentRecords(session, records, report) {
     if (!isMap(row)) { tally.orphaned++; continue; }
     const merged = effectiveConsent(row.consent, recs[cid]);
     if (isMap(row.consent) && ["workshop", "research", "transcript", "verification"]
-      .some((f) => hasOwn(recs[cid], f) && row.consent[f] !== recs[cid][f])) tally.disagreed++;
+      .some((f) => hasOwn(recs[cid], f) && hasOwn(row.consent, f) && row.consent[f] !== recs[cid][f])) tally.disagreed++;
     row.consent = merged;
     tally.folded++;
   }

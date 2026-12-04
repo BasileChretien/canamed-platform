@@ -488,9 +488,13 @@ gainBlock +
    * row so that no builder below can be reached around this one. */
   function _notAResearchSession() {
     if (typeof sessionPurpose === "string" && sessionPurpose === "research") {
-      // null: startAdmin() is still loading the consent records.
-      if (typeof window === "undefined" || window._consentByCid !== null) return false;
-      if (typeof toast === "function") toast("Consent records are still loading: try again in a moment.");
+      // startAdmin(): null = consent records still loading, false = read refused.
+      const c = typeof window === "undefined" ? undefined : window._consentByCid;
+      if (c !== null && c !== false) return false;
+      if (typeof toast === "function") toast(c === null
+        ? "Consent records are still loading: try again in a moment."
+        : "Consent records could not be read, so nothing is exported for research. " +
+          "Reload the page and open the dashboard again with the session password.");
       return true;
     }
     if (typeof toast === "function") {
@@ -526,6 +530,7 @@ gainBlock +
        both present: research only if both say so (effectiveConsent, lib.js).
        A pool row is still required, as in scripts/lib/research-inclusion.js. */
     const recs = (typeof window !== "undefined" && window._consentByCid) || {};
+    if (typeof window !== "undefined" && window._consentByCid === false) return false;
     const c = p ? effectiveConsent(p.consent, Object.prototype.hasOwnProperty.call(recs, cid) ? recs[cid] : null) : null;
     return !!(c && c.research === true);
   }

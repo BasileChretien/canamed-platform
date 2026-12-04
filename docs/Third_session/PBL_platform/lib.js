@@ -102,14 +102,14 @@
     return (v == null || v === "research") ? "research" : (v === "teaching" ? v : "");
   }
 
-  // consents/<code>/<cid> or the pool row's; both: a flag holds only if both
-  // say true (tests/consent-record.test.js).
+  // Record vs pool row: see tests/consent-record.test.js.
   function effectiveConsent(row, rec) {
     const ok = x => !!x && typeof x === "object" && !Array.isArray(x);
     if (!ok(rec) || !ok(row)) return ok(rec) ? rec : ok(row) ? row : null;
     const out = Object.assign({}, row, rec);
     ["workshop", "research", "transcript", "verification"].forEach(k => {
-      if (k in row || k in rec) out[k] = row[k] === true && rec[k] === true;
+      const v = [row, rec].filter(c => k in c);
+      if (v.length) out[k] = v.every(c => c[k] === true);
     });
     return out;
   }

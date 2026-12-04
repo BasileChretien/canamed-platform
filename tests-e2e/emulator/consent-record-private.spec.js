@@ -23,7 +23,14 @@
  *      listed in the waiting room and is placed in a room — rules first, then
  *      the real join from two browsers, through the start;
  *   5. phase 1: a pool row that DOES carry a record (a browser on the previous
- *      shell) is still accepted.
+ *      shell) is still accepted;
+ *   6. at the edges: the owner deletes her own record while the session is
+ *      open (Leave) and not after; a first record dated outside [now − 24 h,
+ *      now + 5 s] is refused, a rewrite keeping the stored date is judged on
+ *      its other fields; a "proof" equal to the readable password marker
+ *      reads nothing; a signed-in non-member CAN write a record under an id
+ *      they bound — documented, and worth nothing (no pool row, purged with
+ *      the session).
  *
  * ── A denial here is never left to stand alone ──────────────────────────
  * Every refused read or write has its ALLOW: the same node from an identity
@@ -221,6 +228,94 @@ for (const [tree, baseOf, secretsOf, consentsOf] of TREES) {
 
     for (const p of [ann, ben, cofac, outsider]) await p.ctx.close();
   });
+
+  test(`rules: ${tree} — the record at the edges: delete, dates, a forged proof, a non-member`, async ({ page, browser }) => {
+    test.setTimeout(180_000);
+    const id = uniq("consent-edge-");
+    const base = baseOf(id), recs = consentsOf(id);
+    const creatorUid = await signedInUid(page);
+    expect(await tryWrite(page, `${base}/creatorUid`, creatorUid)).toBe("ALLOWED");
+    expect(await tryWrite(page, `${base}/adminPasswordHash`, HEX_A)).toBe("ALLOWED");
+    expect(await tryWrite(page, `${secretsOf(id)}/hash`, HEX_C)).toBe("ALLOWED");
+    const ann = await someone(browser);
+    const outsider = await someone(browser);
+    expect(new Set([creatorUid, ann.uid, outsider.uid]).size, "three DISTINCT users").toBe(3);
+    const cA = "cann" + ann.uid.slice(0, 12).toLowerCase();
+    await joins(ann, base, cA, "Ann");
+
+    /* ── Leave: the owner deletes her own record while the session is open ── */
+    expect(await tryWrite(ann.page, `${recs}/${cA}`, record()), "Ann records").toBe("ALLOWED");
+    expect(await tryWrite(ann.page, `${recs}/${cA}`), "Ann deletes her own record (Leave)").toBe("ALLOWED");
+    expect(await dbReadAsOwner(`${recs}/${cA}`)).toBeNull();
+
+    /* ── dates ─────────────────────────────────────────────────────────────
+       A FIRST write is judged on its date: at most 5 s ahead of the server. */
+    expectDenied(await tryWrite(ann.page, `${recs}/${cA}`, record({ at: Date.now() + 120_000 })),
+      "a first record dated two minutes in the future");
+    expectDenied(await tryWrite(ann.page, `${recs}/${cA}`, record({ at: Date.now() - 2 * 86400000 })),
+      "a first record dated two days ago");
+    expect(await dbReadAsOwner(`${recs}/${cA}`), "neither landed").toBeNull();
+    /* A REWRITE that keeps the stored date is judged on its other fields only:
+       the date is the time the answer was first recorded, and the client
+       re-sends the record it pinned at the join with that same date. So a
+       record seeded two days ago (owner bypass: no client can write such a
+       date) may be rewritten with that date kept — and not with a new old one. */
+    const old = record({ at: Date.now() - 2 * 86400000, transcript: false });
+    await seedAsOwner(`${recs}/${cA}`, old);
+    expect(await tryWrite(ann.page, `${recs}/${cA}`, Object.assign({}, old, { transcript: true })),
+      "a rewrite that keeps the stored date").toBe("ALLOWED");
+    expectDenied(await tryWrite(ann.page, `${recs}/${cA}`, Object.assign({}, old, { at: old.at - 1000 })),
+      "a rewrite that moves the date to another old one");
+    expect((await dbReadAsOwner(`${recs}/${cA}`)).transcript).toBe(true);
+
+    /* ── a proof forged from the READABLE marker reads nothing ─────────────
+       adminPasswordHash is readable by any signed-in user (it is the marker,
+       not the hash); a "proof" equal to it is not the real hash. */
+    expect((await tryRead(outsider.page, `${base}/adminPasswordHash`)).val).toBe(HEX_A);
+    /* The proof rule only takes a value equal to the unreadable real hash, so
+       the forged proof is not even stored — and the read is refused either way. */
+    expectDenied(await tryWrite(outsider.page, `${secretsOf(id)}/proof/${outsider.uid}`, HEX_A),
+      "a proof equal to the readable marker");
+    expectReadDenied(await tryRead(outsider.page, recs), "an outsider holding a forged proof lists the records");
+    expectReadDenied(await tryRead(outsider.page, `${recs}/${cA}`), "…or reads Ann's");
+
+    /* ── a signed-in NON-member writes a record for a client id they bound ──
+       ALLOWED: clientMapping lets anyone signed in bind an unbound id, and the
+       record's owner is whoever the binding names. What it is worth: nothing.
+       It has no pool row, and inclusion needs one (effectiveConsent() is only
+       ever asked about a pool row: tests/consent-record.test.js, "a record with
+       no pool row invents none" / "no pool row, no participant"); and the
+       purge deletes consents/<code> whole with the session
+       (tests/purge-tree-coverage.test.js). */
+    const cOut = "cout" + outsider.uid.slice(0, 12).toLowerCase();
+    expect(await dbReadAsOwner(`${base}/members/${outsider.uid}`), "the outsider never joined").toBeNull();
+    expect(await tryWrite(outsider.page, `${base}/clientMapping/${cOut}`, outsider.uid)).toBe("ALLOWED");
+    expect(await tryWrite(outsider.page, `${recs}/${cOut}`, record()),
+      "a non-member's record under an id they bound (documented, not refused)").toBe("ALLOWED");
+    expect(await dbReadAsOwner(`${base}/pool/${cOut}`), "…and it has no pool row").toBeNull();
+    expectReadDenied(await tryRead(outsider.page, recs), "the non-member still cannot list the records");
+
+    /* ── after the close: no delete ─────────────────────────────────────── */
+    expect(await tryWrite(page, `${base}/closed`, { by: "Fac", at: Date.now() })).toBe("ALLOWED");
+    expectDenied(await tryWrite(ann.page, `${recs}/${cA}`), "Ann deletes her record after the close");
+    expectDenied(await tryWrite(ann.page, `${recs}/${cA}/research`), "…or its research answer");
+    expect(await dbReadAsOwner(`${recs}/${cA}`), "the record stands").not.toBeNull();
+
+    for (const p of [ann, outsider]) await p.ctx.close();
+  });
+}
+
+const EMU_DB_REST = "http://127.0.0.1:9000";
+const EMU_NS = "canamed-sim-default-rtdb";
+/* Owner write, rules bypassed: ONLY to plant a record dated where no client
+   can date one, so that a rewrite of it can be tried through the rules. */
+async function seedAsOwner(pathNoJson, value) {
+  const res = await fetch(EMU_DB_REST + "/" + pathNoJson + ".json?ns=" + EMU_NS, {
+    method: "PUT",
+    headers: { Authorization: "Bearer owner", "Content-Type": "application/json" },
+    body: JSON.stringify(value)
+  });
+  if (!res.ok) throw new Error("seedAsOwner(" + pathNoJson + ") -> HTTP " + res.status);
 }
 
 /* Auto-accept the in-page confirm modal that Start opens. */

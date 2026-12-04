@@ -262,3 +262,28 @@ test("the bundle is built from the gated rows, and no ungated walk is left in th
       "a per-participant loop must skip a non-consenting clientId FIRST, before its index moves: " + l);
   }
 });
+
+test("consent records that could not be READ (consents/<code> refused): no bundle, and the facilitator is told", () => {
+  /* Since shell v208 the record lives at consents/<code>/<cid>; the dashboard
+     holds window._consentByCid = false when that read is refused. A pool row
+     that says yes is then not enough: the node may hold a refusal or a
+     withdrawal made after the close (tests/consent-record.test.js). */
+  const w = world("research");
+  w.s.window._consentByCid = false;
+  w.run();
+  assert.strictEqual(w.downloads.length, 0, "a research bundle was built on pool rows alone");
+  assert.ok(w.toasts.some((m) => /could not be read, so nothing is exported for research/.test(m)), w.toasts.join(" | "));
+  /* The control: the same world with the records loaded (none in the node). */
+  const loaded = world("research");
+  loaded.s.window._consentByCid = {};
+  loaded.run();
+  assert.strictEqual(loaded.downloads.length, 1);
+});
+
+test("a refusal recorded only in the new node keeps a pool-row yes out of the bundle", () => {
+  const w = world("research");
+  w.s.window._consentByCid = { [PEOPLE[0].cid]: { workshop: true, research: false, version: "PIS-v13-2026-12", at: 9 } };
+  w.run();
+  const { text } = bundleOf(w);
+  assert.ok(!text.includes(PEOPLE[0].name), "the participant whose record says no is in the bundle");
+});

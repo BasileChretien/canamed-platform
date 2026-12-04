@@ -2108,9 +2108,10 @@ function withdrawResearchConsent(code, uid, opts) {
     if (code !== sessionNum) return null;
     if (myConsent) myConsent = off(myConsent);
     if (!clientId) return null;
-    return Promise.all([consentBasePath(code) + "/" + clientId + "/research",
-      sPath("pool/" + clientId + "/consent/research")]
-      .map(p => db.ref(p).set(false).catch(() => null))).then(() => null);
+    const c = sPath("pool/" + clientId + "/consent");
+    return Promise.all([db.ref(consentBasePath(code) + "/" + clientId + "/research").set(false),
+      db.ref(c).once("value").then(s => s.val() != null && db.ref(c + "/research").set(false))]
+      .map(p => p.catch(() => null))).then(() => null);
   });
 }
 
@@ -3719,7 +3720,8 @@ function writeRoster() {
 
 function writeConsentRecord() {
   if (!myConsent) return Promise.resolve();
-  return db.ref(consentBasePath(sessionNum) + "/" + clientId).set(myConsent).catch(() => {
+  return db.ref(consentBasePath(sessionNum) + "/" + clientId).set(myConsent).catch(e => {
+    try { consentInPool || CanamedTelemetry.record("consent-record-fallback", { code: String(e && e.code) }); } catch (_) {}
     consentInPool = true;
     return refMyPool.child("consent").set(myConsent).catch(() => {});
   });
