@@ -949,7 +949,20 @@ const TTI_LIMIT_MS = onCI ? 6000 : 3000;
 //     loading/refused/rules-behind states and the archive fold are in the
 //     lazy script-admin.js / admin-tools.js. First-party 325.63 -> 325.84 KB
 //     (+216 B). MARGIN ~0.16 KB.
-const FIRST_PARTY_BYTES_LIMIT_KB = 326;
+//   2026-12-04 (twentieth entry): CAP RAISED 326 -> 328, by the owner's
+//     decision. The entry above was measured against v207. Since then #503
+//     (toast() takes a duration) and #504 (the LMS arrival hooks in lib.js and
+//     script.js) landed, each inside the cap on its own, and main at v210 sits
+//     at about 325.84 KB: the consent record's ~0.2 KB no longer fits, and two
+//     more changes are queued behind it (participant reads, session read
+//     rules). A BUMP WITHOUT A RECLAIM, and said so: the reclaim is planned as
+//     its own change. More than half of these bytes are comments (script.js
+//     is ~194 KB gz, ~84 KB without them) and the site ships its source files
+//     as written; stripping comments in the deploy step would take the first
+//     screen to roughly 200 KB. When that lands, bring this cap down to the
+//     measured figure plus a small margin. Do not spend the 2 KB on anything
+//     that could be lazy-loaded.
+const FIRST_PARTY_BYTES_LIMIT_KB = 328;
 
 test.describe("Perf budget — splash", () => {
   test("FCP, TTI, and first-party JS+CSS bytes are within budget", async ({ page }) => {
