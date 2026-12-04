@@ -10,3 +10,5 @@ docs/Third_session/PBL_platform/pdfmake/*.js binary
 
 # Vendored variable webfonts (Clinical Editorial restyle) — binary, never EOL-converted
 docs/Third_session/PBL_platform/fonts/*.woff2 binary
+# Japanese PDF font, fetched on demand by student-pdf.js; pinned in tests/vendored-integrity.json
+docs/Third_session/PBL_platform/fonts/*.ttf binary
