@@ -26,7 +26,7 @@
  *                  adminSecretPath:string, recoveryPath:string,
  *                  roomChatPath:string,
  *                  roomChatAuthorsPath:string,
- *                  certIdsPath:string, withdrawalsPath:string,
+ *                  certIdsPath:string, consentsPath:string, withdrawalsPath:string,
  *                  purgedMarkerPath:string, rosterPath:string, data:object}>}
  *   `key` is unique across trees and is what exports should be keyed by — two
  *   orgs can legitimately use the same session code, so keying an export by the
@@ -78,6 +78,8 @@ function locationFor(orgSlug, code) {
       roomChatPath: "roomChat/" + code,
       roomChatAuthorsPath: "roomChatAuthors/" + code,
       certIdsPath: "certIds/" + code,
+      // The consent records, out of the session cascade (read: owner, facilitators).
+      consentsPath: "consents/" + code,
       withdrawalsPath: "withdrawals/" + code,
       // WRITTEN by the purge, not deleted by it — see purgedMarkers() below.
       purgedMarkerPath: "purgedSessions/" + code,
@@ -97,6 +99,7 @@ function locationFor(orgSlug, code) {
     roomChatPath: "roomChat/orgs/" + orgSlug + "/" + code,
     roomChatAuthorsPath: "roomChatAuthors/orgs/" + orgSlug + "/" + code,
     certIdsPath: "certIds/orgs/" + orgSlug + "/" + code,
+    consentsPath: "consents/orgs/" + orgSlug + "/" + code,
     withdrawalsPath: "withdrawals/orgs/" + orgSlug + "/" + code,
     purgedMarkerPath: "purgedSessions/orgs/" + orgSlug + "/" + code,
     rosterPath: "rosters/orgs/" + orgSlug + "/sessions/" + code

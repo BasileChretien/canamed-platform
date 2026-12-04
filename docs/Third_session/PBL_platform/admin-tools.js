@@ -487,7 +487,22 @@ gainBlock +
    * "research" — see _hasResearchConsent(), which applies the same test row by
    * row so that no builder below can be reached around this one. */
   function _notAResearchSession() {
-    if (typeof sessionPurpose === "string" && sessionPurpose === "research") return false;
+    if (typeof sessionPurpose === "string" && sessionPurpose === "research") {
+      // startAdmin(): null = consent records still loading, false = read refused.
+      const c = typeof window === "undefined" ? undefined : window._consentByCid;
+      if (c !== null && c !== false) return false;
+      if (typeof toast === "function") toast(c === null
+        ? "Consent records are still loading: try again in a moment."
+        : "Consent records could not be read, so nothing is exported for research. " + ({
+          // why: consentRefused(), script-admin.js
+          rights: "Reload the page and open the dashboard again with the session password.",
+          legacy: "This session's records cannot be read from the dashboard: the research export " +
+            "has to be produced by the operator's export script."
+        }[window._consentRefusal] || "Either this account may not read them (reload and open the " +
+          "dashboard again with the session password) or this site's database rules are behind " +
+          "the app (tell the operator)."));
+      return true;
+    }
     if (typeof toast === "function") {
       toast((typeof sessionPurpose === "string" && sessionPurpose === "teaching")
         ? "Course activity: this session's data is not exported for research."
@@ -517,7 +532,13 @@ gainBlock +
        the purpose (the binding does not exist) both exclude everyone. */
     if (typeof sessionPurpose !== "string" || sessionPurpose !== "research") return false;
     const p = (typeof pool !== "undefined" && pool) ? pool[cid] : null;
-    return !!(p && p.consent && p.consent.research === true);
+    /* The record at consents/<code>/<cid> first, the pool row's as fallback;
+       both present: research only if both say so (effectiveConsent, lib.js).
+       A pool row is still required, as in scripts/lib/research-inclusion.js. */
+    const recs = (typeof window !== "undefined" && window._consentByCid) || {};
+    if (typeof window !== "undefined" && window._consentByCid === false) return false;
+    const c = p ? effectiveConsent(p.consent, Object.prototype.hasOwnProperty.call(recs, cid) ? recs[cid] : null) : null;
+    return !!(c && c.research === true);
   }
 
   function researchCsvParticipantRows() {

@@ -442,7 +442,7 @@ test("REAL SCRIPT, fresh backup: the expired session IS purged, then the metrics
   assert.strictEqual(r.status, 0, r.log);
   assert.deepStrictEqual(r.writes, [
     { op: "update", path: "", keys: [
-      "adminSecrets/EXPIRED1", "certIds/EXPIRED1", "purgedSessions/EXPIRED1",
+      "adminSecrets/EXPIRED1", "certIds/EXPIRED1", "consents/EXPIRED1", "purgedSessions/EXPIRED1",
       "recovery/sessions/EXPIRED1", "roomChat/EXPIRED1", "roomChatAuthors/EXPIRED1",
       "rosters/sessions/EXPIRED1", "sessions/EXPIRED1"
     ] },

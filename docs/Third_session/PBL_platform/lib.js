@@ -102,6 +102,18 @@
     return (v == null || v === "research") ? "research" : (v === "teaching" ? v : "");
   }
 
+  // Record vs pool row: see tests/consent-record.test.js.
+  function effectiveConsent(row, rec) {
+    const ok = x => !!x && typeof x === "object" && !Array.isArray(x);
+    if (!ok(rec) || !ok(row)) return ok(rec) ? rec : ok(row) ? row : null;
+    const out = Object.assign({}, row, rec);
+    ["workshop", "research", "transcript", "verification"].forEach(k => {
+      const v = [row, rec].filter(c => k in c);
+      if (v.length) out[k] = v.every(c => c[k] === true);
+    });
+    return out;
+  }
+
   // ---------------------------------------------------------------
   // entriesSorted
   // ---------------------------------------------------------------
@@ -893,6 +905,7 @@
     sanitizeCode: sanitizeCode,
     sanitizeResume: sanitizeResume,
     sessionPurposeOf: sessionPurposeOf,
+    effectiveConsent: effectiveConsent,
     entriesSorted: entriesSorted,
     normalizeForScore: normalizeForScore,
     tc: tc,

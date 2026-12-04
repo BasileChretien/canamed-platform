@@ -934,8 +934,36 @@ const TTI_LIMIT_MS = onCI ? 6000 : 3000;
 //     is the join path, so none of it can be lazy. The explanation is in
 //     tests/room-entries-author-bound.test.js. First-party 325.50 -> 325.59
 //     KB. MARGIN ~0.41 KB.
-//   2026-12-04: CAP 326 -> 159. THE RECLAIM, and a change in WHAT IS
-//     MEASURED. Until now this spec measured the source files, because the
+//   2026-12-04 (nineteenth entry): CAP UNCHANGED (326). The consent record
+//     leaves the peer-readable pool row for consents/<code>/<cid> (phase 1).
+//     Same method, against its base at v207 (325.63 KB): lib.js +184 B
+//     (effectiveConsent(), the one record-or-pool-row rule the dashboard and
+//     the node scripts share: lib.js is the one file both can load), script.js
+//     +32 B: consentBasePath(), writeConsentRecord() with its pool-row
+//     fallback and its one telemetry signal per session, a withdrawal that
+//     lowers the pool flag only where the row holds a record, and the mark a
+//     password login leaves when it wrote the proof, paid for by cutting
+//     withdrawResearchConsent()'s header to what the code does not say (the
+//     reasoning is in tests/withdrawal.test.js and
+//     tests/consent-record.test.js). The dashboard's listener, its
+//     loading/refused/rules-behind states and the archive fold are in the
+//     lazy script-admin.js / admin-tools.js. First-party 325.63 -> 325.84 KB
+//     (+216 B). MARGIN ~0.16 KB.
+//   2026-12-04 (twentieth entry): CAP RAISED 326 -> 328, by the owner's
+//     decision. The entry above was measured against v207. Since then #503
+//     (toast() takes a duration) and #504 (the LMS arrival hooks in lib.js and
+//     script.js) landed, each inside the cap on its own, and main at v210 sits
+//     at about 325.84 KB: the consent record's ~0.2 KB no longer fits, and two
+//     more changes are queued behind it (participant reads, session read
+//     rules). A BUMP WITHOUT A RECLAIM, and said so: the reclaim is planned as
+//     its own change. More than half of these bytes are comments (script.js
+//     is ~194 KB gz, ~84 KB without them) and the site ships its source files
+//     as written; stripping comments in the deploy step would take the first
+//     screen to roughly 200 KB. When that lands, bring this cap down to the
+//     measured figure plus a small margin. Do not spend the 2 KB on anything
+//     that could be lazy-loaded.
+//   2026-12-04 (twenty-first entry): CAP 328 -> 159. THE RECLAIM the entry
+//     above was waiting for, and a change in WHAT IS MEASURED. Until now this spec measured the source files, because the
 //     source files were what Firebase Hosting served. The deploy now
 //     publishes the output of scripts/build-hosting.js: the same files with
 //     the comments removed from first-party JS and CSS, nothing renamed,
@@ -945,9 +973,11 @@ const TTI_LIMIT_MS = onCI ? 6000 : 3000;
 //     The figures above this entry are source sizes and are not comparable
 //     with the ones below it.
 //     Same method otherwise (LF, gzip level 9, the 15 counted assets), main at
-//     v210: first-party 325.84 KB as written -> 155.17 KB as deployed.
-//       script.js 189.51 -> 81.07      i18n.js 32.69 -> 23.65
-//       style.css 46.40 -> 22.01       lib.js 14.83 -> 7.41
+//     v211 (after #506): first-party 326.05 KB as written -> 155.55 KB as
+//     deployed. (The entry above expected "roughly 200": it counted script.js
+//     alone.)
+//       script.js 189.54 -> 81.30      i18n.js 32.69 -> 23.65
+//       style.css 46.40 -> 22.01       lib.js 15.01 -> 7.56
 //       script-loader.js 9.43 -> 2.10  tokens.css 4.25 -> 2.01
 //       localdb.js 4.58 -> 1.98        pure-utils.js 3.41 -> 1.55
 //       firebase-config.js 3.35 -> 0.46, telemetry.js 2.26 -> 1.36,
@@ -960,7 +990,7 @@ const TTI_LIMIT_MS = onCI ? 6000 : 3000;
 //     CONSEQUENCE FOR THIS BUDGET: a comment no longer costs anything here.
 //     Entries above that trimmed or moved comments to stay under the cap
 //     describe a constraint that is gone; code and strings still count.
-//     MARGIN ~3.8 KB.
+//     MARGIN ~3.45 KB.
 const FIRST_PARTY_BYTES_LIMIT_KB = 159;
 
 test.describe("Perf budget — splash", () => {

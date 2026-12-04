@@ -109,6 +109,9 @@ function downloadMyData() {
   tasks.push(db.ref(sPath("pool/" + clientId)).once("value").then(s => {
     out.pool = s.val();
   }));
+  // consent record (consents/<code>/<cid>); a refused read leaves it null
+  tasks.push(db.ref(consentBasePath(sessionNum) + "/" + clientId).once("value")
+    .then(s => { out.consent = s.val(); }, () => { out.consent = null; }));
   // rooms — presence, typing, answers, votes, all filtered by clientId
   tasks.push(db.ref(sPath("rooms")).once("value").then(s => {
     const rooms = s.val() || {};
