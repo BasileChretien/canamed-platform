@@ -161,7 +161,7 @@ test.describe("LTI completion status", () => {
     await L.arriveAndFinish(page, code);
 
     await expect(status(page)).toHaveAttribute("data-reason", "refused");
-    await expect(status(page)).toHaveText(/your course link could not be confirmed, or is more than 12 hours old\. Open the activity again from your course page and join this session again/);
+    await expect(status(page)).toHaveText(/CaNaMED could not confirm your course link, your sign-in or your place in this session\. A course link lasts 12 hours: open the activity again from your course page and join this session again/);
     await expect(retry(page)).toBeHidden();
     expect(posts).toHaveLength(1);
 
@@ -193,6 +193,50 @@ test.describe("LTI completion status", () => {
     }
     await expect(status(page)).toHaveAttribute("data-state", "sent");
     expect(posts).toHaveLength(10);
+  });
+
+  test("an HTML answer, even a 413, is worded as the service with Retry, and the pass is kept", async ({ page }) => {
+    /* A proxy's error page is not the gateway's refusal: the reporter retries
+       it, keeps the grant and stores no outcome, so the student must be told
+       to retry, not to relaunch. */
+    await L.configure(page, {});
+    const html = { http: 413, html: true };
+    const posts = await L.stubGateway(page, [html, html, html, { http: 200, status: "reported" }]);
+    const code = await L.createSession(page, "LTI status html");
+    await L.arriveAndFinish(page, code);
+    await expect(status(page)).toHaveAttribute("data-reason", "service");
+    await expect(retry(page)).toBeVisible();
+    expect(posts).toHaveLength(3);
+    const kept = await page.evaluate(() => Object.keys(sessionStorage).filter((k) => /^canamed_lti_/.test(k)));
+    expect(kept.filter((k) => k.indexOf("canamed_lti_grant:") === 0), "the pass is still held").toHaveLength(1);
+    expect(kept.filter((k) => k.indexOf("canamed_lti_done:") === 0), "no outcome stored").toHaveLength(0);
+    await retry(page).dispatchEvent("click");
+    await expect(status(page)).toHaveAttribute("data-state", "sent");
+    expect(posts).toHaveLength(4);
+  });
+
+  test("a Retry whose run cannot send goes back to the not-sent message instead of staying on Sending", async ({ page }) => {
+    await L.configure(page, {});
+    const posts = await L.stubGateway(page, ["network"]);
+    const code = await L.createSession(page, "LTI status retry back");
+    await L.arriveAndFinish(page, code);
+    await expect(status(page)).toHaveAttribute("data-reason", "network");
+    expect(posts).toHaveLength(3);
+
+    /* The post-test record cannot be read now (_loadTestStatus swallows a
+       read error as null), then the participant is no longer in a room: in
+       both, the run behind Retry sends nothing and tells nothing. */
+    for (const breakIt of [
+      () => { window._loadTestStatus = () => Promise.resolve(null); },
+      () => { window._test_setMyRoom(null); }
+    ]) {
+      await page.evaluate(breakIt);
+      await retry(page).dispatchEvent("click");
+      await expect(status(page)).toHaveAttribute("data-reason", "network");
+      await expect(status(page)).toHaveAttribute("data-state", "notsent");
+      await expect(retry(page)).toBeVisible();
+    }
+    expect(posts).toHaveLength(3);
   });
 
   test("a participant who did not come from an LMS sees no status and never loads the chunk", async ({ page }) => {

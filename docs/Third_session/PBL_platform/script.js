@@ -51,7 +51,7 @@ function clearLtiGrants() {
   } catch (e) {}
 }
 
-/* The LMS arrival notice and completion status (lti-status.js, lazy). */
+/* lti-status.js (lazy) */
 function ltiUi(fn, arg) {
   const l = window.CanamedLoader;
   if (l && l.ensureLtiStatus) l.ensureLtiStatus().then(() => window.CanamedLtiStatus[fn](arg)).catch(() => {});

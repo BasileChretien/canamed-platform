@@ -794,9 +794,8 @@
   // LMS launch fragment: #lti=<ticket>[&ltig=<grant>], two JWTs nothing here
   // can verify, so every field is an untrusted HINT. One is read only when its
   // type, version and expiry are right and its code is the ?s= one (canonical
-  // form). Returns { present, hint: { role, name } | null, grant, problem }:
-  // problem is "expired" | "unreadable" when the pass (else the ticket) is
-  // unusable, "" otherwise. Never throws.
+  // form). Returns { present, hint: { role, name } | null, grant, problem };
+  // never throws (tests/lti-handoff.test.js).
   const LTI_FRAGMENT_MAX = 16384;
   const LTI_TOKEN_MAX = 4096;
   const LTI_NAME_MAX = 40;
@@ -835,7 +834,7 @@
     return out.trim();
   }
 
-  // The payload, or the reason it is unusable: "expired" | "unreadable".
+  // The payload, or "expired" | "unreadable".
   function ltiPayloadFor(token, typ, code, nowMs) {
     const p = ltiPayload(token);
     if (!p || p.typ !== typ || p.v !== 1 || typeof p.exp !== "number" || !isFinite(p.exp) ||

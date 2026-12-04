@@ -55,7 +55,8 @@ async function configure(page, o) {
 }
 
 /** Stand in for the gateway. `answers` are used in order, the last one for
- *  every later request: { http, status } or "network" (the request fails).
+ *  every later request: { http, status }, { http, html: true } (an HTML page,
+ *  as a proxy in front of the gateway may send) or "network" (it fails).
  *  An answer with `hold` (a promise) is sent only once it resolves. Returns
  *  the list the POST bodies are recorded into. Anything else that reaches the
  *  stand-in origin is recorded too, so a spec can assert it stayed silent. */
@@ -70,6 +71,7 @@ async function stubGateway(page, answers) {
     const a = answers[Math.min(posts.length, answers.length) - 1];
     if (a.hold) await a.hold;
     if (a === "network") return route.abort("failed");
+    if (a.html) return route.fulfill({ status: a.http, headers: cors, contentType: "text/html", body: "<h1>x</h1>" });
     return route.fulfill({ status: a.http, headers: cors, contentType: "application/json",
       body: JSON.stringify({ ok: a.http === 200, status: a.status }) });
   });

@@ -329,6 +329,9 @@ function page(o) {
       if (a === "html") {
         return Promise.resolve({ status: 502, json: () => Promise.reject(new SyntaxError("<")) });
       }
+      if (a && a.html) {
+        return Promise.resolve({ status: a.http, json: () => Promise.reject(new SyntaxError("<")) });
+      }
       return Promise.resolve({ status: a.http, json: () => Promise.resolve(a.body) });
     },
     MODE: o.mode, auth: { currentUser: o.user },
@@ -602,8 +605,7 @@ test("status: a network failure, a failed token and a missing token are told apa
 
   const html = page({ answers: ["html", "html", "html"] });
   await html.run();
-  assert.deepStrictEqual(kinds(html), ["send", "result:502"], "a proxy's HTML page is the service, not the network");
-  assert.strictEqual(html.events[1].status, undefined);
+  assert.deepStrictEqual(kinds(html), ["send", "result:service"], "a proxy's HTML page is the service, not the network");
 
   const broken = page({ user: { getIdToken: () => Promise.reject(new Error("auth/internal-error")) } });
   await broken.run();
@@ -702,4 +704,64 @@ test("status: the chunk tolerates a page without the status chunk or its loader"
   await assert.doesNotReject(q.run());
   assert.strictEqual(q.state(), "reported");
   assert.deepStrictEqual(q.logged, []);
+});
+
+test("status: a non-JSON answer is retried whatever its code, and worded as the service, not a refusal", async () => {
+  /* A proxy in front of the gateway can answer an HTML page with any code,
+     413 included. res.json() rejects, so the reporter retries (three
+     attempts), keeps the grant and stores no "0". The words must agree:
+     { kind: "service" }, which lti-status.js shows with a Retry. */
+  const S = require(path.join(PLATFORM, "lti-status.js"));
+  for (const http of [200, 400, 401, 403, 409, 413, 500, 502]) {
+    const a = { http, html: true };
+    const p = page({ answers: [a, a, a] });
+    await p.run();
+    const what = "HTTP " + http + " text/html";
+    assert.strictEqual(p.requests.length, 3, what);
+    assert.strictEqual(p.store[GRANT_KEY], "the-grant", what + ": the grant is kept");
+    assert.ok(!(DONE_KEY in p.store), what + ": no outcome stored");
+    assert.deepStrictEqual(kinds(p), ["send", "result:service"], what);
+    const shown = p.events.reduce((s, ev) => S.next(s, ev), undefined);
+    assert.deepStrictEqual(shown, { state: "notsent", reason: "service", retry: true }, what);
+  }
+});
+
+test("status: every way a Retry's run can end without a result sends \"back\"", async () => {
+  /* Retry has already moved the card to "Sending…". These exits tell nothing
+     else, so ltiCompleteRetry() sends "back" and the card returns to the
+     not-sent message, with its button. */
+  const net = () => page({ answers: ["network", "network", "network"] });
+  const exits = {
+    "post-test unreadable (_loadTestStatus swallows a read error as null)": (p) => {
+      p.sandbox._loadTestStatus = () => Promise.resolve(null);
+    },
+    "no longer in a room": (p) => { p.sandbox.myRoom = null; },
+    "grant gone": (p) => { delete p.store[GRANT_KEY]; }
+  };
+  for (const [name, breakIt] of Object.entries(exits)) {
+    const p = net();
+    await p.run();
+    const before = p.requests.length;
+    breakIt(p);
+    await p.retry();
+    assert.strictEqual(p.requests.length, before, name + ": nothing sent");
+    assert.deepStrictEqual(kinds(p).slice(-1), ["back"], name);
+  }
+  /* Another run in flight: the Retry's own run returns at once ("back"); the
+     run in flight still ends with its result, which then wins. */
+  const busy = page({ answers: ["network", answer(200, "reported")] });
+  const first = busy.sandbox.ltiCompleteRun();
+  await busy.retry();
+  await first;
+  await flush();
+  assert.deepStrictEqual(kinds(busy), ["back", "send", "result:200"]);
+  const S = require(path.join(PLATFORM, "lti-status.js"));
+  const net0 = { state: "notsent", reason: "network", retry: true };
+  const shown = [{ type: "retry" }].concat(busy.events).reduce((st, ev) => S.next(st, ev), net0);
+  assert.deepStrictEqual(shown, { state: "sent" }, "the card ends on the in-flight run's result");
+  /* A Retry that does get a result sends no "back". */
+  const ok = page({ answers: ["network", "network", "network", answer(200, "reported")] });
+  await ok.run();
+  await ok.retry();
+  assert.deepStrictEqual(kinds(ok), ["send", "result:network", "send", "result:200"]);
 });

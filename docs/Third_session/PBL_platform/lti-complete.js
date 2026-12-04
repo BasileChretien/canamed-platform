@@ -40,14 +40,14 @@
  *   pending   a grant is held and nothing has been reported yet
  *   reported  the gateway confirmed
  *   failed    the gateway refused, or three attempts did not get through
- * The attribute is absent until a grant is held. It then stays, also after
- * `reported` or a refusal has removed the grant, until the participant leaves
- * or switches session (clearLtiGrants() in script.js removes it). An answer
- * that arrives after that writes nothing.
+ * It is absent until a grant, or an outcome kept for the tab (after a reload,
+ * "1" alone sets `reported`), is found. It then stays until the participant
+ * leaves or switches session (clearLtiGrants() in script.js removes it). An
+ * answer that arrives after that writes nothing.
  *
  * Loaded via CanamedLoader.ensureLtiComplete() from ltiReportCompletion() in
- * script.js, and only when a grant exists: a participant who did not come
- * from an LMS never fetches it. A CLASSIC script, like takehome.js and
+ * script.js, and only when a grant or a kept outcome exists: a participant who
+ * did not come from an LMS never fetches it. A CLASSIC script, like takehome.js and
  * data-rights.js, so the script.js top-level bindings it reads by bare name
  * (sessionNum, myRoom, clientId, auth, MODE, _loadTestStatus) and lib.js's
  * ltiGrantKey / ltiCompletionStep resolve as they do there.
@@ -90,8 +90,11 @@ function _ltiState(state) {
   try { document.body.dataset.ltiCompletion = state; } catch (e) { /* no body */ }
 }
 
+let _ltiEnded = 0;                             // results told, this page load
+
 /* Tell lti-status.js (loaded on demand); never throws, never waits. */
 function _ltiUi(ev) {
+  if (ev.type === "result" || ev.type === "past") _ltiEnded++;
   try {
     const l = window.CanamedLoader;
     if (l && l.ensureLtiStatus) {
@@ -114,7 +117,8 @@ function _ltiIdToken() {
 /* One POST. Resolves to { step, report }: step is "reported" | "refused" |
    "retry", or "none" when there is no token to send; report is what
    lti-status.js words: { http, status } from the gateway, or { kind }
-   ("signin" if the token failed, "network" if the request did). Never rejects. */
+   ("signin" if the token failed, "network" if the request did, "service" if
+   the answer was not JSON: retried, whatever its HTTP code). Never rejects. */
 function _ltiPost(url, grant) {
   let report = { kind: "signin" };
   return Promise.resolve().then(_ltiIdToken).then((idToken) => {
@@ -128,11 +132,11 @@ function _ltiPost(url, grant) {
       cache: "no-store",
       referrerPolicy: "no-referrer"
     }).then((res) => {
-      report = { http: res.status };
-      return res.json();
-    }).then((answer) => {
-      report.status = answer && answer.status;
-      return { step: ltiCompletionStep(report.http, report.status), report: report };
+      report = { kind: "service" };            // until the body is read as JSON
+      return res.json().then((answer) => {
+        report = { http: res.status, status: answer && answer.status };
+        return { step: ltiCompletionStep(report.http, report.status), report: report };
+      });
     });
   }).catch(() => ({ step: "retry", report: report }));
 }
@@ -222,8 +226,13 @@ function ltiCompleteRun() {
 }
 
 /* The participant's Retry (lti-status.js): a fresh budget of attempts for
-   this session in this load. Never rejects. */
+   this session in this load. A run that ends without a result (busy, no room,
+   no grant, post-test unreadable) sends "back", so the card leaves "Sending…".
+   Never rejects. */
 function ltiCompleteRetry() {
+  const before = _ltiEnded;
   try { delete _ltiSettled[sessionNum]; } catch (e) { /* nothing settled */ }
-  return ltiCompleteRun();
+  return ltiCompleteRun().then(() => {
+    if (_ltiEnded === before) _ltiUi({ type: "back" });
+  });
 }

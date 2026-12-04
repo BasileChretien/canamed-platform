@@ -192,7 +192,7 @@ student's own sign-in token.
 | the student reads "Completion mark not sent…" | gateway answer | what it means | Retry |
 | --- | --- | --- | --- |
 | "…not sent yet: CaNaMED cannot yet confirm that your group has reached the wrap-up." | `not-complete` | The facilitator has not started the session or moved the group on to the wrap-up yet (or the post-test record is not finished). | yes |
-| "…your course link could not be confirmed, or is more than 12 hours old." | `refused` | The completion pass expired or failed a check, or the student is not recorded in that session. They open the activity again from the course page and join again. | no |
+| "…CaNaMED could not confirm your course link, your sign-in or your place in this session." | `refused` | The completion pass expired (12 hours) or failed a check; or the student's Firebase sign-in token failed verification (the same 401); or the student is not recorded in that session (403). The browser cannot tell these apart. They open the activity again from the course page and join again. | no |
 | "…your course's learning platform did not accept it just now." | `lms-unavailable` | The LMS token or score endpoint failed. | yes |
 | "…CaNaMED's connection to your course is not working just now." | `unavailable` | The gateway or the database is down, or completion reporting is not configured on the gateway. | yes |
 | "…your device could not reach CaNaMED's course connection." | (no answer) | The request did not get through: offline, or blocked by the network. | yes |

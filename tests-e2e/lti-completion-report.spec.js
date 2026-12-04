@@ -196,6 +196,26 @@ test.describe("LTI completion report", () => {
     await page.evaluate(() => { window.ltiReportCompletion(); window.renderPostTest(); });
     await runReporter(page);
     expect(posts).toHaveLength(1);
+
+    /* After a reload there is no grant, only the "1" kept for the tab: that
+       alone loads the chunk and sets the attribute to "reported" (so it is
+       not "absent until a grant is held"), and nothing is sent. */
+    await page.reload();
+    await expect(page.locator("#waiting")).toBeVisible({ timeout: 15_000 });
+    const reloaded = await stateOf(page);
+    expect(reloaded.grant).toHaveLength(0);
+    expect(reloaded.completion).toBeNull();
+    expect(reloaded.chunkLoaded).toBe(false);
+    await page.evaluate(() => {
+      window._test_setMyRoom("Room 1");
+      window.ltiReportCompletion();           // as enterRoom() does
+    });
+    await expect.poll(async () => (await stateOf(page)).completion).toBe("reported");
+    const again = await stateOf(page);
+    expect(again.chunkLoaded, "loaded on the kept outcome alone").toBe(true);
+    expect(again.grant).toHaveLength(0);
+    expect(again.done).toEqual([DONE_PREFIX + code]);
+    expect(posts).toHaveLength(1);
   });
 
   test("without a grant nothing is sent and the reporter is never fetched", async ({ page }) => {

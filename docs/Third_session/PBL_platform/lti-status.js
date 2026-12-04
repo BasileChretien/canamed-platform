@@ -30,9 +30,9 @@
     sent: "Completion mark sent: your course has received it.",
     "not-ready": "Completion mark not sent yet: CaNaMED cannot yet confirm that your group " +
       "has reached the wrap-up. When your facilitator has moved your group on, press Retry sending.",
-    refused: NOT_SENT + "your course link could not be confirmed, or is more than 12 hours " +
-      "old. Open the activity again from your course page and join this session again; " +
-      "CaNaMED will then try again.",
+    refused: NOT_SENT + "CaNaMED could not confirm your course link, your sign-in or your " +
+      "place in this session. A course link lasts 12 hours: open the activity again from " +
+      "your course page and join this session again; CaNaMED will then try again.",
     lms: NOT_SENT + "your course's learning platform did not accept it just now. " +
       "Press Retry sending in a few minutes.",
     service: NOT_SENT + "CaNaMED's connection to your course is not working just now. " +
@@ -49,12 +49,13 @@
   const RETRY = { "not-ready": 1, lms: 1, service: 1, network: 1, signin: 1 };
 
   /* One finished report, as lti-complete.js saw it: { http, status } from the
-     gateway, or { kind: "network" | "signin" | "off" }. Same split as
-     ltiCompletionStep() in lib.js: 200 "reported" is sent, 400/401/403/413
-     refuse, anything else may be tried again. */
+     gateway, or { kind: "network" | "signin" | "off" | "service" } ("service":
+     an answer that was not JSON). Same split as ltiCompletionStep() in lib.js:
+     200 "reported" is sent, 400/401/403/413 refuse, anything else may be
+     tried again. */
   function reasonOf(r) {
     if (!r || typeof r !== "object") return "service";
-    if (r.kind === "network" || r.kind === "signin" || r.kind === "off") return r.kind;
+    if (r.kind === "network" || r.kind === "signin" || r.kind === "off" || r.kind === "service") return r.kind;
     if (r.http === 200 && r.status === "reported") return "sent";
     if (r.http === 400 || r.http === 401 || r.http === 403 || r.http === 413) return "refused";
     if (r.http === 409) return "not-ready";
@@ -64,14 +65,20 @@
 
   /* The status: idle | sending | sent | notsent (+ reason, retry). Events:
      send, result (a report as above), past ({ done: "1" sent | "0" refused,
-     as stored before a reload}), retry, reset. Sent is final until reset. */
+     as stored before a reload}), retry, back (a Retry's run ended with no
+     result: return to the not-sent state it left), reset. Sent is final
+     until reset. "sending" remembers, as prev, the not-sent state it came from. */
   function next(cur, ev) {
     const c = cur || { state: "idle" };
     const type = ev && ev.type;
     if (type === "reset") return { state: "idle" };
     if (c.state === "sent") return c;
-    if (type === "send") return { state: "sending" };
-    if (type === "retry") return (c.state === "notsent" && c.retry) ? { state: "sending" } : c;
+    if (type === "send") {
+      const prev = c.state === "sending" ? c.prev : (c.state === "notsent" ? c : null);
+      return prev ? { state: "sending", prev: prev } : { state: "sending" };
+    }
+    if (type === "retry") return (c.state === "notsent" && c.retry) ? { state: "sending", prev: c } : c;
+    if (type === "back") return (c.state === "sending" && c.prev) ? c.prev : c;
     let reason = null;
     if (type === "result") reason = reasonOf(ev);
     if (type === "past" && (ev.done === "1" || ev.done === "0")) reason = ev.done === "1" ? "sent" : "refused";

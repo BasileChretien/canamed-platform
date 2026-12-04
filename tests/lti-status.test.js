@@ -60,6 +60,11 @@ test("each gateway answer maps to the reason the student is given", () => {
   assert.strictEqual(S.reasonOf({ kind: "network" }), "network");
   assert.strictEqual(S.reasonOf({ kind: "signin" }), "signin");
   assert.strictEqual(S.reasonOf({ kind: "off" }), "off");
+  /* An answer whose body is not JSON (a proxy's HTML 413 or 502 page): the
+     reporter retries it whatever its code, keeps the grant and stores no "0",
+     so it must not be worded as a refusal. lti-complete.js reports it as
+     { kind: "service" } (pinned in lti-completion.test.js). */
+  assert.strictEqual(S.reasonOf({ kind: "service" }), "service");
 });
 
 test("answers outside the contract are an outage, never success, never a refusal", () => {
@@ -88,6 +93,10 @@ test("the words agree with what the reporter does: sent = reported, refused = no
       if (step === "retry") assert.strictEqual(s.retry, true, what + ": the grant is kept, Retry can help");
     }
   }
+  /* Non-JSON bodies: the reporter's step is "retry" for every code (its
+     res.json() rejects; see the reporter test), and the words agree. */
+  const nonJson = S.next({ state: "sending" }, { type: "result", kind: "service" });
+  assert.deepStrictEqual(nonJson, { state: "notsent", reason: "service", retry: true });
 });
 
 /* ------------------------------------------------------- state machine */
@@ -105,10 +114,28 @@ test("state machine: sending, then sent or not sent", () => {
 test("state machine: Retry only from a retryable not-sent", () => {
   const retryable = { state: "notsent", reason: "lms", retry: true };
   const final = { state: "notsent", reason: "refused", retry: false };
-  assert.deepStrictEqual(S.next(retryable, { type: "retry" }), { state: "sending" });
+  assert.deepStrictEqual(S.next(retryable, { type: "retry" }), { state: "sending", prev: retryable });
   assert.strictEqual(S.next(final, { type: "retry" }), final);
   assert.deepStrictEqual(S.next({ state: "idle" }, { type: "retry" }), { state: "idle" });
   assert.deepStrictEqual(S.next({ state: "sending" }, { type: "retry" }), { state: "sending" });
+});
+
+test("state machine: a Retry whose run ends without a result goes back, never stays on sending", () => {
+  /* ltiCompleteRetry() sends "back" when the run it started told nothing
+     (another run busy, no room, no grant, post-test unreadable): the card
+     returns to the not-sent message it left, with its Retry. */
+  const net = { state: "notsent", reason: "network", retry: true };
+  const sending = S.next(net, { type: "retry" });
+  assert.strictEqual(S.next(sending, { type: "back" }), net);
+  /* The run's own "send" keeps where it came from. */
+  const sent2 = S.next(sending, { type: "send" });
+  assert.deepStrictEqual(sent2, { state: "sending", prev: net });
+  assert.strictEqual(S.next(sent2, { type: "back" }), net);
+  /* "back" after a result changes nothing; nor from idle or a first send. */
+  const after = S.next(sending, { type: "result", http: 200, status: "reported" });
+  assert.deepStrictEqual(S.next(after, { type: "back" }), { state: "sent" });
+  assert.deepStrictEqual(S.next({ state: "idle" }, { type: "back" }), { state: "idle" });
+  assert.deepStrictEqual(S.next({ state: "sending" }, { type: "back" }), { state: "sending" });
 });
 
 test("state machine: sent is final until the participant leaves the session", () => {
@@ -161,6 +188,14 @@ test("the messages are plain: no protocol words, no status codes", () => {
   assert.match(S.STATUS.refused, /open the activity again from your course page/i,
     "a refusal says the one thing that can work");
   assert.match(S.STATUS.refused, /12 hours/, "the pass lifetime, as lti/README.md states it");
+  /* The gateway answers the same 401 "refused" for a bad pass and for a
+     Firebase ID token that fails verification (lti/src/complete.mjs, run),
+     and 403 for a caller not in the session: the client cannot tell them
+     apart, so the one message names all three. */
+  assert.match(S.STATUS.refused, /course link, your sign-in or your place in this session/);
+  const complete = fs.readFileSync(path.join(__dirname, "..", "lti", "src", "complete.mjs"), "utf8");
+  assert.match(complete, /new Refusal\(401, "refused", "idToken: "/, "the sign-in failure is still a 401 refused");
+  assert.match(complete, /new Refusal\(403, "refused", "caller is not in the session"\)/);
   assert.match(S.STATUS["not-ready"], /facilitator/);
 });
 
