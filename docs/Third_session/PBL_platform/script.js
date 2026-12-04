@@ -5700,9 +5700,11 @@ function joinSuperAdmin() {
   // write is locked once a password exists). A wrong/blank code is rejected
   // by the rules as a generic permission error, which we translate into a
   // helpful hint below rather than claiming success.
+  let newHash = null;
   ensureSignedIn()
     .then(() => hashPassword(newPass, sessionNum))
     .then(h => {
+      newHash = h;
       const refMarker = db.ref(sPath("adminPasswordHash"));
       // FINDING-07: on the legacy path the REAL hash lives in the unreadable
       // adminSecrets tree; sessions/<code>/adminPasswordHash is only a
@@ -5763,6 +5765,9 @@ function joinSuperAdmin() {
           });
       });
     })
+    // The proof the rules know a facilitator by, as a password login writes it.
+    .then(() => useAdminSecrets() &&
+      db.ref(adminSecretPath(sessionNum, "proof/" + currentUser.uid)).set(newHash).catch(() => {}))
     .then(() => {
     joined = true;
     role = "superadmin";
