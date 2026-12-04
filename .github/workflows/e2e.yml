@@ -110,7 +110,12 @@ jobs:
         # browser cache key. The container ships all three engines, so both the
         # installs and the cache are gone and that mapping became dead config —
         # removed rather than left to rot into another stale claim.
-        project: [chromium, firefox, webkit, mobile-iphone, mobile-ipad, mobile-android, a11y, perf]
+        #
+        # chromium-stripped runs the chromium project's specs against the
+        # DEPLOY BUILD (scripts/build-hosting.js: comments removed from
+        # first-party JS and CSS), which is what Firebase Hosting publishes.
+        # perf measures that build too. The deploy's gate requires both.
+        project: [chromium, chromium-stripped, firefox, webkit, mobile-iphone, mobile-ipad, mobile-android, a11y, perf]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -130,6 +135,14 @@ jobs:
         # fails loudly if the lock has drifted from package.json rather than
         # silently resolving a different version than the other jobs got.
         run: npm ci --no-audit --no-fund
+
+      - name: Install the hosting build's parsers
+        # Only the two projects that run against the deploy build need them
+        # (acorn and css-tree, from tools/hosting-build, the versions the
+        # deploy job installs). playwright.config.js starts the build server
+        # for those two projects only.
+        if: matrix.project == 'chromium-stripped' || matrix.project == 'perf'
+        run: npm ci --prefix tools/hosting-build --no-audit --no-fund --ignore-scripts
 
       # NOTE: there is deliberately no browser install and no browser cache
       # here. The container already has them. Re-adding `playwright install`

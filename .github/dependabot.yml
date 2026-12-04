@@ -82,6 +82,27 @@ updates:
       prefix: "chore(deps)"
       include: "scope"
 
+  # The hosting build's two parsers (acorn, css-tree) have their OWN
+  # package.json + lock under tools/hosting-build, so the production deploy
+  # job installs those four packages and not the root dev tree. They decide
+  # which bytes are cut from the deployed JS and CSS: a bump is safe to take
+  # when tests/build-hosting.test.js and the chromium-stripped job are green
+  # (the build also refuses any file it cannot prove equivalent). Added
+  # 2026-12-04 with the build itself.
+  - package-ecosystem: "npm"
+    directory: "/tools/hosting-build"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "04:18"
+    open-pull-requests-limit: 2
+    labels:
+      - "dependencies"
+      - "npm"
+    commit-message:
+      prefix: "chore(deps)"
+      include: "scope"
+
   # Cloud Functions have their OWN package.json (firebase-admin,
   # firebase-functions) — watched separately so the functions tree gets
   # auto-bumps too (added 2026-05-30 after a security review flagged a stale

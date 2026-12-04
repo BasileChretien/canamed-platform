@@ -1,0 +1,10 @@
+{
+  "name": "canamed-hosting-build",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The two parsers scripts/build-hosting.js needs to remove comments from the deployed copy of the site (acorn for JavaScript, css-tree for CSS). Its OWN package and lock so the production deploy job installs these and nothing else, and not the root dev tree. scripts/lib/strip-comments.js loads them from here and from nowhere else.",
+  "dependencies": {
+    "acorn": "8.19.0",
+    "css-tree": "3.2.1"
+  }
+}

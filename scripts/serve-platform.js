@@ -10,6 +10,7 @@
  * Usage:
  *   node scripts/serve-platform.js                # http://localhost:8765
  *   PORT=3000 node scripts/serve-platform.js      # custom port
+ *   CANAMED_SERVE_BUILD=1 node scripts/serve-platform.js   # the deploy build
  *
  * ROUTING — see REWRITES / ORG_PREFIX_RE below. This server used to do
  * nothing but map pathname -> file, so `/o/<slug>/` (the multi-tenant org
@@ -23,8 +24,24 @@ const fs = require("fs");
 const path = require("path");
 const url = require("url");
 
-const ROOT = path.resolve(__dirname, "..", "docs", "Third_session", "PBL_platform");
 const PORT = parseInt(process.env.PORT || "8765", 10);
+
+/* CANAMED_SERVE_BUILD=1 serves what is DEPLOYED instead of the source folder:
+ * scripts/build-hosting.js is run first and its output directory (the platform
+ * folder with comments removed from first-party JS and CSS) becomes the root.
+ * The Playwright projects that test the deployed artefact (chromium-stripped,
+ * perf) point at a server started this way. Without the variable nothing
+ * changes: the source folder is served as it is written.
+ *
+ * The build goes to build/hosting-<port>, not to build/hosting (the deploy's
+ * own directory): two runs on different ports then never rewrite the files
+ * the other one is serving. */
+const SOURCE_ROOT = path.resolve(__dirname, "..", "docs", "Third_session", "PBL_platform");
+const SERVE_BUILD = process.env.CANAMED_SERVE_BUILD === "1";
+const ROOT = SERVE_BUILD
+  ? path.resolve(__dirname, "..", "build", "hosting-" + PORT)
+  : SOURCE_ROOT;
+
 
 // Mirror the headers in docs/Third_session/PBL_platform/firebase.json so
 // tests get the same CSP / framing / cache behaviour as production.
@@ -174,8 +191,23 @@ const server = http.createServer((req, res) => {
 /* Only listen when run as a script — the routing test requires this file and
    drives `server` on an ephemeral port of its own. */
 if (require.main === module) {
+  /* Built here, at start-up, so the server can never serve a build older than
+     the source it was started on. A build that fails stops the server, with
+     one message on stderr that says so: Playwright prints it when the server
+     it was waiting for exits. */
+  if (SERVE_BUILD) {
+    try {
+      require("./build-hosting.js").build({ out: ROOT });
+    } catch (err) {
+      console.error(
+        "DEPLOY BUILD FAILED, so the projects that test the deployed site (chromium-stripped, perf) cannot run.\n" +
+        (err && err.message ? err.message : String(err))
+      );
+      process.exit(1);
+    }
+  }
   server.listen(PORT, "127.0.0.1", () => {
-    console.log("CaNaMED platform listening on http://127.0.0.1:" + PORT);
+    console.log("CaNaMED platform listening on http://127.0.0.1:" + PORT + (SERVE_BUILD ? " (deploy build, comments removed)" : ""));
   });
 }
 

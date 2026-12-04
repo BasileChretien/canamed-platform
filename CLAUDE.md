@@ -22,6 +22,11 @@ stories behind the rules live in the docs below and in git history.
   `style.css`, `case-content.js`, `glossary.js`, `i18n.js`, `tour.js`,
   `database.rules.json`, `firebase.json`). Everything served lives here, so a
   pathspec written from the repo root matches nothing.
+- **What is deployed is a build:** `node scripts/build-hosting.js` publishes
+  `build/hosting/` (gitignored, never edit it), the platform folder with
+  comments stripped from first-party `.js`/`.css` and the rest byte-identical.
+  JS/CSS comments cost nothing in the download; HTML comments still do. A file
+  the build cannot prove equivalent to its source fails the deploy.
 - LLM proxy: `proxy/`. Tests: `tests/` (unit), `tests-e2e/` (Playwright),
   `tests-e2e/emulator/` (rules suite).
 - Older comments that say "see CLAUDE.md" for a status or a finding now mean
@@ -73,6 +78,9 @@ stories behind the rules live in the docs below and in git history.
   scripts/sim/build-emulator-rules.js` and check the gate is in that file.
 - Pass an explicit `PORT=` to Playwright (e.g. `PORT=8771`): 8765 is
   AnkiConnect on this machine, and `reuseExistingServer` latches onto it.
+- `chromium-stripped` and `perf` run against the deploy build (`BUILD_PORT`,
+  default `PORT + 1`); the rest reads the source. The build needs `npm ci
+  --prefix tools/hosting-build --ignore-scripts` once (`npm test` runs it).
 - Run `webkit`, `mobile-iphone` and `mobile-ipad` with `--workers=1`; all three
   hang at 2.
 
@@ -186,7 +194,6 @@ stories behind the rules live in the docs below and in git history.
 
 ## Keeping this file small
 
-Stay under ~200 lines. Add a line here only if a session would get something
-wrong without it, in every task. Status goes in `docs/STATUS.md`, findings in
-`docs/security-follow-ups.md`, the story behind a rule in its commit message.
-A PR edits this file to change a rule, not to record what the PR did.
+Under 200 lines: add a line only if every session needs it. Status goes in
+`docs/STATUS.md`, findings in `docs/security-follow-ups.md`, a rule's story in
+its commit message. A PR edits this file to change a rule, not to log itself.
