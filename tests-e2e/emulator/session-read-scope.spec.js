@@ -1,0 +1,239 @@
+/* tests-e2e/emulator/session-read-scope.spec.js
+ *
+ * Who can READ what inside a session, through the real rules.
+ *
+ * Until this change `sessions/<code>` (and its org twin) granted .read to every
+ * member, and an RTDB .read cascades: a member could read every room's
+ * `tests/<cid>` (pre/post quiz answers) and `survey/<cid>` (feedback survey),
+ * whoever wrote them. The session-level read now belongs to the session's
+ * facilitators (creator, or a holder of the password proof); members read the
+ * children the client reads, child by child; `tests/<cid>` and `survey/<cid>`
+ * are their owner's (clientMapping/<cid> == auth.uid). The rule text and the
+ * read decision for every child are pinned by tests/session-read-scope.test.js.
+ *
+ * What this spec proves, in both trees:
+ *   - a peer is refused another participant's tests and survey, in another
+ *     room and in the same room; the owner reads their own; the creator and a
+ *     co-facilitator holding the password proof read both;
+ *   - the LTI completion gateway's five reads (lti/src/complete.mjs
+ *     readPostTest(): roomOf/<uid>, clientMapping/<cid>, `started`,
+ *     rooms/<room>/stage, rooms/<room>/tests/<cid>/post), made over REST with
+ *     the participant's own ID token, are all allowed. `started` is the one a
+ *     narrowing could silently lose: the gateway reads a refusal as "not
+ *     complete", so nothing would error, the grade would just never be sent;
+ *   - a participant still reads another room's `score` and `teamName`, which
+ *     is what the live leaderboard reads (watchLeaderboard(), script.js);
+ *   - the reads a v207 shell made are now refused: the whole `rooms` tree
+ *     (the old leaderboard and "My data" export) and a whole room (the old
+ *     take-away download). That is the EXPECTED break for a browser still on a
+ *     cached v207 shell, and why the client change (fix/participant-reads-
+ *     narrow) must be live before these rules are deployed;
+ *   - a member who is not a facilitator cannot read the session whole, and a
+ *     signed-in stranger reads nothing of it.
+ *
+ * Every refusal has its allow leg (the same path by the one who may), and every
+ * identity is its own browser context with distinct uids asserted.
+ * dbReadAsOwner() observes; it never decides a verdict.
+ */
+
+// @ts-check
+const { test, expect, useEmulator, claimRoom, dbReadAsOwner } = require("./fixtures.js");
+
+const EMU = "http://127.0.0.1:9000";
+const NS = "canamed-sim-default-rtdb";
+
+async function signedInUid(page) {
+  await page.goto("/");
+  await page.waitForFunction(() => {
+    try {
+      return !!(window.firebase && firebase.apps && firebase.apps.length &&
+                firebase.auth && firebase.auth().currentUser);
+    } catch (_) { return false; }
+  }, { timeout: 20_000 });
+  return page.evaluate(() => firebase.auth().currentUser.uid);
+}
+
+function tryWrite(page, path, value) {
+  return page.evaluate(async ([p, v]) => {
+    try { await firebase.database().ref(p).set(v); return "ALLOWED"; }
+    catch (e) { return (e && (e.code || e.message)) || "DENIED"; }
+  }, [path, value]);
+}
+
+/* One read through the SDK: { verdict, value }. */
+function tryRead(page, path) {
+  return page.evaluate(async (p) => {
+    try {
+      const snap = await firebase.database().ref(p).once("value");
+      return { verdict: "ALLOWED", value: snap.val() };
+    } catch (e) {
+      return { verdict: (e && (e.code || e.message)) || "DENIED", value: null };
+    }
+  }, path);
+}
+
+/* One read over REST with the page user's ID token, the way the LTI gateway
+   reads (dbGet(): every segment encodeURIComponent'd, `?auth=<idToken>`). */
+function restRead(page, path) {
+  return page.evaluate(async ({ emu, ns, p }) => {
+    const token = await firebase.auth().currentUser.getIdToken();
+    const url = emu + "/" + p.split("/").map(encodeURIComponent).join("/") +
+      ".json?ns=" + ns + "&auth=" + encodeURIComponent(token);
+    const res = await fetch(url);
+    return { status: res.status, value: res.ok ? await res.json() : null };
+  }, { emu: EMU, ns: NS, p: path });
+}
+
+function expectDenied(r, why) {
+  expect(r.verdict, why).not.toBe("ALLOWED");
+  expect(String(r.verdict), why + " (and denied for PERMISSION, not by a transport error)")
+    .toMatch(/PERMISSION_DENIED|permission_denied|denied/i);
+}
+
+async function someone(browser) {
+  const ctx = await browser.newContext();
+  const page = await ctx.newPage();
+  await useEmulator(page);
+  page.on("dialog", d => { try { d.accept(); } catch (_) {} });
+  const uid = await signedInUid(page);
+  return { ctx, page, uid };
+}
+
+const uniq = (prefix) => prefix + Date.now().toString(36) + Math.floor(Math.random() * 1e6).toString(36);
+const HEX_A = "a".repeat(64);          // the readable marker
+const HEX_C = "c".repeat(64);          // the real hash, where no client can read it
+
+const TREES = [
+  ["sessions/", (id) => "sessions/" + id, (id) => "adminSecrets/" + id],
+  ["orgs/<slug>/sessions/", (id) => "orgs/e2e-org/sessions/" + id, (id) => "adminSecrets/orgs/e2e-org/" + id]
+];
+
+const join = (page, base, uid) => tryWrite(page, `${base}/members/${uid}`, { at: Date.now() });
+const quiz = () => ({ startedAt: Date.now() - 1000, completedAt: Date.now(), score: 80,
+  answers: { q1: { choice: 2, at: Date.now() } } });
+const survey = () => ({ startedAt: Date.now() - 1000, completedAt: Date.now(),
+  responses: { q1: { v: 4, at: Date.now() } } });
+
+for (const [tree, baseOf, secretsOf] of TREES) {
+  test(`rules: ${tree} — tests and survey are their owner's and the facilitators'; the rest of the room stays readable child by child`, async ({ page, browser }) => {
+    test.setTimeout(240_000);
+    const id = uniq("readscope-");
+    const base = baseOf(id);
+    const secrets = secretsOf(id);
+    const R1 = `${base}/rooms/Room 1`;
+
+    /* The creator, with a password: a facilitator as the rules know one. */
+    const creatorUid = await signedInUid(page);
+    expect(await tryWrite(page, `${base}/creatorUid`, creatorUid)).toBe("ALLOWED");
+    expect(await tryWrite(page, `${base}/adminPasswordHash`, HEX_A)).toBe("ALLOWED");
+    expect(await tryWrite(page, `${secrets}/hash`, HEX_C)).toBe("ALLOWED");
+    expect(await join(page, base, creatorUid)).toBe("ALLOWED");
+
+    const owner = await someone(browser);     // Room 1, writes the quiz and survey
+    const mate = await someone(browser);      // Room 1 too
+    const other = await someone(browser);     // Room 2
+    const cofac = await someone(browser);     // proves the password; holds no room
+    const stranger = await someone(browser);  // signed in, never joined
+    expect(new Set([creatorUid, owner.uid, mate.uid, other.uid, cofac.uid, stranger.uid]).size,
+      "six DISTINCT users, or every verdict below is about somebody else").toBe(6);
+
+    for (const p of [owner, mate, other, cofac]) expect(await join(p.page, base, p.uid)).toBe("ALLOWED");
+    const ownerCid = await claimRoom(owner.page, base, "Room 1", owner.uid);
+    await claimRoom(mate.page, base, "Room 1", mate.uid);
+    await claimRoom(other.page, base, "Room 2", other.uid);
+    expect(await tryWrite(cofac.page, `${secrets}/proof/${cofac.uid}`, HEX_C),
+      "the co-facilitator proves the password").toBe("ALLOWED");
+
+    /* What the participant and the facilitator write, as the client does. */
+    const pre = quiz(), post = quiz(), surv = survey();
+    expect(await tryWrite(owner.page, `${R1}/tests/${ownerCid}/pre`, pre)).toBe("ALLOWED");
+    expect(await tryWrite(owner.page, `${R1}/tests/${ownerCid}/post`, post)).toBe("ALLOWED");
+    expect(await tryWrite(owner.page, `${R1}/survey/${ownerCid}`, surv)).toBe("ALLOWED");
+    expect(await tryWrite(owner.page, `${R1}/teamName`, "The Owls")).toBe("ALLOWED");
+    expect(await tryWrite(owner.page, `${R1}/score/auto/ev1`, { points: 10, at: Date.now() })).toBe("ALLOWED");
+    expect(await tryWrite(page, `${base}/started`, true)).toBe("ALLOWED");
+    expect(await tryWrite(page, `${R1}/stage`, 3)).toBe("ALLOWED");
+    expect(await dbReadAsOwner(`${R1}/tests/${ownerCid}/post/score`)).toBe(80);
+
+    const myTests = `${R1}/tests/${ownerCid}`;
+    const mySurvey = `${R1}/survey/${ownerCid}`;
+
+    /* ── peers: refused, in the same room and in another ─────────────────── */
+    for (const [who, p] of [["a roommate", mate.page], ["a participant of another room", other.page]]) {
+      expectDenied(await tryRead(p, myTests), `${who} reads another participant's tests`);
+      expectDenied(await tryRead(p, `${myTests}/post`), `${who} reads another participant's post-test`);
+      expectDenied(await tryRead(p, mySurvey), `${who} reads another participant's survey`);
+      expectDenied(await tryRead(p, `${R1}/tests`), `${who} reads the room's tests whole`);
+      expectDenied(await tryRead(p, `${R1}/survey`), `${who} reads the room's surveys whole`);
+    }
+
+    /* ── the owner: allowed, and gets what was written ───────────────────── */
+    const own = await tryRead(owner.page, myTests);
+    expect(own.verdict, "the owner reads their own tests").toBe("ALLOWED");
+    expect(own.value.post.score).toBe(80);
+    const ownS = await tryRead(owner.page, mySurvey);
+    expect(ownS.verdict, "the owner reads their own survey").toBe("ALLOWED");
+    expect(ownS.value.responses.q1.v).toBe(4);
+
+    /* ── the facilitators: the creator and a password holder ─────────────── */
+    for (const [who, p] of [["the creator", page], ["a co-facilitator with the password proof", cofac.page]]) {
+      const t = await tryRead(p, myTests);
+      expect(t.verdict, `${who} reads a participant's tests`).toBe("ALLOWED");
+      expect(t.value.pre.score).toBe(80);
+      expect((await tryRead(p, mySurvey)).verdict, `${who} reads a participant's survey`).toBe("ALLOWED");
+      const whole = await tryRead(p, base);
+      expect(whole.verdict, `${who} reads the session whole (dashboard, exports)`).toBe("ALLOWED");
+      expect(whole.value.rooms["Room 1"].tests[ownerCid].post.score).toBe(80);
+      expect((await tryRead(p, `${base}/rooms`)).verdict, `${who} reads every room (refRooms)`).toBe("ALLOWED");
+    }
+
+    /* ── the LTI completion gateway: five reads with the participant's token ── */
+    const g = [
+      [`${base}/roomOf/${owner.uid}`, (v) => expect(v.room).toBe("Room 1")],
+      [`${base}/clientMapping/${ownerCid}`, (v) => expect(v).toBe(owner.uid)],
+      [`${base}/started`, (v) => expect(v).toBe(true)],
+      [`${R1}/stage`, (v) => expect(v).toBe(3)],
+      [`${myTests}/post`, (v) => expect(v.score).toBe(80)]
+    ];
+    for (const [p, check] of g) {
+      const r = await restRead(owner.page, p);
+      expect(r.status, `gateway read ${p.slice(base.length)} with the participant's own token`).toBe(200);
+      check(r.value);
+    }
+    /* ...and the same post-test read with a peer's token is refused: the
+       gateway reads the CALLER's record only. */
+    expect((await restRead(mate.page, `${myTests}/post`)).status).toBe(401);
+
+    /* ── the leaderboard: another room's score and team name ─────────────── */
+    for (const f of ["score", "teamName"]) {
+      const r = await tryRead(other.page, `${R1}/${f}`);
+      expect(r.verdict, `a participant of Room 2 reads Room 1's ${f} (the leaderboard)`).toBe("ALLOWED");
+    }
+    expect((await tryRead(other.page, `${R1}/teamName`)).value).toBe("The Owls");
+    /* And every other child of a room the client reads, read by a member. */
+    for (const f of ["stage", "stageAt", "presence", "typing", "callForHelp", "votes", "answers",
+                     "sections", "moduleA", "moduleB", "roleChoices", "observers", "answerReplies",
+                     "roleplayRound", "events", "answersDeleted"]) {
+      expect((await tryRead(mate.page, `${R1}/${f}`)).verdict, `a member reads rooms/<room>/${f}`).toBe("ALLOWED");
+    }
+    for (const f of ["started", "roomCount", "teamsLink", "questionnaireLink", "preQuestionnaireLink",
+                     "_adminPresence", "pool", "closed", "created", "purpose"]) {
+      expect((await tryRead(mate.page, `${base}/${f}`)).verdict, `a member reads ${f}`).toBe("ALLOWED");
+    }
+
+    /* ── the v207 shell's reads: refused now (the expected stale-shell break) ── */
+    expectDenied(await tryRead(other.page, `${base}/rooms`),
+      "a participant reads every room whole (v207 leaderboard / My data export)");
+    expectDenied(await tryRead(owner.page, R1),
+      "a participant reads their own room whole (v207 take-away download)");
+
+    /* ── a member who is not a facilitator, and a stranger ───────────────── */
+    expectDenied(await tryRead(mate.page, base), "a participant reads the session whole");
+    expectDenied(await tryRead(stranger.page, `${R1}/score`), "a stranger reads a room's score");
+    expectDenied(await tryRead(stranger.page, `${base}/pool`), "a stranger reads the pool");
+    expect((await tryRead(stranger.page, `${base}/closed`)).verdict,
+      "the public session metadata stays public").toBe("ALLOWED");
+
+    for (const p of [owner, mate, other, cofac, stranger]) await p.ctx.close();
+  });
+}
