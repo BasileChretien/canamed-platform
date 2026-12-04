@@ -2670,7 +2670,7 @@ let refPool = null, refMyPool = null, refStarted = null, refRoomCount = null,
 let refStage = null, refRevealed = null, refPresence = null, refTyping = null,
     refAnswers = { moduleA: null, moduleB: null, moduleBranched: null }, refCallForHelp = null, refRooms = null,
     refHypotheses = null,
-    refScore = null, refTeamName = null, refLeaderboard = null, onLeaderboard = null, refVotes = null,
+    refScore = null, refTeamName = null, lbSubs = [], lbTimer = 0, refVotes = null,
     refObservers = null, refAnswerReplies = null, refPoll = null, refCertIds = null,
     refRoleChoices = null,
     refReplayRound = null, refRoleAssign = null,
@@ -3745,7 +3745,8 @@ function _joinParticipantWireUp() {
     // The leaderboard iterates roomNames(roomCount); a late/changed room count
     // must refresh it so a new room's score can show live (not only after the
     // next score write). No-op if the board isn't mounted yet.
-    if (typeof renderLeaderboard === "function") { try { renderLeaderboard(); } catch (_) {} }
+    if (lbSubs.length) watchLeaderboard();
+    else if (typeof renderLeaderboard === "function") { try { renderLeaderboard(); } catch (_) {} }
   });
   refStarted.on("value", snap => { started = !!snap.val(); maybeSelfAssign(); updateWaitingStatus(); });
   refTeams.on("value", snap => { teamsLink = snap.val() || ""; renderTeamsButtons(); });
@@ -5048,10 +5049,7 @@ function teardownRoom() {
        detached by unbindSectionRefs() above. */
     if (refAnswerReplies) refAnswerReplies.off();
     if (refTeamName) refTeamName.off();
-    /* Only our own callback: `rooms` is also the dashboard's location (refRooms),
-       and off() with none removes every callback there — the dashboard froze. */
-    if (refLeaderboard && onLeaderboard) refLeaderboard.off("value", onLeaderboard);
-    onLeaderboard = null;
+    unwatchLeaderboard();
     // Module A LLM-patient chat listeners (chat + awarded under
     // rooms/<id>/moduleA) are room-scoped. Release them like every other room
     // subscription so a room switch / leave doesn't leave a stale child_added
@@ -5241,7 +5239,6 @@ function startRoom() {
   refScore = db.ref(base + "/score");
   refVotes = db.ref(base + "/votes");
   refTeamName = db.ref(base + "/teamName");
-  refLeaderboard = db.ref(sPath("rooms"));
   // Sim 2026-05-19 features — per-room observer flags, free-text reply
   // threads on group-answers. Refs declared here so every room transition
   // wires/teardowns them in lock-step with the existing per-room subscribers.
@@ -5394,34 +5391,7 @@ function startRoom() {
 
   refTeamName.on("value", snap => { teamName = snap.val() || ""; renderScore(); });
   // everyone in a room sees the live board; admins also get it via refRooms
-  if (!isRoomAdmin) {
-    // The live leaderboard reads ALL rooms (sPath("rooms")), which requires
-    // session membership. The old subscription passed NO error callback, so a
-    // denied/raced all-rooms read (e.g. the listener registering before
-    // claimMembership() has propagated) was swallowed silently: allRooms stayed
-    // {}, the board showed "No points yet" for the whole session, while the
-    // student's own-room score panel (the narrower refScore read) kept working —
-    // exactly the first-session symptom (2026-06-23). Log the failure, fall back
-    // to the own-room view (renderLeaderboard seeds allRooms[myRoom] locally),
-    // and re-subscribe ONCE in case membership simply hadn't landed yet.
-    var _lbResubscribed = false;
-    var _onLb = function (snap) { allRooms = snap.val() || {}; renderLeaderboard(); };
-    // Named error handler so the retry below ALSO passes it — otherwise a second
-    // denied/raced read would fail silently again (CodeRabbit, 2026-06-23).
-    var _onLbErr = function (err) {
-      try { console.warn("[leaderboard] all-rooms read failed:", err && err.code); } catch (_) {}
-      renderLeaderboard();
-      if (!_lbResubscribed) {
-        _lbResubscribed = true;
-        setTimeout(function () {
-          // not if the room was left meanwhile: teardownRoom() would miss it
-          try { if (refLeaderboard && onLeaderboard === _onLb) refLeaderboard.on("value", _onLb, _onLbErr); } catch (_) {}
-        }, 1500);
-      }
-    };
-    onLeaderboard = _onLb;
-    refLeaderboard.on("value", _onLb, _onLbErr);
-  }
+  if (!isRoomAdmin) watchLeaderboard();
 
   /* NO participant-side stage initialiser here — deliberately. A room's stage
      has ONE writer, setRoomStage() in script-admin.js; a write of 0 from here
@@ -8418,12 +8388,48 @@ function buildDecision(d, srSink) {
 let _lbPrevTotals = null;
 let _lbPrevTogether = null;
 
+/* The board's reads, field by field: `rooms` whole would carry every room's
+   tests and survey (tests/participant-reads-narrow.test.js). */
+function watchLeaderboard() {
+  unwatchLeaderboard();
+  allRooms = {};
+  roomNames(roomCount).forEach(r => {
+    ["score", "teamName"].concat(r === myRoom ? ["votes", "stage", "stageAt"] : []).forEach(f => {
+      const ref = db.ref(sPath("rooms/" + r + "/" + f));
+      let retried = false;
+      const cb = snap => lbSet(r, f, snap.val());
+      const onErr = err => {
+        try { console.warn("[leaderboard] read failed:", r, f, err && err.code); } catch (_) {}
+        renderLeaderboard();
+        if (!retried) {
+          retried = true;
+          setTimeout(() => { if (lbSubs.some(x => x.cb === cb)) ref.on("value", cb, onErr); }, 1500);
+        }
+      };
+      lbSubs.push({ ref: ref, cb: cb });
+      ref.on("value", cb, onErr);
+    });
+  });
+}
+function unwatchLeaderboard() {
+  lbSubs.forEach(x => { try { x.ref.off("value", x.cb); } catch (_) {} });
+  lbSubs = [];
+}
+function lbSet(r, f, v) {
+  const room = Object.assign({}, allRooms[r]);
+  if (v == null) delete room[f]; else room[f] = v;
+  const next = Object.assign({}, allRooms);
+  if (Object.keys(room).length) next[r] = room; else delete next[r];
+  allRooms = next;
+  // one paint per burst, so the first values do not each pulse as a gain
+  if (!lbTimer) lbTimer = setTimeout(() => { lbTimer = 0; renderLeaderboard(); }, 120);
+}
 /* the live leaderboard - a cooperative shared goal first, then a gentle ranking
    (top three only; everyone else shown but never labelled "last") */
 function renderLeaderboard() {
   const box = el("leaderboard");
   if (!box) return;
-  // Graceful degradation (2026-06-23): the cross-room read (refLeaderboard /
+  // Graceful degradation (2026-06-23): the cross-room reads (watchLeaderboard /
   // refRooms → allRooms) can be empty or lagging — a denied/raced all-rooms read,
   // or a slow first paint. The student's OWN team total is always known locally
   // (roomScore), so seed it into the view so the board never shows a false

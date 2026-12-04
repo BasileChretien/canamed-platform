@@ -104,8 +104,7 @@ function downloadMyData() {
     out.pool = s.val();
   }));
   // rooms — presence, typing, answers, votes, all filtered by clientId
-  tasks.push(db.ref(sPath("rooms")).once("value").then(s => {
-    const rooms = s.val() || {};
+  tasks.push(readOwnRoomData().then(rooms => {
     Object.keys(rooms).forEach(roomName => {
       const r = rooms[roomName] || {};
       if (r.presence && r.presence[clientId]) {
@@ -186,6 +185,31 @@ function downloadMyData() {
     alert(tFallback("data-rights.err.export-failed",
       "Could not export your data — please try again, or contact the facilitator."));
   });
+}
+
+/* The export's room reads, child by child and keyed by this clientId where the
+   node is: never `rooms` or `rooms/<room>` whole, which would carry everyone's
+   tests and survey (tests/participant-reads-narrow.test.js). Same shape as
+   before, so the walk above is unchanged. */
+const OWN_ROOM_CHILDREN = ["presence/$cid", "typing/$cid", "answers", "votes",
+  "tests/$cid", "score/manual", "callForHelp"];
+function readOwnRoomData() {
+  const names = roomNames(roomCount).concat(myRoom ? [myRoom] : [])
+    .filter((r, i, a) => a.indexOf(r) === i);
+  return Promise.all(names.map(room => Promise.all(OWN_ROOM_CHILDREN.map(c =>
+    db.ref(sPath("rooms/" + room + "/" + c.replace("$cid", clientId))).once("value")
+      .then(snap => [c, snap.val()])))
+    .then(pairs => {
+      const r = {};
+      pairs.forEach(([c, v]) => {
+        if (v == null) return;
+        const [head, tail] = c.split("/");
+        if (!tail) r[head] = v;
+        else r[head] = Object.assign({}, r[head], { [tail === "$cid" ? clientId : tail]: v });
+      });
+      return [room, r];
+    })))
+    .then(rows => Object.fromEntries(rows.filter(([, r]) => Object.keys(r).length)));
 }
 
 /* ---- Account deletion ------------------------------------------------------

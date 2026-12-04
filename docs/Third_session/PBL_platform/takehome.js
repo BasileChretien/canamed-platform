@@ -562,10 +562,19 @@ function buildRoomTakeawayMarkdown(data) {
   return lines.join("\n");
 }
 
+/* Only the children the take-away uses: `rooms/<room>` whole would carry the
+   room's tests and survey (tests/participant-reads-narrow.test.js). */
+const TAKEAWAY_CHILDREN = ["answers", "sections", "moduleA", "moduleB", "votes", "teamName", "score"];
+function readTakeawayRoom(room) {
+  return Promise.all(TAKEAWAY_CHILDREN.map(c =>
+    db.ref(sPath("rooms/" + room + "/" + c)).once("value").then(snap => [c, snap.val()])))
+    .then(pairs => Object.fromEntries(pairs.filter(([, v]) => v != null)));
+}
+
 function downloadMyRoomAnswers() {
   if (!db || !myRoom) return;
-  db.ref(sPath("rooms/" + myRoom)).once("value").then(snap => {
-    const text = buildRoomTakeawayMarkdown(snap.val() || {});
+  readTakeawayRoom(myRoom).then(data => {
+    const text = buildRoomTakeawayMarkdown(data);
     const blob = new Blob([text], { type: "text/markdown;charset=utf-8" });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
