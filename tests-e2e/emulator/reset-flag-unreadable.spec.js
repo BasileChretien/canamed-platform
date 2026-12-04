@@ -200,17 +200,14 @@ for (const tree of ["default", "org"]) {
        Seeded by the owner exactly as it used to stand when it opened the hash
        for the user it names: fresh, the right code, that user's uid. */
     await ownerPut(oldNode(loc), oldFlag(K, stranger.uid));
-    /* THE CONTROL FOR CELL 8. The same listener, attached since step 1, is
-       handed the code as soon as there IS one in the node it watches — so the
-       "no" above means nothing was written there, not that nobody was
-       listening. (And it is why a leftover in that node matters: a member
-       reads it.) */
-    /* Since 2026-12 a member who is not a facilitator cannot read the old node
-       at all: the session read is the facilitators', and `_superadminReset`
-       has no read of its own (tests/session-read-scope.test.js). So the
-       watcher's listener was REFUSED at step 1 and has delivered nothing; the
-       control moves to a reader who may: the creator, as a member, is handed
-       the seeded code by the same kind of listener. */
+    /* THE CONTROL FOR CELL 8. Since 2026-12 a member who is not a facilitator
+       cannot read the old node at all: the session read is the facilitators',
+       and `_superadminReset` has no read of its own
+       (tests/session-read-scope.test.js). So the watcher's listener was
+       REFUSED at step 1 and has delivered nothing, which is the "no" above.
+       The control that the path is live moves to a reader who may: the
+       creator, as a member, is handed the seeded code by the same kind of
+       listener. A leftover in that node is now read by facilitators only. */
     expect(await stranger.page.evaluate((p) => window.__seen[p], oldNode(loc)),
       "a member who is not a facilitator is refused the old node outright").toEqual(["LISTEN-DENIED"]);
     expect(await tryWrite(creator.page, loc.path + "/members/" + creator.uid, { at: Date.now() })).toBe("ALLOWED");
@@ -254,6 +251,64 @@ for (const tree of ["default", "org"]) {
 
     await returning.ctx.close();
     await stranger.ctx.close();
+  });
+}
+
+/* ── a co-facilitator's open dashboard, when the password is reset ──────
+   Review of #508, finding 2. The session read needs a proof equal to the
+   CURRENT hash, so a reset by the creator ends a co-facilitator's read of the
+   rooms: RTDB cancels the listener their dashboard holds on `rooms`. Their
+   writes were already refused after a reset; the cancel is what is new, and
+   the dashboard now answers it with a notice (adminReadLost(), script-admin.js;
+   tests/admin-read-lost.test.js). The allow leg: a proof for the NEW hash
+   (what entering the new password writes) reads the rooms again. */
+for (const tree of ["default", "org"]) {
+  test(`${tree} tree: a reset cancels a proof-holding co-facilitator's rooms listener; the new password's proof reads again`, async ({ page, browser }) => {
+    await page.goto("/");
+    const creator = { page, uid: await waitForUid(page) };
+    const cofac = await newUser(browser);
+    expect(new Set([creator.uid, cofac.uid]).size).toBe(2);
+
+    const loc = locFor(tree);
+    for (const [p, v] of [
+      [loc.path + "/created", { by: "Creator", at: Date.now() }],
+      [loc.recoveryPath, { code: K }],
+      [loc.path + "/creatorUid", creator.uid],
+      [loc.adminSecretPath + "/hash", HASH_0],
+      [loc.path + "/adminPasswordHash", MARKER],
+      [loc.path + "/members/" + creator.uid, { at: Date.now() }]
+    ]) expect(await tryWrite(creator.page, p, v), "set-up: the creator writes " + p).toBe("ALLOWED");
+    expect(await tryWrite(cofac.page, loc.path + "/members/" + cofac.uid, { at: Date.now() })).toBe("ALLOWED");
+    expect(await tryWrite(cofac.page, loc.adminSecretPath + "/proof/" + cofac.uid, HASH_0),
+      "the co-facilitator enters the password: its proof").toBe("ALLOWED");
+    await ownerPut(loc.path + "/rooms/Room 1/teamName", "The Owls");
+
+    /* The dashboard's listener, as startAdmin() attaches it. */
+    await cofac.page.evaluate((p) => {
+      window.__rooms = [];
+      firebase.database().ref(p).on("value",
+        (snap) => window.__rooms.push(snap.val() ? "VALUE" : "EMPTY"),
+        (e) => window.__rooms.push("CANCELLED:" + ((e && e.code) || "")));
+    }, loc.path + "/rooms");
+    await expect.poll(() => cofac.page.evaluate(() => window.__rooms[0]),
+      "before the reset the co-facilitator reads the rooms").toBe("VALUE");
+
+    /* The creator resets the password with the recovery code. */
+    expect(await tryWrite(creator.page, flagPath(loc, creator.uid), flag(K))).toBe("ALLOWED");
+    expect(await tryWrite(creator.page, loc.adminSecretPath + "/hash", HASH_1)).toBe("ALLOWED");
+    expect(await tryWrite(creator.page, flagPath(loc, creator.uid), null)).toBe("ALLOWED");
+
+    await expect.poll(() => cofac.page.evaluate(() => window.__rooms.filter((x) => /^CANCELLED/.test(x))),
+      { message: "the co-facilitator's rooms listener is cancelled by the reset", timeout: 15_000 })
+      .toEqual([expect.stringMatching(/^CANCELLED:.*permission_denied/i)]);
+    expect(await tryRead(cofac.page, loc.path + "/rooms"), "a fresh read is refused too").toBe("DENIED");
+    expect(await tryRead(creator.page, loc.path + "/rooms"), "the creator is not affected").toBe("ALLOWED");
+
+    /* THE ALLOW LEG: the new password's proof reads the rooms again. */
+    expect(await tryWrite(cofac.page, loc.adminSecretPath + "/proof/" + cofac.uid, HASH_1)).toBe("ALLOWED");
+    expect(await tryRead(cofac.page, loc.path + "/rooms")).toBe("ALLOWED");
+
+    await cofac.ctx.close();
   });
 }
 

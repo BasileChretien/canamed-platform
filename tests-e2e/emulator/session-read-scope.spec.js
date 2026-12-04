@@ -237,3 +237,59 @@ for (const [tree, baseOf, secretsOf] of TREES) {
     for (const p of [owner, mate, other, cofac, stranger]) await p.ctx.close();
   });
 }
+
+/* One transaction through the rules: COMMITTED, ABORTED, or the error code. */
+function tryTx(page, path) {
+  return page.evaluate(async (p) => {
+    try {
+      const r = await firebase.database().ref(p).transaction((cur) => (cur == null ? Date.now() : undefined));
+      return r.committed ? "COMMITTED" : "ABORTED";
+    } catch (e) {
+      return (e && (e.code || e.message)) || "DENIED";
+    }
+  }, path);
+}
+
+/* Review of #508, finding 1, pinned. The owner read on tests/<cid> and
+   survey/<cid> rests on clientMapping/<cid> == auth.uid, while the write rules
+   still accept a write when no mapping exists. A participant whose
+   best-effort mapping write never landed can therefore WRITE but not READ, and
+   the client's startedAt is a transaction (_saveTestStart, _saveSurveyStart),
+   which needs the read: it is refused. Once the mapping is written, the same
+   transaction commits. The client now checks the mapping before offering a
+   test or survey and says so when it cannot (ensureOwnMapping / recordBlocked,
+   tests/record-mapping-guard.test.js, tests-e2e/record-blocked-notice.spec.js). */
+for (const [tree, baseOf] of TREES) {
+  test(`rules: ${tree} — with no clientMapping the startedAt transaction is refused; with it, it commits`, async ({ browser }) => {
+    test.setTimeout(120_000);
+    const id = uniq("nomap-");
+    const base = baseOf(id);
+    const R1 = `${base}/rooms/Room 1`;
+    const p = await someone(browser);
+    const cid = "cnomapping" + Date.now().toString(36);
+
+    /* Joined, and in the waiting room for Room 1, but the mapping never landed. */
+    expect(await join(p.page, base, p.uid)).toBe("ALLOWED");
+    expect(await tryWrite(p.page, `${base}/pool/${cid}`, {
+      name: "No Mapping", university: "Caen", year: 4, english: "B2", at: Date.now(), room: "Room 1"
+    })).toBe("ALLOWED");
+    expect(await dbReadAsOwner(`${base}/clientMapping/${cid}`), "set-up: no mapping").toBeNull();
+
+    /* The asymmetry: a plain write is accepted, the read the transaction needs is not. */
+    expect(await tryWrite(p.page, `${R1}/survey/${cid}`, { startedAt: Date.now() }),
+      "a plain write with no mapping is accepted").toBe("ALLOWED");
+    expectDenied(await tryRead(p.page, `${R1}/survey/${cid}`), "…but the participant cannot read it back");
+    const refused = await tryTx(p.page, `${R1}/tests/${cid}/pre/startedAt`);
+    expect(refused, "the startedAt transaction is refused without a mapping").not.toBe("COMMITTED");
+    expect(String(refused)).toMatch(/permission_denied|denied/i);
+    expect(await dbReadAsOwner(`${R1}/tests/${cid}`), "and nothing landed").toBeNull();
+
+    /* THE ALLOW LEG: the mapping written, the same transaction commits. */
+    expect(await tryWrite(p.page, `${base}/clientMapping/${cid}`, p.uid)).toBe("ALLOWED");
+    expect(await tryTx(p.page, `${R1}/tests/${cid}/pre/startedAt`)).toBe("COMMITTED");
+    expect(typeof (await dbReadAsOwner(`${R1}/tests/${cid}/pre/startedAt`))).toBe("number");
+    expect((await tryRead(p.page, `${R1}/survey/${cid}`)).verdict, "and the survey reads back").toBe("ALLOWED");
+
+    await p.ctx.close();
+  });
+}
