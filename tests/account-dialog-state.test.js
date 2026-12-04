@@ -476,6 +476,8 @@ function makeWorld(opts) {
     serverNow: lib.serverNow,
     COHORTS: [{ id: "Caen", label: "Caen" }, { id: "Nagoya", label: "Nagoya" }],
     CFG: {}, tc: (x) => x, t: (k) => k,
+    /* i18n.js's export, as on the page: the language a string is shown in. */
+    CanamedI18n: { langOf: () => "en" },
     resetStableId() {},
     dialogShow(dlg) { dialogShows++; dlg.open = true; },
     dialogClose(dlg) { dlg.open = false; },
@@ -980,7 +982,10 @@ async function boot(stored) {
       sessionStatus: () => Promise.resolve({ exists: true, closed: false }),
       loadSessionScenario: () => Promise.resolve(true),
       initLobby() { entered.push("initLobby"); },
-      lobbyShowLockedSession() {}, subscribeClosedListener() {}, autoResume() {},
+      lobbyShowLockedSession() {}, applyLtiHandoff() {}, subscribeClosedListener() {}, autoResume() {},
+      /* enterUnlockedSession() sets the session's purpose (research | teaching)
+         before it shows the lobby; not this file's subject. */
+      setSessionPurpose() {},
       tryConsumeDeepLink() {}, paintSavedSessionBanner() {}, paintMySessionsLink() {},
       loadLastWorkshop: () => null,
       initObserverChecklist() {}, wireReferenceToolbars() {}, wireBackToTop() {}

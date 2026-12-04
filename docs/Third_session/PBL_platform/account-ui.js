@@ -398,8 +398,17 @@ function loadHistoryForDialog() {
       wd.type = "button";
       wd.className = "splash-link account-history-withdraw";
       wd.textContent = t("data-rights.withdraw-btn-short");
+      wd.lang = CanamedI18n.langOf("data-rights.withdraw-btn-short");
+      /* A TEACHING session (a course activity: the history entry says so) asked
+         for no consent, so there is none to withdraw. The same request is
+         offered as what it is there: a request to delete one's data. */
+      const deletion = it.teaching === true;
+      if (deletion) {
+        wd.textContent = t("data-rights.delete-btn");
+        wd.lang = CanamedI18n.langOf("data-rights.delete-btn");
+      }
       wd.addEventListener("click", () => {
-        runWithdrawalFlow(it.code, el("account-action-hint"));
+        runWithdrawalFlow(it.code, el("account-action-hint"), deletion);
       });
       li.appendChild(wd);
       list.appendChild(li);

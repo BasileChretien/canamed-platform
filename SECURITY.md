@@ -34,14 +34,24 @@ Email a single message to **`canamed-security@unicaen.fr`** with:
   `docs/Third_session/PBL_platform/script.js`
 - The CSP and hosting headers in
   `docs/Third_session/PBL_platform/firebase.json`
+- The LTI 1.3 gateway in `lti/` (the function an LMS launches the
+  platform through, and which reports completion back to the LMS): its
+  endpoints `/login`, `/launch`, `/jwks` and `/complete`, the tokens it
+  signs, and its configuration handling. See [`lti/README.md`](lti/README.md)
+- The LLM proxy in `proxy/` (the function between Module A's chat and
+  the inference provider): caller verification, room-membership and rate
+  limits, and the handling of the provider token. See
+  [`proxy/README.md`](proxy/README.md)
 
 **Out of scope:**
 
 - Issues only reproducible on the local dev server
   (`scripts/serve-platform.js`)
 - DoS / volumetric attacks
-- Findings in third-party services (Firebase, Google reCAPTCHA) -
-  please report those directly to the vendor
+- Findings in third-party services (Firebase, Google reCAPTCHA, the
+  Scaleway Functions host, the inference provider, an LMS) - please
+  report those directly to the vendor. How `lti/` and `proxy/` use
+  those services is in scope
 
 ## Safe harbour
 

@@ -211,9 +211,17 @@ test("the certificate's printed day and its published record come from the same 
   const fn = src.slice(src.indexOf("\nfunction downloadCertificatePdf("), src.indexOf("\nfunction _verifyUrl("));
   assert.ok(fn.length > 500, "could not find downloadCertificatePdf() in takehome.js");
   assert.ok(/\bat: serverNow\(\),/.test(fn), "the published record must be dated from the server's clock");
-  assert.ok(/dateStr: new Date\(serverNow\(\)\)\.toLocaleDateString\(\)/.test(fn),
+  /* The caller hands the builder a TIME, and the builder prints it (pdfDate in
+     student-pdf.js: English, Latin digits, whatever the device's locale). It
+     used to hand over a string it had formatted in the device's locale. */
+  assert.ok(/\bdate: serverNow\(\),/.test(fn),
     "and the PDF must print that same clock's day");
-  assert.ok(!/dateStr: new Date\(\s*\)/.test(fn), "not the device's");
+  assert.ok(!/\bdate(Str)?: new Date\(\s*\)/.test(fn) && !/\bdate(Str)?: Date\.now\(\)/.test(fn), "not the device's");
+  assert.ok(!/\bdateStr:/.test(fn), "and not as a string formatted here, in the device's locale");
+  const pdf = read("student-pdf.js");
+  const cert = pdf.slice(pdf.indexOf("function buildCertificateDocDefinition("), pdf.indexOf("function certificate("));
+  assert.ok(/var dateStr = _str\(data\.dateStr, pdfDate\(data\.date\)\);/.test(cert),
+    "the certificate builder must print the time it is given");
 });
 
 /* ── 3. the inventory ──────────────────────────────────────────────────── */

@@ -886,7 +886,83 @@ const TTI_LIMIT_MS = onCI ? 6000 : 3000;
 //     is eager and the function's only caller is the lazy dashboard; moving
 //     it out would be a reclaim of its own. The explanation lives in
 //     tests/lib.test.js, not lib.js. MARGIN ~2.9 KB.
-const FIRST_PARTY_BYTES_LIMIT_KB = 326;
+//   2026-12-03 (sixteenth entry): CAP UNCHANGED (326). Main at v202 measured
+//     325.75 KB, 261 B under the cap (v199 to v202 left no entry here). This
+//     change: a session password being set needs 12 characters and the create
+//     form offers a generated one; <html lang> stays "en" and the consent
+//     strings carry their own `lang`; the PDFs are English. Same method,
+//     against main at v202: lib.js +184 B (the two code generators and the
+//     new password generator are one helper; the rule: 12 characters, 5
+//     different, no space at either end), i18n.js -746 B (its header
+//     described a translated interface that no longer exists, and t() shares
+//     langOf()), script.js +302 B (the rule at two call sites; each string
+//     set from script that follows the participant's language marked with
+//     its own key's language), first-party 325.75 -> 325.49 KB (-260 B). The
+//     Generate control's wiring is in the lazy section-picker.js and its
+//     markup in index.html, which is not counted. MARGIN ~0.51 KB.
+//   2026-12-03 (seventeenth entry): CAP UNCHANGED (326). Teaching mode: a
+//     session has a purpose ("research" | "teaching") fixed at creation; a
+//     teaching session's join screen shows a notice instead of the consent
+//     boxes, collects less and exports nothing for research; a purpose that
+//     cannot be read is retried and then shows neither form. Same method,
+//     against its base at v203 (325.49 KB): i18n.js +359 B (the English
+//     notice and the five "request deletion" strings; French and Japanese
+//     are in the lazy locales), lib.js +96 B (sessionPurposeOf), style.css
+//     +49 B (the notice's links take --primary: a bare link in an i18n
+//     string is browser-blue, ~2:1 on the dark theme; its text takes the
+//     consent rows' size), script.js -497 B. The purpose's read with its
+//     retries and probe, its setter, the join gate, the teaching record, the
+//     auto-resume branch, the Retry control (busy state, re-announcement,
+//     resume) and the deletion wording cost ~1.3 KB there, paid for in the
+//     same file: the two pool-row literals became one poolRow(), the four
+//     "is there a linkage id" tests one linkId(), sessionExists() (no caller
+//     since 2026-05-18) is gone, and the comments of the join, session-entry
+//     and loadSessionScenario() paths were cut to what the code does not
+//     say; their history is in git and in the tests they name. First-party
+//     325.49 -> 325.50 KB (+7 B). The notice's markup, the "could not load"
+//     message and its two other texts, the create form's "Session type"
+//     select and every [data-purpose] tag are in index.html, which is not
+//     counted; the facilitator's disabled exports and the account dialog's
+//     wording are in the lazy script-admin.js / admin-tools.js /
+//     account-ui.js. MARGIN ~0.50 KB.
+//   2026-12-03 (eighteenth entry): CAP UNCHANGED (326). A facilitator's join
+//     binds its tab's client id to its account before the dashboard, and
+//     takes a fresh id when somebody else holds the one it has. Same method,
+//     against its base at v204 (325.50 KB): script.js +96 B, the whole of it
+//     (claimFacilitator(), and the `fresh` branch of claimClientMapping(),
+//     whose header was cut by about what the branch's own comment added). It
+//     is the join path, so none of it can be lazy. The explanation is in
+//     tests/room-entries-author-bound.test.js. First-party 325.50 -> 325.59
+//     KB. MARGIN ~0.41 KB.
+//   2026-12-04 (nineteenth entry): CAP UNCHANGED (326). The consent record
+//     leaves the peer-readable pool row for consents/<code>/<cid> (phase 1).
+//     Same method, against its base at v207 (325.63 KB): lib.js +184 B
+//     (effectiveConsent(), the one record-or-pool-row rule the dashboard and
+//     the node scripts share: lib.js is the one file both can load), script.js
+//     +32 B: consentBasePath(), writeConsentRecord() with its pool-row
+//     fallback and its one telemetry signal per session, a withdrawal that
+//     lowers the pool flag only where the row holds a record, and the mark a
+//     password login leaves when it wrote the proof, paid for by cutting
+//     withdrawResearchConsent()'s header to what the code does not say (the
+//     reasoning is in tests/withdrawal.test.js and
+//     tests/consent-record.test.js). The dashboard's listener, its
+//     loading/refused/rules-behind states and the archive fold are in the
+//     lazy script-admin.js / admin-tools.js. First-party 325.63 -> 325.84 KB
+//     (+216 B). MARGIN ~0.16 KB.
+//   2026-12-04 (twentieth entry): CAP RAISED 326 -> 328, by the owner's
+//     decision. The entry above was measured against v207. Since then #503
+//     (toast() takes a duration) and #504 (the LMS arrival hooks in lib.js and
+//     script.js) landed, each inside the cap on its own, and main at v210 sits
+//     at about 325.84 KB: the consent record's ~0.2 KB no longer fits, and two
+//     more changes are queued behind it (participant reads, session read
+//     rules). A BUMP WITHOUT A RECLAIM, and said so: the reclaim is planned as
+//     its own change. More than half of these bytes are comments (script.js
+//     is ~194 KB gz, ~84 KB without them) and the site ships its source files
+//     as written; stripping comments in the deploy step would take the first
+//     screen to roughly 200 KB. When that lands, bring this cap down to the
+//     measured figure plus a small margin. Do not spend the 2 KB on anything
+//     that could be lazy-loaded.
+const FIRST_PARTY_BYTES_LIMIT_KB = 328;
 
 test.describe("Perf budget — splash", () => {
   test("FCP, TTI, and first-party JS+CSS bytes are within budget", async ({ page }) => {

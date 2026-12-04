@@ -94,9 +94,10 @@ const { getDatabase } = require("firebase-admin/database");
 const fs = require("fs");
 const path = require("path");
 const { chooseDestination, uploadArchive, describeDestination } = require("./lib/archive");
-const { pseudonymiseSession, sessionHasConsent, isIncluded,
+const { pseudonymiseSession, sessionHasConsent, isIncluded, isResearchSession,
         applyWithdrawals, TRANSFORM_VERSION } = require("./lib/pseudonymise");
 const { readSessionLocations } = require("./lib/session-trees");
+const { applyConsentRecords } = require("./lib/consent-record");
 
 const DB_URL = process.env.FIREBASE_DATABASE_URL
   || "https://canamed-69785-default-rtdb.europe-west1.firebasedatabase.app";
@@ -152,6 +153,25 @@ async function main() {
      exists. A parallel code path that had to be remembered is exactly how this
      export came to ignore consent altogether (Annex VI G1). */
   const withdrawals = { records: 0, rowsWithdrawn: 0, unmatched: 0 };
+  /* CONSENT RECORDS FIRST, from their own node (consents/<code>, since shell
+     v208), folded into the pool rows by the one rule the dashboard uses too
+     (lib/consent-record.js): new node first, pool row as fallback, the stricter
+     flag when both exist. Fail CLOSED like the withdrawals below: an unreadable
+     node looks exactly like an empty one, and an empty one falls back to pool
+     rows that a refusal recorded only in the new node would not have reached. */
+  const consents = { records: 0, folded: 0, disagreed: 0, orphaned: 0 };
+  for (const loc of locations) {
+    let recs = {};
+    try {
+      const snap = await db.ref(loc.consentsPath).get();
+      recs = snap.exists() ? (snap.val() || {}) : {};
+    } catch (e) {
+      console.error("FATAL: could not read " + loc.consentsPath + " — " + (e && e.message));
+      console.error("Refusing to export: an unreadable consent node looks exactly like an empty one.");
+      process.exit(4);
+    }
+    loc.data = applyConsentRecords(loc.data, recs, consents);
+  }
   for (const loc of locations) {
     let recs = {};
     try {
@@ -192,8 +212,16 @@ async function main() {
   // outright rather than exported as a participant-free husk.
   // The counts below are the whole log: no code, name or identifier, because
   // the log of a public repository's workflow is world-readable.
+  /* A session whose purpose is not research (a TEACHING session: a course
+     activity, no research consent asked) is never exported, whatever its pool
+     rows say. isIncluded() refuses everyone in it, so the filter below already
+     drops it; it is counted on its own line so the log says why. */
+  const notResearchCount = closedCodes.filter(c => !isResearchSession(sessions[c])).length;
   const consentedCodes = closedCodes.filter(c => sessionHasConsent(sessions[c]));
-  const noConsentCount = closedCodes.length - consentedCodes.length;
+  const noConsentCount = closedCodes.length - consentedCodes.length - notResearchCount;
+  console.log("Consent records:      " + consents.records + " in their own node; " +
+              consents.folded + " read with their pool row, " + consents.disagreed +
+              " of them stricter than the row's own copy; " + consents.orphaned + " with no pool row (ignored)");
   console.log("Withdrawn (Art. 7(3)): " + withdrawals.records + " record(s); " +
               withdrawals.rowsWithdrawn + " pool row(s) marked withdrawn; " +
               withdrawals.unmatched + " record(s) reached no pool row through clientMapping" +
@@ -209,6 +237,7 @@ async function main() {
     }
   }
   console.log("Sessions w/ consent:  " + consentedCodes.length);
+  console.log("Sessions skipped (not a research session):  " + notResearchCount);
   console.log("Sessions skipped (no participant included): " + noConsentCount);
   console.log("Participants included (consent, bound to an account): " + participantsIn);
   console.log("Participants excluded (closed sessions):              " + participantsOut);
@@ -242,7 +271,8 @@ async function main() {
       " (the transformVersion field; scripts/lib/pseudonymise.js). " +
       "WHO IS IN IT: a participant is INCLUDED when their pool row records " +
       "consent.research === true, a clientMapping row binds it to an account, and they " +
-      "have not withdrawn. Sessions with nobody included are omitted. In the others, a " +
+      "have not withdrawn. Sessions with nobody included are omitted, and so is every " +
+      "session whose purpose is not research (a teaching session). In the others, a " +
       "record that names a person is kept only when it can be shown to be an included " +
       "participant's: a row keyed by their clientId (pool, poll, tests, survey, presence, " +
       "role choices, role assignments); a ballot keyed by their clientId, by the stableId " +

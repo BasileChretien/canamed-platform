@@ -341,7 +341,7 @@
   `<link>`ed `room.css` (`CanamedLoader.ensureRoomStyles()`, same pattern as
   admin.css/branched.css), taking the splash budget **337 → 325 KB gz**. The cap
   stayed 337 at the time, so that was ~12 KB of banked headroom, not a licence to
-  grow. **⚠️ SUPERSEDED — the cap is now 326** (`FIRST_PARTY_BYTES_LIMIT_KB`,
+  grow. **⚠️ SUPERSEDED — the cap is now 328** (`FIRST_PARTY_BYTES_LIMIT_KB`,
   `tests-e2e/perf.spec.js`): it rose 337 → 345 → 348 across the section-model
   work, FELL to 316 when #285 lazy-split the facilitator dashboard out of
   `script.js`, and rose 316 -> 320 on 2026-08-19 for the Module A triage slice
@@ -351,7 +351,9 @@
   reclaim — then **the reclaim landed in the same PR (#396, 2026-09-08):**
   `downloadMyData()` moved into the lazy `data-rights.js` (−1.8 KB gz, 324.4 →
   322.6) and the cap came back to **326**, spending the reclaim on margin
-  (~3.4 KB) rather than on a lower number. The measurement is CRLF-robust since
+  (~3.4 KB) rather than on a lower number; then 326 -> **328** (2026-12-04,
+  consent record, owner's decision: a bump without a reclaim, the reclaim being
+  comment stripping at deploy time, not yet built). The measurement is CRLF-robust since
   2026-09-07, so a Windows checkout reads the CI figure. Each step is logged in
   that file's header. (This paragraph said
   348 until 2026-08-05 — exactly the drift it warns about, and in the more

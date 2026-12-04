@@ -90,3 +90,19 @@ test("data-rights.js is registered for precache and excluded from the splash bud
   const lazy = PERF.slice(a, PERF.indexOf("])", a));
   assert.match(lazy, /"data-rights\.js"/, "perf.spec.js LAZY_CHUNKS must list it, or a prefetch counts against the budget");
 });
+
+test("the export never uses a native alert(): its errors go to the page's status toast", () => {
+  /* alert() blocks the page, cannot be styled or localised per string, and is
+     announced outside the document. Each error is a toast (role="status")
+     that says its own language (tests/html-lang.test.js). */
+  const code = CHUNK.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
+  /* (deleteMyAccount still asks through a native confirm(): a separate change.) */
+  assert.ok(!/\balert\s*\(/.test(code), "data-rights.js calls a native alert()");
+  assert.strictEqual((code.match(/drSay\("data-rights\.err\./g) || []).length, 3);
+  /* 8000 ms, not the 3600 ms of a one-line toast: the alert() this replaces
+     stayed until dismissed. And the same (default) look as the failure toast
+     of the loader in script.js, which shows this very message. */
+  assert.match(code, /toast\(tFallback\(key, en\), "", "", CanamedI18n\.langOf\(key\), 8000\)/);
+  assert.match(SCRIPT, /"", "", CanamedI18n\.langOf\("data-rights\.err\.export-failed"\), 8000\);/);
+  assert.match(SCRIPT, /ms \|\| \(sub \? 8000 : 3600\)/);
+});

@@ -186,7 +186,7 @@ html[data-theme="dark"] {
   --note-margin-line: rgba(220, 120, 90, 0.40);
   --note-ink:   var(--ink);
   --note-accent-ink: #e2b86b;
-  --nagoya-700: #1e6fb6;
+  --nagoya-700: #4fa8e0;
   --nagoya-600: #2e9fdf;
   --nagoya-500: #5cb8e8;
   --nagoya-50:  #102a3f;
@@ -227,7 +227,7 @@ html[data-theme="dark"] {
     --note-margin-line: rgba(220, 120, 90, 0.40);
     --note-ink:   var(--ink);
     --note-accent-ink: #e2b86b;
-    --nagoya-700: #1e6fb6;
+    --nagoya-700: #4fa8e0;
     --nagoya-600: #2e9fdf;
     --nagoya-500: #5cb8e8;
     --nagoya-50:  #102a3f;

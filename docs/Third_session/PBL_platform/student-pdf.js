@@ -7,9 +7,10 @@
  * state and the docDefinition builders stay pure + unit-testable.
  *
  * Exposes window.CanamedPdf:
- *   buildCertificateDocDefinition(data) → pdfmake docDefinition (pure)
- *   certificate(data)                   → triggers a browser download
- * (The study-booklet builder is added by a later PR.)
+ *   buildCertificateDocDefinition(data, jp) → pdfmake docDefinition (pure)
+ *   buildBookletDocDefinition(data, jp)     → pdfmake docDefinition (pure)
+ *   certificate(data) / booklet(data)       → Promise; triggers a download
+ * `jp` (optional) is the Japanese font's coverage; see loadJapaneseFont().
  */
 (function () {
   "use strict";
@@ -51,7 +52,7 @@
    * punctuation, accents and dashes (— …) untouched. */
   function _deEmoji(v) {
     if (v == null) return "";
-    return String(v)
+    return _plain(String(v))   // an arrow keeps its meaning: "->", not nothing
       .replace(/[\u{1F000}-\u{1FAFF}]/gu, "")   // emoji & pictographs (📋 🎯 🗳️ …)
       .replace(/[\u{1F1E6}-\u{1F1FF}]/gu, "")   // regional-indicator flags (🇫🇷 🇯🇵)
       .replace(/[\u{2600}-\u{27BF}]/gu, "")     // misc symbols + dingbats (✓ ✗ ☀ ✏)
@@ -61,15 +62,17 @@
       .trim();
   }
 
-  /* ---- Localization (EN / FR / JA) ----------------------------------------
+  /* ---- Fixed text: ENGLISH ONLY ------------------------------------------
    * The certificate and the study booklet draw every fixed label, the
    * competencies/learning-objectives, the SPIKES framework, the glossary and
-   * the references from this table, keyed by data.lang (default "en"). Keeping
-   * it INSIDE the pure builder means student-pdf.js has no window.t dependency
-   * — it stays side-effect-free and unit-testable by passing { lang }.
-   * References are language-neutral citations (DOIs/URLs); only their heading
-   * is translated. NB: keep this content emoji-free — pdfmake's Roboto renders
-   * emoji as tofu, and the e2e suite asserts none survive. */
+   * the references from this table. Both PDFs are built in English whatever
+   * language the participant selected: the interface is English-only, and the
+   * embedded font (Roboto, vfs_fonts.js) has no Japanese glyphs, so the
+   * Japanese table this used to carry came out as a page of boxes. data.lang
+   * is ignored. Keeping the text INSIDE the pure builder means student-pdf.js
+   * has no window.t dependency.
+   * NB: only characters Roboto has (see _GLYPHS below; no emoji, no arrows):
+   * tests/student-pdf-i18n.test.js checks every string against the font. */
   var STR = {
     en: {
       certKicker: "CERTIFICATE OF ATTENDANCE",
@@ -111,7 +114,7 @@
       pointsEarned: function (n) { return n + " points earned today"; },
       didWell: "What your team did well",
       howCompares: "How the room compares",
-      yourTeamMarker: "  ← your team",
+      yourTeamMarker: "  (your team)",
       cohortNote: "Every team's points add to the shared cohort goal — this comparison is for reflection, not ranking.",
       pageFoot: "CaNaMED study booklet",
       spikes: [
@@ -131,129 +134,6 @@
         ["Neuropathic pain", "Nerve-origin pain — burning, electric or pins-and-needles."],
         ["Shared decision-making", "Clinician and patient decide together, weighing the evidence and the patient's values."],
         ["Patient autonomy", "The patient's right to make informed decisions about their own care."]
-      ]
-    },
-    fr: {
-      certKicker: "ATTESTATION DE PARTICIPATION",
-      certCertifies: "Le présent document atteste que",
-      certDid: function (label, dateStr) {
-        return "a participé à l'atelier franco-japonais d'éducation médicale CaNaMED"
-          + (label ? " — " + label : "")
-          + " le " + dateStr + ", prenant part à un raisonnement clinique structuré et à un "
-          + "jeu de rôle d'annonce d'une mauvaise nouvelle, et a mis en pratique :";
-      },
-      certLang: "Langue d'enseignement : anglais",
-      certDisclaimer: "Activité extra-curriculaire. Elle ne confère aucun crédit universitaire (ECTS ou autre) à l'Université de Caen Normandie ni à l'Université de Nagoya, et ne fait pas partie du cursus officiel de l'une ou l'autre université.",
-      certVerifyId: "Identifiant de vérification",
-      certIssued: "Délivré le ",
-      certSession: "Session ",
-      certVerifyOnline: "Vérifiable en ligne — scannez le QR",
-      sigTitle: "Au nom de l'équipe CaNaMED",
-      competencies: [
-        "Recueil d'informations et décision médicale partagée",
-        "Raisonnement clinique guidé par les hypothèses",
-        "Prescription responsable et fondée sur les preuves",
-        "Réponse empathique et reconnaissance des émotions (SPIKES)",
-        "Annonce d'une mauvaise nouvelle avec un plan clair",
-        "Respect de l'autonomie du patient à travers les cultures"
-      ],
-      bookletTitle: "Livret d'étude de la session",
-      bookletBlurb: "À conserver pour réviser — le contexte historique, les recommandations de référence et un récapitulatif de chaque module.",
-      preparedFor: function (name) { return "Préparé pour " + name; },
-      contents: "Sommaire",
-      objectivesTitle: "Objectifs d'apprentissage",
-      objectivesIntro: "À l'issue de cette session, vous aurez mis en pratique :",
-      frameworkTitle: "Cadre clé — SPIKES",
-      frameworkIntro: "Un guide en six étapes pour annoncer une mauvaise nouvelle (Baile et al., 2000) :",
-      glossaryTitle: "Glossaire",
-      glossaryIntro: "Définitions en langage clair des termes clés de cette session.",
-      referencesTitle: "Références et pour aller plus loin",
-      referencesIntro: "Les DOI et les liens ci-dessous sont cliquables.",
-      yourTeam: "Votre équipe",
-      pointsEarned: function (n) { return n + " points obtenus aujourd'hui"; },
-      didWell: "Ce que votre équipe a bien réussi",
-      howCompares: "Comparaison entre les salles",
-      yourTeamMarker: "  ← votre équipe",
-      cohortNote: "Les points de chaque équipe contribuent à l'objectif commun de la cohorte — cette comparaison sert à la réflexion, pas au classement.",
-      pageFoot: "Livret d'étude CaNaMED",
-      spikes: [
-        ["S", "Cadre (Setting)", "Préparez l'entretien : intimité, asseyez-vous, pas d'interruptions, demandez qui doit être présent."],
-        ["P", "Perception", "Découvrez ce que le patient sait et croit déjà de sa situation."],
-        ["I", "Invitation", "Demandez-lui ce qu'il souhaite savoir avant de l'informer."],
-        ["K", "Connaissances (Knowledge)", "Annoncez un signal d'alerte, puis la nouvelle par petites étapes simples — sans jargon."],
-        ["E", "Émotions", "Nommez et reconnaissez l'émotion ; laissez le silence ; répondez avec empathie."],
-        ["S", "Stratégie et synthèse", "Convenez ensemble de l'étape suivante ; montrez que vous ne l'abandonnerez pas."]
-      ],
-      glossary: [
-        ["Opioïde", "Antalgique de la famille de la morphine ; efficace mais à risque de dépendance."],
-        ["AINS", "Anti-inflammatoire non stéroïdien (p. ex. ibuprofène, naproxène)."],
-        ["Syndrome de la queue de cheval", "Compression des nerfs spinaux inférieurs — urgence chirurgicale."],
-        ["Signe d'alerte (red flag)", "Signe évoquant une maladie sous-jacente grave."],
-        ["Diagnostic différentiel", "Liste des diagnostics possibles à envisager et à écarter."],
-        ["Douleur neuropathique", "Douleur d'origine nerveuse — brûlure, décharge électrique ou fourmillements."],
-        ["Décision médicale partagée", "Le médecin et le patient décident ensemble, en pesant les preuves et les valeurs du patient."],
-        ["Autonomie du patient", "Droit du patient de prendre des décisions éclairées concernant ses soins."]
-      ]
-    },
-    ja: {
-      certKicker: "参加証明書",
-      certCertifies: "本証明書は、",
-      certDid: function (label, dateStr) {
-        return "氏が、CaNaMED 日仏医学教育ワークショップ" + (label ? "（" + label + "）" : "")
-          + "に " + dateStr + " に参加し、構造化された臨床推論および悪い知らせを伝えるロールプレイに取り組み、"
-          + "以下の能力を実践したことを証明します：";
-      },
-      certLang: "使用言語：英語",
-      certDisclaimer: "本活動は正課外（課外）活動です。カン・ノルマンディー大学および名古屋大学のいずれにおいても単位（ECTS 等）は付与されず、両大学の正式なカリキュラムには含まれません。",
-      certVerifyId: "検証 ID",
-      certIssued: "発行日：",
-      certSession: "セッション ",
-      certVerifyOnline: "オンラインで検証可能 — QR をスキャン",
-      sigTitle: "CaNaMED チームを代表して",
-      competencies: [
-        "情報収集と共同意思決定（shared decision-making）",
-        "仮説に基づく臨床推論",
-        "責任ある、根拠に基づく処方",
-        "共感的な対応と感情の受けとめ（SPIKES）",
-        "明確な方針を伴う悪い知らせの伝え方",
-        "文化を超えた患者の自律性の尊重"
-      ],
-      bookletTitle: "セッション学習ブックレット",
-      bookletBlurb: "復習用に保存してください — 歴史的背景、ガイドラインの基準、各モジュールの要点をまとめています。",
-      preparedFor: function (name) { return name + " さんへ"; },
-      contents: "目次",
-      objectivesTitle: "学習目標",
-      objectivesIntro: "本セッションの終わりまでに、次のことを実践します：",
-      frameworkTitle: "重要なフレームワーク — SPIKES",
-      frameworkIntro: "悪い知らせを伝えるための 6 ステップの指針（Baile ほか、2000）：",
-      glossaryTitle: "用語集",
-      glossaryIntro: "本セッションに登場する重要用語の平易な解説です。",
-      referencesTitle: "参考文献・さらに学ぶために",
-      referencesIntro: "以下の DOI・リンクはクリックできます。",
-      yourTeam: "あなたのチーム",
-      pointsEarned: function (n) { return "本日獲得した " + n + " ポイント"; },
-      didWell: "あなたのチームがうまくできたこと",
-      howCompares: "各ルームの比較",
-      yourTeamMarker: "  ← あなたのチーム",
-      cohortNote: "各チームのポイントは共通のコホート目標に加算されます — この比較は振り返りのためであり、順位付けではありません。",
-      pageFoot: "CaNaMED 学習ブックレット",
-      spikes: [
-        ["S", "場の設定（Setting）", "面談の準備：プライバシー、着席、中断のない環境、同席者の確認。"],
-        ["P", "認識（Perception）", "患者が自分の状況について既に何を知り、どう考えているかを把握する。"],
-        ["I", "意向の確認（Invitation）", "伝える前に、どこまで知りたいかを尋ねる。"],
-        ["K", "情報提供（Knowledge）", "予告（warning shot）をしてから、専門用語を避け、小さく分けて伝える。"],
-        ["E", "感情への対応（Emotions）", "感情に名前をつけて受けとめ、沈黙を許し、共感をもって応じる。"],
-        ["S", "方針と要約（Strategy）", "次の一歩を一緒に決め、見捨てないことを明確に伝える。"]
-      ],
-      glossary: [
-        ["オピオイド", "モルヒネ系の鎮痛薬。効果はあるが依存のリスクがある。"],
-        ["NSAID（非ステロイド性抗炎症薬）", "イブプロフェンやナプロキセンなどの抗炎症薬。"],
-        ["馬尾症候群", "下位脊髄神経の圧迫。外科的緊急症。"],
-        ["レッドフラッグ（警告徴候）", "重篤な原疾患を示唆する徴候。"],
-        ["鑑別診断", "考慮し、除外すべき可能性のある診断のリスト。"],
-        ["神経障害性疼痛", "神経由来の痛み。灼熱感・電撃痛・ピリピリ感。"],
-        ["共同意思決定", "医師と患者が、根拠と患者の価値観を踏まえて共に意思決定すること。"],
-        ["患者の自律性", "自らの医療について十分な情報を得て決定する患者の権利。"]
       ]
     }
   };
@@ -278,9 +158,364 @@
      "https://www.has-sante.fr/jcms/c_698028/fr/annoncer-une-mauvaise-nouvelle"]
   ];
 
-  function _L(data) {
-    var lang = data && typeof data.lang === "string" ? data.lang.slice(0, 2).toLowerCase() : "en";
-    return STR[lang] || STR.en;
+  function _L() { return STR.en; }
+
+  /* ---- Text the embedded font cannot draw ---------------------------------
+   * pdfmake does not drop a character Roboto lacks: it draws the font's
+   * "missing glyph" box, one per character, and the PDF's text layer holds
+   * nothing for it. Japanese is drawn with a second font fetched only when
+   * the text needs it (JP_FONT below); what neither font has is named in
+   * words, and everything else is kept. In order:
+   *   - full-width Latin (what a Japanese keyboard often types) is folded to
+   *     ASCII, and a decomposed accent composed;
+   *   - a symbol with a plain equivalent takes it (_PLAIN: arrows, bullets,
+   *     the narrow no-break space);
+   *   - invisible format characters go (BOM, LRM / RLM, joiners, variation
+   *     selectors, the keycap mark): they draw nothing, or a box;
+   *   - what the Japanese font has (when loaded) becomes a run in that font;
+   *   - then, of what neither font can draw: a run with LETTERS or digits
+   *     of another script becomes NO_GLYPH_NOTE, once per run; emoji are
+   *     dropped as they always were; any other symbol becomes NO_GLYPH_MARK.
+   *     The long note is for text in another script only: one stray symbol in
+   *     an English sentence must not turn into it.
+   *
+   * _GLYPHS is the character-class body of what all four Roboto faces in
+   * vfs_fonts.js can draw (plus tab / line breaks, which pdfmake handles).
+   * tests/student-pdf-i18n.test.js reads the fonts' cmap tables and fails if
+   * this list claims a character they lack. */
+  var _GLYPHS = "\\t\\n\\r\\x20-\\x7e\\xa0-\\u017f\\u018f\\u0192\\u01a0\\u01a1\\u01af\\u01b0" +
+    "\\u01f0\\u01fa-\\u01ff\\u0218-\\u021b\\u0237\\u0259\\u02bc\\u02c6\\u02c7\\u02c9" +
+    "\\u02d8-\\u02dd\\u02f3\\u0300\\u0301\\u0303\\u0309\\u030f\\u0323\\u0384-\\u038a\\u038c" +
+    "\\u038e-\\u03a1\\u03a3-\\u03ce\\u03d1\\u03d2\\u03d6\\u0400-\\u0486\\u0488-\\u0513" +
+    "\\u1e00\\u1e01\\u1e3e\\u1e3f\\u1e80-\\u1e85\\u1e9e\\u1ea0-\\u1ef9\\u1f4d\\u2000-\\u200b" +
+    "\\u2010\\u2011\\u2013-\\u2015\\u2017-\\u201e\\u2020-\\u2022\\u2025-\\u2027\\u2030" +
+    "\\u2032\\u2033\\u2039\\u203a\\u203c\\u2044\\u2070\\u2074-\\u208e\\u20a3\\u20a4" +
+    "\\u20a6-\\u20ac\\u20b1\\u20b9\\u20ba\\u20bc\\u20bd\\u2105\\u2113\\u2116\\u2122\\u2126" +
+    "\\u212e\\u215b-\\u215e\\u2202\\u2206\\u220f\\u2211\\u2212\\u221a\\u221e\\u222b\\u2248" +
+    "\\u2260\\u2264\\u2265\\u25ca\\ufb01-\\ufb04";
+  var NO_GLYPH_NOTE = "[text in a script this PDF cannot show]";
+  var NO_GLYPH_MARK = "[?]";
+  var _PLAIN = {
+    "\u2190": "<-", "\u2192": "->", "\u2194": "<->", "\u21d0": "<=", "\u21d2": "=>", "\u21d4": "<=>",
+    "\u27f5": "<-", "\u27f6": "->", "\u2794": "->", "\u279c": "->", "\u27a1": "->", "\u2b05": "<-",
+    "\u2191": "(up)", "\u2193": "(down)", "\u2b06": "(up)", "\u2b07": "(down)",
+    "\u25b6": "*", "\u25ba": "*", "\u25b8": "*", "\u25cf": "*", "\u25cb": "*", "\u25e6": "*",
+    "\u25a0": "*", "\u25aa": "*", "\u25c6": "*", "\u2023": "*", "\u2043": "*", "\u2219": "*",
+    "\u202f": " ", "\u205f": " ", "\u2028": "\n", "\u2029": "\n"
+  };
+  var _PLAIN_RE = new RegExp("[" + Object.keys(_PLAIN).join("") + "]", "g");
+  function _plain(str) {
+    return str.replace(_PLAIN_RE, function (c) { return _PLAIN[c]; });
+  }
+  // Invisible: format characters (Cf), variation selectors, the keycap mark.
+  var _FORMAT_RE = /[\p{Cf}\uFE00-\uFE0F\u20E3]/gu;
+  // A run the font lacks, taking in the spaces between two such runs, so a
+  // sentence gets one note rather than one per word.
+  var _NO_GLYPH_RE = new RegExp("[^" + _GLYPHS + "]+(?:\\s+[^\\s" + _GLYPHS + "]+)*", "gu");
+  var _LETTER_RE = /[\p{L}\p{Nd}]/u;   // every character of such a run is one the font lacks
+  var _EMOJI_RE = /[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}]/gu;
+  function _noGlyph(run) {
+    if (_LETTER_RE.test(run)) return NO_GLYPH_NOTE;
+    return run.replace(_EMOJI_RE, "").trim() ? NO_GLYPH_MARK : "";
+  }
+  // Full-width Latin folded, NFC, plain forms, no invisible characters.
+  function _normal(v) {
+    var str = String(v == null ? "" : v)
+      .replace(/[\uFF01-\uFF5E]/g, function (c) { return String.fromCharCode(c.charCodeAt(0) - 0xFEE0); })
+      .replace(/\u3000/g, " ");
+    if (str.normalize) str = str.normalize("NFC");
+    return _plain(str).replace(_FORMAT_RE, "");
+  }
+  /* Split a run Roboto lacks into [text, inJpFont] pieces. A space joins the
+     piece before it; whatever the Japanese font lacks goes through _noGlyph,
+     keeping its trailing space when it leaves a note or a mark. */
+  function _splitRun(run, jp) {
+    var parts = [];
+    Array.from(run).forEach(function (ch) {
+      var last = parts[parts.length - 1];
+      var kind = /\s/.test(ch) ? (last ? last[1] : false) : !!(jp && jp.has(ch.codePointAt(0)));
+      if (last && last[1] === kind) last[0] += ch; else parts.push([ch, kind]);
+    });
+    return parts.map(function (p) {
+      if (p[1]) return p;
+      var m = /^([\s\S]*?)(\s*)$/.exec(p[0]), out = _noGlyph(m[1]);
+      return [out ? out + m[2] : "", false];
+    });
+  }
+  /* A string Roboto can draw. With `jp` (the Japanese font's coverage), text
+     in that font comes back as pdfmake runs: [ "Akari ", { text, font } ]. */
+  function showable(v, jp) {
+    var str = _normal(v), parts = [], last = 0;
+    str.replace(_NO_GLYPH_RE, function (run, at) {
+      if (at > last) parts.push([str.slice(last, at), false]);
+      parts = parts.concat(_splitRun(run, jp));
+      last = at + run.length;
+      return run;
+    });
+    if (last < str.length) parts.push([str.slice(last), false]);
+    if (!parts.some(function (p) { return p[1]; })) {
+      return parts.map(function (p) { return p[0]; }).join("");
+    }
+    var runs = [];
+    parts.forEach(function (p) {
+      var prev = runs[runs.length - 1];
+      if (!p[0]) return;
+      if (p[1]) runs.push({ text: p[0], font: JP_FONT });
+      else if (typeof prev === "string") runs[runs.length - 1] = prev + p[0];
+      else runs.push(p[0]);
+    });
+    return runs;
+  }
+
+  /* ---- The Japanese font, fetched on demand ------------------------------
+   * Zen Kaku Gothic New Regular (SIL OFL 1.1, fonts/ZenKakuGothicNew-OFL.txt).
+   * pdfkit embeds only the glyphs a PDF uses. Why this font, and the tests:
+   * tests/student-pdf-japanese.test.js. */
+  var JP_FONT = "ZenKakuGothicNew";
+  var JP_FILE = "ZenKakuGothicNew-Regular.ttf";
+  var JP_URL = "/fonts/" + JP_FILE;
+  var ROBOTO = { normal: "Roboto-Regular.ttf", bold: "Roboto-Medium.ttf",
+    italics: "Roboto-Italic.ttf", bolditalics: "Roboto-MediumItalic.ttf" };
+  // What makes the fetch worth it: kanji, kana, Japanese punctuation.
+  var _JP_WANT_RE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\u3001-\u303F\uFF61-\uFF9F]/u;
+  var _ROBOTO_RE = new RegExp("[" + _GLYPHS + "]", "u");
+
+  /* Whether any string in `data` has a character Roboto lacks that the
+     Japanese font may have. Every page string that is not fixed English
+     comes from `data`. Every string is scanned; an object met twice (a
+     cycle) is skipped (WeakSet), so the walk ends and the answer is exact. */
+  function wantsJapaneseFont(data) {
+    var seen = new WeakSet();
+    return (function walk(v) {
+      if (typeof v === "string") {
+        return Array.from(_normal(v)).some(function (ch) { return !_ROBOTO_RE.test(ch) && _JP_WANT_RE.test(ch); });
+      }
+      if (!v || typeof v !== "object") return false;
+      if (seen.has(v)) return false;
+      seen.add(v);
+      if (Array.isArray(v)) return v.some(walk);
+      return Object.keys(v).some(function (k) { return walk(v[k]); });
+    })(data);
+  }
+
+  /* The code points a TrueType/OpenType font maps (cmap format 12, else 4).
+     Throws on anything that is not such a font (an HTML error page, say). */
+  function fontCoverage(bytes) {
+    var b = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    var tag = b.getUint32(0), has = new Set(), cmap = -1, f4 = -1, f12 = -1;
+    if (tag !== 0x00010000 && tag !== 0x4F54544F && tag !== 0x74727565) throw new Error("not a font");
+    for (var i = 0, n = b.getUint16(4); i < n; i++) {
+      if (b.getUint32(12 + i * 16) === 0x636D6170) cmap = b.getUint32(12 + i * 16 + 8);
+    }
+    if (cmap < 0) throw new Error("no cmap");
+    for (var j = 0, m = b.getUint16(cmap + 2); j < m; j++) {
+      var rec = cmap + 4 + j * 8, at = cmap + b.getUint32(rec + 4), fmt = b.getUint16(at);
+      var win = b.getUint16(rec) === 3 || b.getUint16(rec) === 0;
+      if (win && fmt === 12) f12 = at;
+      if (win && fmt === 4) f4 = at;
+    }
+    if (f12 >= 0) {
+      for (var g = 0, ng = b.getUint32(f12 + 12); g < ng; g++) {
+        var o = f12 + 16 + g * 12;
+        for (var c = b.getUint32(o), e = b.getUint32(o + 4); c <= e; c++) has.add(c);
+      }
+    } else if (f4 >= 0) {
+      var seg2 = b.getUint16(f4 + 6), ends = f4 + 14, starts = ends + seg2 + 2, deltas = starts + seg2, ranges = deltas + seg2;
+      for (var s = 0; s < seg2; s += 2) {
+        var st = b.getUint16(starts + s), en = b.getUint16(ends + s), d = b.getInt16(deltas + s), ro = b.getUint16(ranges + s);
+        for (var cp = st; cp <= en && cp < 0xFFFF; cp++) {
+          var gid = ro ? b.getUint16(ranges + s + ro + (cp - st) * 2) : 1;
+          if (gid && ((ro ? gid : cp) + d) & 0xFFFF) has.add(cp);
+        }
+      }
+    } else throw new Error("no usable cmap");
+    if (!has.size) throw new Error("empty cmap");
+    return function (codePoint) { return has.has(codePoint); };
+  }
+
+  /* Fetch the font once per page; a click during the transfer shares it.
+     Resolves { bytes, has }, or null on a failure (offline, HTTP error, not a
+     font, or a STALL: no data for JP_STALL_MS, first byte or next chunk), and
+     the caller prints the note. A transfer that keeps moving is never cut
+     off. Without body streams progress cannot be seen, so the body gets
+     JP_BODY_LIMIT_MS in all (enough for 2.4 MB on a very slow link). A
+     failure is not remembered, so the next click tries again. */
+  var JP_STALL_MS = 15000;
+  var JP_BODY_LIMIT_MS = 360000;
+  var _jpLoad = null, _jpFont = null;
+  function loadJapaneseFont() {
+    if (_jpLoad) return _jpLoad;
+    if (typeof fetch !== "function") return Promise.resolve(null);
+    var ctl = (typeof AbortController === "function") ? new AbortController() : null;
+    var stall = _stallWatch(ctl);
+    var load = Promise.resolve().then(function () {
+      return fetch(JP_URL, ctl ? { signal: ctl.signal } : undefined);
+    }).then(function (r) {
+      if (!r || !r.ok) throw new Error("HTTP " + (r && r.status));
+      stall.arm();
+      if (r.body && typeof r.body.getReader === "function") return _readBody(r.body.getReader(), stall);
+      stall.arm(JP_BODY_LIMIT_MS, "the transfer took more than " + JP_BODY_LIMIT_MS + " ms");
+      return r.arrayBuffer();
+    }).then(function (buf) {
+      stall.stop();
+      var bytes = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
+      return { bytes: bytes, has: fontCoverage(bytes) };
+    });
+    _jpLoad = Promise.race([load, stall.promise]).then(function (jp) {
+      stall.stop();
+      _jpFont = jp;
+      return jp;
+    }, function (e) {
+      stall.stop();
+      _jpLoad = null;
+      if (typeof console !== "undefined") console.warn("[pdf] Japanese font unavailable:", e && e.message);
+      return null;
+    });
+    return _jpLoad;
+  }
+
+  /* A timer re-armed on every sign of progress (arm() with no argument: the
+     stall limit); when it fires, the body is cancelled, the fetch aborted,
+     and `promise` rejects. cancel() returns a promise that rejects when the
+     stream is already errored; it is handled so no rejection goes unhandled. */
+  function _stallWatch(ctl) {
+    var timer = null, fail, w = { reader: null };
+    w.promise = new Promise(function (resolve, reject) { fail = reject; });
+    w.promise.catch(function () { /* raced; never unhandled */ });
+    w.arm = function (ms, why) {
+      var limit = ms || JP_STALL_MS;
+      clearTimeout(timer);
+      timer = setTimeout(function () {
+        if (w.reader) {
+          try { Promise.resolve(w.reader.cancel()).catch(function () { /* stream already errored */ }); }
+          catch (e) { /* a cancel() that throws at once */ }
+        }
+        if (ctl) ctl.abort();
+        fail(new Error(why || ("the transfer stalled: no data for " + limit + " ms")));
+      }, limit);
+    };
+    w.stop = function () { clearTimeout(timer); timer = null; };
+    w.arm();
+    return w;
+  }
+
+  /* Read a body to the end, re-arming the stall timer on every chunk. */
+  function _readBody(reader, stall) {
+    var chunks = [], size = 0;
+    stall.reader = reader;
+    function next() {
+      return reader.read().then(function (res) {
+        if (res.done) {
+          var out = new Uint8Array(size), at = 0;
+          chunks.forEach(function (c) { out.set(c, at); at += c.length; });
+          return out;
+        }
+        chunks.push(res.value);
+        size += res.value.length;
+        stall.arm();
+        return next();
+      });
+    }
+    return next();
+  }
+
+  /* createPdf with the Japanese font added to pdfmake's fonts and vfs.
+     vfs_fonts.js hands its vfs to pdfmake privately; its `var vfs` (a
+     classic script's global) is the only other copy. */
+  function _createPdf(pm, doc, jp) {
+    var base = pm.vfs || (typeof window !== "undefined" && window.vfs);
+    if (!base || !base[ROBOTO.normal]) throw new Error("pdfmake vfs not found");
+    var fonts = Object.assign({}, pm.fonts || { Roboto: ROBOTO });
+    fonts[JP_FONT] = { normal: JP_FILE, bold: JP_FILE, italics: JP_FILE, bolditalics: JP_FILE };
+    var vfs = Object.assign({}, base);
+    vfs[JP_FILE] = jp.bytes;
+    return pm.createPdf(doc, null, fonts, vfs);
+  }
+
+  /* Lay the document out once and download it; resolves once pdfmake has
+     handed the file to the browser. download() reports a layout error
+     nowhere (it is thrown inside pdfmake's own promise), so the layout is
+     done here with getStream(), which throws synchronously; download() is
+     then handed that stream in place of laying it out again, and saves it
+     as it always does. Reasoning: tests/student-pdf-japanese.test.js. */
+  var PDF_TIMEOUT_MS = 60000;
+  function _save(make, fname) {
+    var doc = make();
+    var stream = doc.getStream();
+    if (typeof doc._createDoc === "function") {
+      doc._createDoc = function (options, done) { done(stream); };
+    } else {
+      doc = make();   // pdfmake changed: let download() lay it out again
+    }
+    return new Promise(function (resolve, reject) {
+      var timer = setTimeout(function () { reject(new Error("the PDF was not handed over")); }, PDF_TIMEOUT_MS);
+      doc.download(fname, function () { clearTimeout(timer); resolve(true); });
+    });
+  }
+
+  /* Build and download; the font only when the data wants it, and the note
+     version if the font cannot be had or pdfmake refuses it. Rejects when
+     even the note version cannot be made. While the font is being fetched,
+     ui.status(JP_PREPARING) is called once, and ui.status("") once the PDF
+     is handed over or has failed. */
+  var JP_PREPARING = "Preparing the Japanese font…";
+  function _download(build, data, fname, ui) {
+    var pm = (typeof window !== "undefined") && window.pdfMake;
+    if (!pm || typeof pm.createPdf !== "function") return Promise.resolve(false);
+    var want = wantsJapaneseFont(data);
+    var say = (ui && typeof ui.status === "function") ? ui.status : null;
+    var shown = !!(want && !_jpFont && say);
+    if (shown) say(JP_PREPARING);
+    var done = function () { if (shown) say(""); };
+    return (want ? loadJapaneseFont() : Promise.resolve(null)).then(function (jp) {
+      if (jp) {
+        try {
+          return _save(function () { return _createPdf(pm, build(data, jp), jp); }, fname);
+        } catch (e) { if (typeof console !== "undefined") console.warn("[pdf] Japanese font refused:", e && e.message); }
+      }
+      return _save(function () { return pm.createPdf(build(data)); }, fname);
+    }).then(function (v) { done(); return v; }, function (e) { done(); throw e; });
+  }
+  /* The date as the PDFs print it: English with Latin digits ("3 December
+   * 2026") whatever the device's locale. Left to the locale, a device set to
+   * Arabic or Persian printed digits the font lacks. */
+  var _DATE = { day: "numeric", month: "long", year: "numeric", numberingSystem: "latn" };
+  function pdfDate(ms) {
+    var s = ms == null ? "" : new Date(ms).toLocaleDateString("en-GB", _DATE);
+    // No time given, or a value that is not one: today, as it always was.
+    return (s && s !== "Invalid Date") ? s : new Date().toLocaleDateString("en-GB", _DATE);
+  }
+  /* One element of a text array, as a list of runs. A run split for the
+     Japanese font passes its other properties (a link and its style) to each
+     piece, so the document definition holds no nested text array and does
+     not depend on how pdfmake flattens one. */
+  function _showableRun(n, jp) {
+    if (!n || typeof n !== "object" || typeof n.text !== "string") return [].concat(_showableDoc(n, jp, true));
+    var s = showable(n.text, jp);
+    if (typeof s === "string") { n.text = s; return [n]; }
+    var props = Object.assign({}, n);
+    delete props.text;
+    return s.map(function (r) { return Object.assign({}, props, typeof r === "string" ? { text: r } : r); });
+  }
+
+  /* Applied to a finished docDefinition's content, so no string a builder puts
+   * on a page can miss it: walks text / lists / stacks / columns / table cells. */
+  function _showableDoc(node, jp, isText) {
+    if (typeof node === "string") {
+      var s = showable(node, jp);
+      return (typeof s === "string" || isText) ? s : { text: s };
+    }
+    if (Array.isArray(node) && isText) {
+      return node.reduce(function (out, n) { return out.concat(_showableRun(n, jp)); }, []);
+    }
+    if (Array.isArray(node)) return node.map(function (n) { return _showableDoc(n, jp); });
+    if (node && typeof node === "object") {
+      ["text", "ul", "ol", "stack", "columns"].forEach(function (k) {
+        if (node[k] != null) node[k] = _showableDoc(node[k], jp, k === "text");
+      });
+      if (node.table && node.table.body) node.table.body = _showableDoc(node.table.body, jp);
+    }
+    return node;
   }
 
   /* URL / DOI auto-linker. Returns a plain string when there's nothing to link
@@ -334,17 +569,17 @@
 
   /* A4 landscape certificate of attendance. Pure: returns the pdfmake doc.
    * Honours data.signatureDataUrl (base64 PNG) → SIGNATURE_DATAURL fallback;
-   * with no image it draws a blank signature line instead. Localized via
-   * data.lang (en/fr/ja); falls back to English. */
-  function buildCertificateDocDefinition(data) {
+   * with no image it draws a blank signature line instead. Always English;
+   * text the font cannot draw is replaced by a note (showable). */
+  function buildCertificateDocDefinition(data, jp) {
     data = data || {};
-    var name = _str(data.name, "Participant");
-    var dateStr = _str(data.dateStr, new Date().toLocaleDateString());
+    var name = _str(_deEmoji(data.name), "Participant");
+    var dateStr = _str(data.dateStr, pdfDate(data.date));   // data.date: ms; today if absent
     var partnership = _str(data.partnership, "Université de Caen Normandie × Nagoya University");
     var sessionLabel = _str(data.sessionLabel, "");
     var sessionCode = _str(data.sessionCode, "—");
     var L = _L(data);
-    // Competencies: caller override wins, else the localized default set.
+    // Competencies: caller override wins, else the default set.
     var comps = (Array.isArray(data.competencies) && data.competencies.length)
       ? data.competencies.filter(Boolean) : L.competencies;
     var sigUrl = _str(data.signatureDataUrl, SIGNATURE_DATAURL);
@@ -385,7 +620,7 @@
           ].concat(_seal(W - 96, H - 104))
         };
       },
-      content: [
+      content: _showableDoc([
         { text: L.certKicker, style: "kicker" },
         { text: "CaNaMED", style: "brand" },
         { canvas: [{ type: "line", x1: 0, y1: 0, x2: 120, y2: 0, lineWidth: 2.5, lineColor: BRAND.gold }],
@@ -435,7 +670,7 @@
                 { text: "" }
               ] }
           ], columnGap: 22, margin: [0, 10, 0, 0] }
-      ],
+      ], jp),
       styles: {
         kicker:   { fontSize: 11, characterSpacing: 3, color: BRAND.muted, alignment: "center", bold: true },
         brand:    { fontSize: 34, bold: true, color: BRAND.ink, alignment: "center", margin: [0, 4, 0, 0] },
@@ -457,13 +692,12 @@
 
   function _safe(s) { return String(s || "").replace(/[^\w.-]+/g, "_").replace(/^_+|_+$/g, ""); }
 
-  function certificate(data) {
-    var pm = (typeof window !== "undefined") && window.pdfMake;
-    if (!pm || typeof pm.createPdf !== "function") return false;
-    var fname = "CaNaMED_certificate"
-      + (data && data.name ? "_" + _safe(data.name) : "") + ".pdf";
-    pm.createPdf(buildCertificateDocDefinition(data)).download(fname);
-    return true;
+  // ui (optional): { status(text) }, a status line for the font download.
+  function certificate(data, ui) {
+    // _safe() keeps ASCII only: a name with none adds nothing, not a bare "_".
+    var who = _safe(data && data.name);
+    var fname = "CaNaMED_certificate" + (who ? "_" + who : "") + ".pdf";
+    return _download(buildCertificateDocDefinition, data, fname, ui);
   }
 
   /* ---- Study booklet -------------------------------------------------------
@@ -509,11 +743,11 @@
     ];
   }
 
-  function buildBookletDocDefinition(data) {
+  function buildBookletDocDefinition(data, jp) {
     data = data || {};
     var L = _L(data);
     var name = _str(data.name, "");
-    var dateStr = _str(data.dateStr, new Date().toLocaleDateString());
+    var dateStr = _str(data.dateStr, pdfDate(data.date));
     var partnership = _str(data.partnership, "Université de Caen Normandie × Nagoya University");
     var sessionCode = _str(data.sessionCode, "—");
     var sections = Array.isArray(data.sections) ? data.sections : [];
@@ -602,7 +836,7 @@
       footer: function (currentPage, pageCount) {
         return { text: L.pageFoot + "  ·  " + currentPage + " / " + pageCount, style: "pageFoot" };
       },
-      content: content,
+      content: _showableDoc(content, jp),
       styles: {
         coverBrand:  { fontSize: 40, bold: true, color: BRAND.ink, alignment: "center" },
         coverTitle:  { fontSize: 20, color: BRAND.accent, alignment: "center", margin: [0, 16, 0, 0] },
@@ -633,11 +867,15 @@
     };
   }
 
-  function booklet(data) {
-    var pm = (typeof window !== "undefined") && window.pdfMake;
-    if (!pm || typeof pm.createPdf !== "function") return false;
-    pm.createPdf(buildBookletDocDefinition(data)).download("CaNaMED_study-booklet.pdf");
-    return true;
+  function booklet(data, ui) {
+    return _download(buildBookletDocDefinition, data, "CaNaMED_study-booklet.pdf", ui);
+  }
+
+  // Tests only: shorter limits (stall, download hand-over, body without streams).
+  function _setTimeouts(stallMs, pdfMs, bodyMs) {
+    if (stallMs) JP_STALL_MS = stallMs;
+    if (pdfMs) PDF_TIMEOUT_MS = pdfMs;
+    if (bodyMs) JP_BODY_LIMIT_MS = bodyMs;
   }
 
   // UMD-ish export: attach to the browser global for the lazy-loaded runtime,
@@ -647,6 +885,19 @@
     certificate: certificate,
     buildBookletDocDefinition: buildBookletDocDefinition,
     booklet: booklet,
+    showable: showable,
+    wantsJapaneseFont: wantsJapaneseFont,
+    fontCoverage: fontCoverage,
+    loadJapaneseFont: loadJapaneseFont,
+    JP_FONT: JP_FONT,
+    JP_URL: JP_URL,
+    JP_PREPARING: JP_PREPARING,
+    _setTimeouts: _setTimeouts,
+    pdfDate: pdfDate,
+    NO_GLYPH_NOTE: NO_GLYPH_NOTE,
+    NO_GLYPH_MARK: NO_GLYPH_MARK,
+    _GLYPHS: _GLYPHS,
+    _PLAIN: _PLAIN,
     _linkify: linkify
   };
   var _root = (typeof self !== "undefined") ? self
@@ -658,6 +909,11 @@
     _root.CanamedPdf.buildBookletDocDefinition = buildBookletDocDefinition;
     _root.CanamedPdf.booklet = booklet;
     _root.CanamedPdf._linkify = linkify;
+    _root.CanamedPdf.showable = showable;
+    _root.CanamedPdf.wantsJapaneseFont = wantsJapaneseFont;
+    _root.CanamedPdf.loadJapaneseFont = loadJapaneseFont;
+    _root.CanamedPdf.JP_URL = JP_URL;
+    _root.CanamedPdf._setTimeouts = _setTimeouts;
   }
   if (typeof module !== "undefined" && module.exports) module.exports = _api;
 })();

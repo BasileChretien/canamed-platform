@@ -469,6 +469,10 @@ async function purgeSessions(db, locations) {
         // published cert ids after its session is gone. A no-op on deployments
         // predating certIds.
         purge[loc.certIdsPath] = null;
+        // Consent records (consents/<code>, since shell v208): the same
+        // out-of-cascade story as certIds, and the session's, not the person's,
+        // retention clock. A withdrawal still outlives them (withdrawals/ above).
+        purge[loc.consentsPath] = null;
         // Participant roster (rosters/<session path>/<uid>): name, email and
         // university, i.e. the most directly identifying data we hold — and
         // until 2026-08-21 NOTHING deleted it. No script referenced rosters at

@@ -33,6 +33,12 @@
  */
 
 // @ts-check
+/* Where the join writes the consent record since shell v208: its own node,
+   out of the session cascade (tests/consent-record.test.js). */
+function consentPathOf(base, cid) {
+  const org = /^orgs\/([^/]+)\/sessions\/(.+)$/.exec(base);
+  return (org ? "consents/orgs/" + org[1] + "/" + org[2] : "consents/" + base.replace(/^sessions\//, "")) + "/" + cid;
+}
 const { test, expect, useEmulator, dbReadAsOwner } = require("./fixtures.js");
 
 const HOUR = 60 * 60 * 1000;
@@ -271,7 +277,11 @@ for (const [what, skew] of SKEWS) {
       .not.toBeNull();
     const poolEntry = await dbReadAsOwner(`${base}/pool/${cid}`);
     expectServerDate(poolEntry.at, step, "pool.at");
-    expectServerDate(poolEntry.consent.at, step, "pool.consent.at — the date consent was given");
+    expect(poolEntry.consent, "the consent record is not in the peer-readable pool row").toBeUndefined();
+    await expect.poll(() => dbReadAsOwner(consentPathOf(base, cid)),
+      { message: "the consent record must land at its own node", timeout: 15_000 }).not.toBeNull();
+    expectServerDate((await dbReadAsOwner(consentPathOf(base, cid))).at, step,
+      "consents/<code>/<cid>.at — the date consent was given");
     await expect(tab2.locator("#waiting")).toBeVisible({ timeout: 15_000 });
     await expect(page.locator("#prestart-count"), "and the facilitator must see them")
       .not.toHaveText("0", { timeout: 15_000 });

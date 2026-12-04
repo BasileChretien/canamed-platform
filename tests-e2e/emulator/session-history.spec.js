@@ -126,7 +126,7 @@ test("a signed-in participant who joins a multi-section session gets a history e
   await expect(page.locator("#splash-section-list .splash-section-row")).toHaveCount(PICK.length);
   await page.locator("#splash-create-name").fill("Emu Fac");
   await page.locator("#splash-create-label").fill("history-entry");
-  await page.locator("#splash-create-pass").fill("emu-pw");
+  await page.locator("#splash-create-pass").fill("emu-pw-long-enough");
   await page.locator("#splash-create-submit").click();
   const codeNode = page.locator("#splash-shown-code");
   await expect(codeNode).toHaveText(/^[A-Z0-9]{3}-[A-Z0-9]{3}$/i, { timeout: 20_000 });

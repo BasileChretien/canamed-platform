@@ -145,7 +145,7 @@ test.describe("Bug 2a — global language switcher is always visible", () => {
     await page.locator("#splash-go-create").click();
     await page.locator("#splash-create-name").fill("E2E Fac LangSwitch");
     await page.locator("#splash-create-label").fill("Bug2a — admin lang");
-    await page.locator("#splash-create-pass").fill("e2e-lang-pw");
+    await page.locator("#splash-create-pass").fill("e2e-lang-pw-long");
     await page.locator("#splash-create-submit").click();
     await expect(page.locator("#splash-shown-code"))
       .toHaveText(/^[A-Z0-9]{3}-[A-Z0-9]{3}$/i, { timeout: 10_000 });
@@ -160,7 +160,7 @@ test.describe("Bug 2a — global language switcher is always visible", () => {
     expect(values).toEqual(["en", "fr", "ja"]);
   });
 
-  test("changing the global switcher persists to localStorage and sets the html lang",
+  test("changing the global switcher persists to localStorage and leaves the html lang English",
        async ({ page }) => {
     await page.goto("/");
     await page.locator("#splash-go-create").click();
@@ -181,9 +181,14 @@ test.describe("Bug 2a — global language switcher is always visible", () => {
     const stored = await page.evaluate(() => localStorage.getItem("canamed_lang"));
     expect(stored).toEqual("fr");
 
-    // The <html lang="..."> attribute reflects the active language.
+    expect(await page.evaluate(() => window.getLang())).toEqual("fr");
+
+    /* The interface stays English whatever is selected, so <html lang> stays
+       "en" (WCAG 3.1.1). Only the consent / privacy / data-rights strings
+       follow the selection, and each of those carries its own lang:
+       lazy-locale-consent.spec.js. */
     const htmlLang = await page.evaluate(() => document.documentElement.getAttribute("lang"));
-    expect(htmlLang).toEqual("fr");
+    expect(htmlLang).toEqual("en");
   });
 });
 
@@ -240,7 +245,7 @@ test.describe("Bug 4 — admin dashboard fits the viewport on a phone", () => {
     await page.locator("#splash-go-create").click();
     await page.locator("#splash-create-name").fill("E2E Fac NoHScroll");
     await page.locator("#splash-create-label").fill("Bug4 — admin fits");
-    await page.locator("#splash-create-pass").fill("e2e-fits-pw");
+    await page.locator("#splash-create-pass").fill("e2e-fits-pw-long");
     await page.locator("#splash-create-submit").click();
     await expect(page.locator("#splash-shown-code"))
       .toHaveText(/^[A-Z0-9]{3}-[A-Z0-9]{3}$/i, { timeout: 10_000 });

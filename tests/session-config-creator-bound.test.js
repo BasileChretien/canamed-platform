@@ -96,9 +96,12 @@ const inBatchRule = (p) =>
   "auth != null && !data.exists() && !" + p + ".child('adminPasswordHash').exists() && (!" +
   p + ".child('creatorUid').exists() || " + p + ".child('creatorUid').val() == auth.uid) && " + GATE;
 
-/* The five it does not: four the only caller passes null for, and the authored
-   bodies, which are chained after the batch. */
-const NOT_IN_BATCH = ["/scenarioId", "/modules", "/scenarioCustomJson", "/scenarioRef", "/sectionBodies/$slot"];
+/* The six it does not: four the only caller passes null for, and the two that
+   are chained after the batch — the authored bodies and, since the teaching
+   mode, the session's \`purpose\` ("research" | "teaching", written only for a
+   teaching session). */
+const NOT_IN_BATCH = ["/scenarioId", "/modules", "/scenarioCustomJson", "/scenarioRef", "/sectionBodies/$slot",
+  "/purpose"];
 const creatorOnlyRule = (p) =>
   "auth != null && !data.exists() && " + p + ".child('creatorUid').val() == auth.uid && !" +
   p + ".child('adminPasswordHash').exists()";
@@ -336,7 +339,7 @@ test("the two trees state the same rule for each of the eight, differing by the 
   const [, s] = TREES[0];
   const [, o] = TREES[1];
   for (const key of ["controller", "workshopLabel", "scenarioId", "sections", "sectionBodies",
-    "modules", "scenarioCustomJson", "scenarioRef"]) {
+    "modules", "scenarioCustomJson", "scenarioRef", "purpose"]) {
     assert.ok(s[key] && o[key], `${key}: missing from one of the trees`);
     assert.strictEqual(JSON.stringify(s[key]).split(S_PREFIX).join(O_PREFIX), JSON.stringify(o[key]),
       `${key}: the org copy is not a re-prefix of the session original`);
@@ -364,8 +367,8 @@ test("createSession() still sends what the two rules were chosen for", () => {
   const written = Array.from(
     body.matchAll(/oPath\(code, "([A-Za-z0-9_]+)(?:\/"[^)]*)?"?\)\)\.set\(/g), (m) => m[1]);
   assert.deepStrictEqual(Array.from(new Set(written)).sort(), [
-    "adminPasswordHash", "controller", "created", "creatorUid", "modules", "scenarioCustomJson",
-    "scenarioId", "scenarioRef", "sectionBodies", "sections", "workshopLabel",
+    "adminPasswordHash", "controller", "created", "creatorUid", "modules", "purpose",
+    "scenarioCustomJson", "scenarioId", "scenarioRef", "sectionBodies", "sections", "workshopLabel",
   ], "createSession() writes a different set of session fields than this test knows");
   assert.doesNotMatch(body, /\.update\(/,
     "createSession() now uses update(): a multi-path write is judged against the data as it was " +
@@ -390,6 +393,18 @@ test("createSession() still sends what the two rules were chosen for", () => {
     "the authored bodies must be chained between the batch and the password");
   assert.doesNotMatch(body, /writes\.push\([^\n]*sectionBodies/,
     "an authored body has joined the parallel batch: its rule is creator-only and may refuse it");
+
+  /* 3b. The same for the session's purpose, whose rule is creator-only too:
+         after the batch (so the claim has landed), before the password (after
+         which the rule refuses it for good — that is what makes it immutable). */
+  const purposeAt = at(".then(_purposeWrite)", batch);
+  assert.ok(chained < purposeAt && purposeAt < at(".then(() => hashPassword(password, code))", batch),
+    "the purpose must be chained between the batch and the password");
+  assert.doesNotMatch(body, /writes\.push\([^\n]*"purpose"/,
+    "the purpose has joined the parallel batch: its rule is creator-only and may refuse it");
+  assert.match(body, /purpose === "teaching"\s*\? db\.ref\(oPath\(code, "purpose"\)\)\.set\(purpose\) : null/,
+    "the purpose is written for a teaching session only: a research session stays as it " +
+    "was before the field existed, with no \`purpose\` at all");
 
   /* 4. The only caller passes null for the four retired fields. If one comes
         back, it rides the batch with the claim — and its creator-only rule

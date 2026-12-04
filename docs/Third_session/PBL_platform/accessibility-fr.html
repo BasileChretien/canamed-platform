@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CANAMED — Déclaration d'accessibilité</title>
+  <meta name="description" content="Déclaration d'accessibilité de la plateforme CANAMED : état de conformité, contenus non accessibles, établissement de la déclaration, retour d'information et voies de recours.">
+  <link rel="stylesheet" href="tokens.css">
+  <link rel="stylesheet" href="docs-page.css">
+</head>
+<body>
+  <!-- French version of accessibility.html, on the RGAA model. Keep the two
+       in step: tests/accessibility-statement.test.js compares their date and
+       conformance status. -->
+  <p><a href="accessibility.html" hreflang="en" lang="en">English version</a></p>
+  <h1>CANAMED — Déclaration d'accessibilité</h1>
+  <p class="sub">Plateforme d'ateliers de communication clinique CaNaMED · <a href="https://canamed-69785.web.app">canamed-69785.web.app</a></p>
+
+  <p>Le projet CaNaMED souhaite que sa plateforme soit utilisable par toutes et
+    tous, y compris les personnes en situation de handicap. La présente
+    déclaration s'applique à la plateforme
+    <a href="https://canamed-69785.web.app">https://canamed-69785.web.app</a> :
+    écrans d'inscription et d'attente, salles d'atelier, tableau de bord de
+    l'animateur·rice, pages d'information et de confidentialité. Elle suit la
+    structure de la déclaration que publient les organismes publics français au
+    titre du RGAA (référentiel général d'amélioration de l'accessibilité).</p>
+
+  <h2>État de conformité</h2>
+  <p id="conformance-status" data-conformance="partial">La plateforme est
+    <strong>partiellement conforme</strong> aux WCAG 2.1 niveau AA, sur
+    lesquelles repose le RGAA 4.1. « Partiellement conforme » signifie que
+    certains contenus ne respectent pas encore la norme : les cas connus sont
+    listés ci-dessous.</p>
+  <p>Pour les établissements japonais : aucun niveau de conformité n'est
+    revendiqué au titre de la norme <span lang="en">JIS X 8341-3:2016</span>, la
+    norme japonaise qui correspond aux WCAG 2.0.</p>
+
+  <h2>Résultats des tests</h2>
+  <p><strong>Aucun audit RGAA complet n'a été réalisé, et la plateforme n'a pas
+    été testée avec des technologies d'assistance</strong> (lecteurs d'écran,
+    commande vocale, loupes d'écran). Nous ne pouvons donc pas indiquer de taux
+    de conformité.</p>
+  <p>Ce qui est testé, automatiquement, à chaque modification du code :</p>
+  <ul>
+    <li>axe-core vérifie les règles WCAG 2.0 et 2.1 de niveaux A et AA sur :
+      l'écran d'accueil (saisie d'un code de séance, création d'une séance,
+      connexion Google), l'écran d'inscription après saisie d'un code, la salle
+      d'attente, le tableau de bord de l'animateur·rice avant le début de la
+      séance, une salle d'atelier à sa première étape (et aux deux étapes
+      suivantes lorsque la séance de test les atteint), et la notice de
+      confidentialité en anglais, en français et en japonais. Les écrans
+      d'accueil et d'inscription sont vérifiés une seconde fois avec les thèmes
+      sombre et à contraste élevé.</li>
+    <li>Les mêmes règles sont vérifiées pendant une séance en cours :
+      l'entretien avec le patient simulé, le jeu de rôle, la clôture avec son
+      quiz et son questionnaire, le tableau de bord de l'animateur·rice
+      pendant et à la fin d'une séance, la salle avec le thème sombre, et les
+      boîtes de dialogue (confirmation de démarrage, compte, retrait, demande
+      de suppression). Elles le sont aussi sur l'écran d'inscription d'une
+      séance d'enseignement et sur les pages de conformité, de vérification
+      des attestations, de quiz de suivi, d'état du service et de rédaction
+      de scénarios. La page d'état du service est aussi vérifiée avec le
+      thème sombre.</li>
+    <li>Un test au clavier seul rejoint une séance, de l'écran d'accueil à la
+      salle d'attente, sans souris. Il vérifie que le focus est visible, que
+      l'ordre du focus suit l'écran, que le lien d'évitement fonctionne, et
+      que les boîtes de dialogue gardent le focus, se ferment avec Échap et
+      rendent le focus.</li>
+    <li>Avec le réglage « réduire les animations » activé, un test vérifie
+      qu'aucune animation ni transition ne continue une fois l'écran
+      stabilisé.</li>
+    <li>L'exécution des tests échoue si l'une de ces vérifications signale une
+      violation <em>grave</em> (<span lang="en">serious</span>) ou
+      <em>critique</em> (<span lang="en">critical</span>), et le déploiement
+      exige que cette exécution réussisse. Les résultats jugés modérés ou mineurs
+      sont consignés mais ne bloquent pas une modification.</li>
+    <li>L'interface est également testée sur navigateurs de bureau (Chromium,
+      Firefox, WebKit) et aux dimensions d'écran de téléphone et de tablette à
+      chaque modification de l'interface. Ces tests vérifient le
+      fonctionnement ; ce ne sont pas des tests d'accessibilité.</li>
+  </ul>
+  <p>Les outils automatiques ne détectent qu'une partie des problèmes
+    d'accessibilité. Ils ne vérifient ni l'ordre de lecture, ni le sens des
+    intitulés, ni la restitution vocale, et l'utilisation au clavier n'est
+    vérifiée que sur le parcours décrit ci-dessus.</p>
+
+  <h2>Contenus non accessibles</h2>
+  <h3>Non-conformités connues</h3>
+  <ul>
+    <li>Lorsque l'on passe de l'écran d'accueil à l'écran d'inscription, le
+      focus clavier n'est pas déplacé et le changement n'est pas annoncé : un
+      utilisateur de lecteur d'écran peut ne pas s'apercevoir que l'écran a
+      changé (WCAG 2.4.3, 4.1.3).</li>
+    <li>La page principale contient plusieurs régions <code>&lt;main&gt;</code>,
+      une par écran, dont une seule est visible à la fois (WCAG 1.3.1).</li>
+    <li>Certains champs du formulaire d'inscription ne sont pas reliés à leur
+      texte d'aide : le champ du nom n'a pas de description, et le champ de
+      l'année d'études n'a ni description ni indication « obligatoire »
+      (WCAG 1.3.1, 3.3.2).</li>
+    <li>Certains termes japonais dans le texte français de la notice de
+      confidentialité, et un terme dans les textes de consentement, ne sont pas
+      signalés comme japonais : un lecteur d'écran peut les prononcer de façon
+      erronée (WCAG 3.1.2).</li>
+    <li>La redistribution du contenu à 320 pixels CSS de large (WCAG 1.4.10) a
+      été vérifiée sur les écrans d'accueil et d'inscription, mais pas sur le
+      tableau de bord de l'animateur·rice.</li>
+  </ul>
+  <h3>Non vérifié</h3>
+  <ul>
+    <li>L'utilisation avec des lecteurs d'écran (VoiceOver, NVDA, JAWS,
+      TalkBack), la commande vocale et les loupes d'écran.</li>
+    <li>L'agrandissement du texte seul à 200 % (WCAG 1.4.4), au-delà du zoom
+      ordinaire du navigateur.</li>
+    <li>La façon dont les mises à jour en direct d'une salle d'atelier (réponse
+      d'un autre participant, changement d'étape) sont annoncées à un
+      utilisateur de lecteur d'écran.</li>
+  </ul>
+  <h3>Langue de l'interface</h3>
+  <p>L'interface de l'atelier est uniquement en anglais. Les textes de
+    consentement, de confidentialité et d'exercice des droits existent aussi en
+    français et en japonais. La langue de la page est déclarée comme l'anglais,
+    et chaque texte dans une autre langue est signalé avec sa propre langue.</p>
+
+  <h2>Établissement de cette déclaration</h2>
+  <p>Cette déclaration a été établie le <time datetime="2026-12-03" id="statement-date">3 décembre 2026</time>
+    par le projet CaNaMED, à partir de la suite de tests automatiques du projet
+    et de sa propre revue du code. Elle n'a pas été vérifiée par un auditeur
+    indépendant.</p>
+  <ul>
+    <li>Technologies utilisées par la plateforme : HTML, CSS, JavaScript,
+      WAI-ARIA.</li>
+    <li>Outils utilisés : axe-core (via <code>@axe-core/playwright</code>) et
+      Playwright, dans Chromium.</li>
+    <li>Pages et états vérifiés : ceux listés sous « Résultats des tests ».</li>
+  </ul>
+
+  <h2>Retour d'information et contact</h2>
+  <p>Si vous ne parvenez pas à utiliser une partie de la plateforme, ou si vous
+    avez besoin de son contenu sous une autre forme, écrivez à
+    <a href="mailto:canamed-ethics@unicaen.fr">canamed-ethics@unicaen.fr</a>.
+    Décrivez le problème, la page ou l'écran concerné, ainsi que le navigateur
+    et la technologie d'assistance que vous utilisez. Nous chercherons à vous
+    fournir l'information ou une solution de contournement, et à corriger le
+    problème.</p>
+
+  <h2>Voies de recours</h2>
+  <p>Si vous avez signalé un défaut d'accessibilité sans obtenir de réponse
+    satisfaisante, vous pouvez saisir le Défenseur des droits :</p>
+  <ul>
+    <li>par le formulaire en ligne : <a href="https://formulaire.defenseurdesdroits.fr/">formulaire.defenseurdesdroits.fr</a> ;</li>
+    <li>auprès d'un délégué dans votre région : <a href="https://www.defenseurdesdroits.fr/saisir/delegues">defenseurdesdroits.fr/saisir/delegues</a> ;</li>
+    <li>par courrier, gratuitement (sans timbre) : Défenseur des droits, Libre réponse 71120, 75342 Paris CEDEX 07.</li>
+  </ul>
+
+  <p><a href="index.html">← Retour à la plateforme</a> · <a href="compliance.html" hreflang="en">Déclaration de conformité (en anglais)</a> · <a href="privacy.html?lang=fr">Notice de confidentialité</a></p>
+</body>
+</html>

@@ -129,7 +129,7 @@ async function createAtCode(page, code) {
   if (!(await createView.isVisible())) await page.locator("#splash-go-create").click();
   await createView.fill("Recovery Purge Fac");
   await page.locator("#splash-create-label").fill("recovery-purge");
-  await page.locator("#splash-create-pass").fill("emu-init-pw");
+  await page.locator("#splash-create-pass").fill("emu-init-pw-long");
   await page.locator("#splash-create-submit").click();
 }
 

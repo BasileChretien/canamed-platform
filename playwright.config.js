@@ -51,17 +51,21 @@ module.exports = defineConfig({
     {
       name: "chromium",
       use: { ...devices["Desktop Chrome"] },
-      testIgnore: /visual\.spec\.js$|mobile\.spec\.js$|a11y\.spec\.js$|perf\.spec\.js$|android-findings\.spec\.js$|[\\/]emulator[\\/]/
+      testIgnore: /visual\.spec\.js$|mobile\.spec\.js$|a11y(?:-[a-z-]+)?\.spec\.js$|perf\.spec\.js$|android-findings\.spec\.js$|[\\/]emulator[\\/]/
     },
     {
       name: "firefox",
       use: { ...devices["Desktop Firefox"] },
-      testIgnore: /visual\.spec\.js$|mobile\.spec\.js$|a11y\.spec\.js$|perf\.spec\.js$|android-findings\.spec\.js$|[\\/]emulator[\\/]/
+      // keyboard-journey runs on the chromium engine only (desktop chromium +
+      // mobile-android): Tab order to links/buttons is a per-engine preference.
+      testIgnore: /visual\.spec\.js$|mobile\.spec\.js$|a11y(?:-[a-z-]+)?\.spec\.js$|keyboard-journey\.spec\.js$|perf\.spec\.js$|android-findings\.spec\.js$|[\\/]emulator[\\/]/
     },
     {
       name: "webkit",
       use: { ...devices["Desktop Safari"] },
-      testIgnore: /visual\.spec\.js$|mobile\.spec\.js$|a11y\.spec\.js$|perf\.spec\.js$|android-findings\.spec\.js$|[\\/]emulator[\\/]/
+      // WebKit does not Tab to buttons and links unless the OS "full keyboard
+      // access" preference is on, so the keyboard journey is not run here.
+      testIgnore: /visual\.spec\.js$|mobile\.spec\.js$|a11y(?:-[a-z-]+)?\.spec\.js$|keyboard-journey\.spec\.js$|perf\.spec\.js$|android-findings\.spec\.js$|[\\/]emulator[\\/]/
     },
     // ---- perf budget — splash FCP/TTI and first-party JS+CSS bytes,
     // chromium only (Chrome's PerformanceNavigationTiming is the most
@@ -74,15 +78,17 @@ module.exports = defineConfig({
       testMatch: /perf\.spec\.js$/
     },
     // ---- accessibility — axe-core via @axe-core/playwright, chromium only.
-    // Runs against splash + privacy (en/fr/ja) + lobby + waiting room and
-    // asserts zero serious/critical WCAG 2.1 AA violations. Moderate /
-    // minor findings are surfaced as test annotations, not failures, so
-    // CI doesn't go red on the long-tail issues tracked in
+    // a11y.spec.js (splash, privacy, lobby, waiting room, room stages 0-2),
+    // a11y-states.spec.js (in-room states, dialogs, standalone pages,
+    // teaching lobby, dark room) and a11y-reduced-motion.spec.js. Asserts
+    // zero serious/critical WCAG 2.1 AA violations. Moderate / minor
+    // findings are surfaced as test annotations, not failures, so CI
+    // doesn't go red on the long-tail issues tracked in
     // docs/Third_session/PBL_platform/ARCHITECTURE/ACCESSIBILITY_AUDIT.md.
     {
       name: "a11y",
       use: { ...devices["Desktop Chrome"] },
-      testMatch: /a11y\.spec\.js$/
+      testMatch: /a11y(?:-[a-z-]+)?\.spec\.js$/
     },
     // ---- visual regression snapshots — chromium only for determinism ----
     {
@@ -94,12 +100,12 @@ module.exports = defineConfig({
     {
       name: "mobile-iphone",
       use: { ...devices["iPhone 14 Pro"] },
-      testMatch: /(?:mobile|privacy-identifier-notice|deep-link-session-override|lazy-locale-consent|survey-feedback|lobby-form-semantics|lobby-join-density|facilitator-profile|modb-role-objective|case-cluster-by-category|investigations-anytime|chart-tabs|modA-autoopen-steps|modA-rcol-progressive|modA-llm-stub|modA-triage|modA-chat-controls|modA-scenario-persona|modA-switchboard|modA-chat-per-slot|mayumi-session|modb-phase-flow|modb-exchange-answers|student-pdf|verify-page|splash-authored-scenarios|scenario-snapshot|scenario-author-coverage|mobile-bottom-tabbar|vote-tally-access|glossary-marker-tap|lang-reader|control-row-overflow|reference-toolbar|stage-ui-fixes|modab-2026-06-02-fixes|modab-role-sections|modb-improvements|live-leaderboard|admin-toolbar-declutter|close-abandoned-sessions|user-feedback|branched-format|branched-session-framing|room-header-collapse|wrapup-consolidation|moderation-ui|room-css-lazy|section-stage-labels|section-picker|splash-overflow|mixed-session-e2e|cross-module-gate|retention-notice|consent-transcript|create-form-authoring|admin-choice-tree|author-format-split|authoring-integrity|section-row-change|roleplay-authoring|roleplay-authored-e2e|section-session-identity|takehome-lazy|admin-lazy|answers-bucket-routing|org-session-e2e|i18n-placeholder-substitution|lobby-agenda-q1-dedupe|withdraw-consent-ui|data-rights-lazy|modA-chat-closed|modA-chat-wait|account-dialog|account-dialog-state|close-refused-message|account-ui-lazy|leave-rejoin-own-row|dashboard-after-room-visit|facilitator-answers-call)\.spec\.js$/
+      testMatch: /(?:mobile|privacy-identifier-notice|deep-link-session-override|lazy-locale-consent|survey-feedback|lobby-form-semantics|lobby-join-density|facilitator-profile|modb-role-objective|case-cluster-by-category|investigations-anytime|chart-tabs|modA-autoopen-steps|modA-rcol-progressive|modA-llm-stub|modA-triage|modA-chat-controls|modA-scenario-persona|modA-switchboard|modA-chat-per-slot|mayumi-session|modb-phase-flow|modb-exchange-answers|student-pdf|verify-page|splash-authored-scenarios|scenario-snapshot|scenario-author-coverage|mobile-bottom-tabbar|vote-tally-access|glossary-marker-tap|lang-reader|control-row-overflow|reference-toolbar|stage-ui-fixes|modab-2026-06-02-fixes|modab-role-sections|modb-improvements|live-leaderboard|admin-toolbar-declutter|close-abandoned-sessions|user-feedback|branched-format|branched-session-framing|room-header-collapse|wrapup-consolidation|moderation-ui|room-css-lazy|section-stage-labels|section-picker|splash-overflow|mixed-session-e2e|cross-module-gate|retention-notice|consent-transcript|create-form-authoring|admin-choice-tree|author-format-split|authoring-integrity|section-row-change|roleplay-authoring|roleplay-authored-e2e|section-session-identity|takehome-lazy|admin-lazy|answers-bucket-routing|org-session-e2e|i18n-placeholder-substitution|lobby-agenda-q1-dedupe|withdraw-consent-ui|data-rights-lazy|modA-chat-closed|modA-chat-wait|account-dialog|account-dialog-state|close-refused-message|account-ui-lazy|leave-rejoin-own-row|dashboard-after-room-visit|facilitator-answers-call|lti-launch-handoff|lti-completion-report|lti-arrival-status|session-password|teaching-mode).spec.js$/
     },
     {
       name: "mobile-ipad",
       use: { ...devices["iPad Pro 11"] },
-      testMatch: /(?:mobile|privacy-identifier-notice|deep-link-session-override|lazy-locale-consent|survey-feedback|lobby-form-semantics|lobby-join-density|facilitator-profile|modb-role-objective|case-cluster-by-category|investigations-anytime|chart-tabs|modA-autoopen-steps|modA-rcol-progressive|modA-llm-stub|modA-triage|modA-chat-controls|modA-scenario-persona|modA-switchboard|modA-chat-per-slot|mayumi-session|modb-phase-flow|modb-exchange-answers|student-pdf|verify-page|splash-authored-scenarios|scenario-snapshot|scenario-author-coverage|mobile-bottom-tabbar|vote-tally-access|glossary-marker-tap|lang-reader|control-row-overflow|reference-toolbar|stage-ui-fixes|modab-2026-06-02-fixes|modab-role-sections|modb-improvements|live-leaderboard|admin-toolbar-declutter|close-abandoned-sessions|user-feedback|branched-format|branched-session-framing|room-header-collapse|wrapup-consolidation|moderation-ui|room-css-lazy|section-stage-labels|section-picker|splash-overflow|mixed-session-e2e|cross-module-gate|retention-notice|consent-transcript|create-form-authoring|admin-choice-tree|author-format-split|authoring-integrity|section-row-change|roleplay-authoring|roleplay-authored-e2e|section-session-identity|takehome-lazy|admin-lazy|answers-bucket-routing|org-session-e2e|i18n-placeholder-substitution|lobby-agenda-q1-dedupe|withdraw-consent-ui|data-rights-lazy|modA-chat-closed|modA-chat-wait|account-dialog|account-dialog-state|close-refused-message|account-ui-lazy|leave-rejoin-own-row|dashboard-after-room-visit|facilitator-answers-call)\.spec\.js$/
+      testMatch: /(?:mobile|privacy-identifier-notice|deep-link-session-override|lazy-locale-consent|survey-feedback|lobby-form-semantics|lobby-join-density|facilitator-profile|modb-role-objective|case-cluster-by-category|investigations-anytime|chart-tabs|modA-autoopen-steps|modA-rcol-progressive|modA-llm-stub|modA-triage|modA-chat-controls|modA-scenario-persona|modA-switchboard|modA-chat-per-slot|mayumi-session|modb-phase-flow|modb-exchange-answers|student-pdf|verify-page|splash-authored-scenarios|scenario-snapshot|scenario-author-coverage|mobile-bottom-tabbar|vote-tally-access|glossary-marker-tap|lang-reader|control-row-overflow|reference-toolbar|stage-ui-fixes|modab-2026-06-02-fixes|modab-role-sections|modb-improvements|live-leaderboard|admin-toolbar-declutter|close-abandoned-sessions|user-feedback|branched-format|branched-session-framing|room-header-collapse|wrapup-consolidation|moderation-ui|room-css-lazy|section-stage-labels|section-picker|splash-overflow|mixed-session-e2e|cross-module-gate|retention-notice|consent-transcript|create-form-authoring|admin-choice-tree|author-format-split|authoring-integrity|section-row-change|roleplay-authoring|roleplay-authored-e2e|section-session-identity|takehome-lazy|admin-lazy|answers-bucket-routing|org-session-e2e|i18n-placeholder-substitution|lobby-agenda-q1-dedupe|withdraw-consent-ui|data-rights-lazy|modA-chat-closed|modA-chat-wait|account-dialog|account-dialog-state|close-refused-message|account-ui-lazy|leave-rejoin-own-row|dashboard-after-room-visit|facilitator-answers-call|lti-launch-handoff|lti-completion-report|lti-arrival-status|session-password|teaching-mode).spec.js$/
     },
     // Pixel 7 (Android Chrome) emulation pass — user feedback (Bug 3)
     // reported the Module A findings reveal was invisible on Android
@@ -110,7 +116,7 @@ module.exports = defineConfig({
     {
       name: "mobile-android",
       use: { ...devices["Pixel 7"] },
-      testMatch: /(?:android-findings|privacy-identifier-notice|deep-link-session-override|lazy-locale-consent|survey-feedback|lobby-form-semantics|lobby-join-density|facilitator-profile|modb-role-objective|case-cluster-by-category|investigations-anytime|chart-tabs|modA-autoopen-steps|modA-rcol-progressive|modA-llm-stub|modA-triage|modA-chat-controls|modA-scenario-persona|modA-switchboard|modA-chat-per-slot|mayumi-session|modb-phase-flow|modb-exchange-answers|student-pdf|verify-page|splash-authored-scenarios|scenario-snapshot|scenario-author-coverage|mobile-bottom-tabbar|vote-tally-access|glossary-marker-tap|lang-reader|control-row-overflow|reference-toolbar|stage-ui-fixes|modab-2026-06-02-fixes|modab-role-sections|modb-improvements|live-leaderboard|admin-toolbar-declutter|close-abandoned-sessions|user-feedback|branched-format|branched-session-framing|room-header-collapse|wrapup-consolidation|moderation-ui|room-css-lazy|section-stage-labels|section-picker|splash-overflow|mixed-session-e2e|cross-module-gate|retention-notice|consent-transcript|create-form-authoring|admin-choice-tree|author-format-split|authoring-integrity|section-row-change|roleplay-authoring|roleplay-authored-e2e|section-session-identity|takehome-lazy|admin-lazy|answers-bucket-routing|org-session-e2e|i18n-placeholder-substitution|lobby-agenda-q1-dedupe|withdraw-consent-ui|data-rights-lazy|modA-chat-closed|modA-chat-wait|account-dialog|account-dialog-state|close-refused-message|account-ui-lazy|leave-rejoin-own-row|dashboard-after-room-visit|facilitator-answers-call)\.spec\.js$/
+      testMatch: /(?:android-findings|keyboard-journey|privacy-identifier-notice|deep-link-session-override|lazy-locale-consent|survey-feedback|lobby-form-semantics|lobby-join-density|facilitator-profile|modb-role-objective|case-cluster-by-category|investigations-anytime|chart-tabs|modA-autoopen-steps|modA-rcol-progressive|modA-llm-stub|modA-triage|modA-chat-controls|modA-scenario-persona|modA-switchboard|modA-chat-per-slot|mayumi-session|modb-phase-flow|modb-exchange-answers|student-pdf|verify-page|splash-authored-scenarios|scenario-snapshot|scenario-author-coverage|mobile-bottom-tabbar|vote-tally-access|glossary-marker-tap|lang-reader|control-row-overflow|reference-toolbar|stage-ui-fixes|modab-2026-06-02-fixes|modab-role-sections|modb-improvements|live-leaderboard|admin-toolbar-declutter|close-abandoned-sessions|user-feedback|branched-format|branched-session-framing|room-header-collapse|wrapup-consolidation|moderation-ui|room-css-lazy|section-stage-labels|section-picker|splash-overflow|mixed-session-e2e|cross-module-gate|retention-notice|consent-transcript|create-form-authoring|admin-choice-tree|author-format-split|authoring-integrity|section-row-change|roleplay-authoring|roleplay-authored-e2e|section-session-identity|takehome-lazy|admin-lazy|answers-bucket-routing|org-session-e2e|i18n-placeholder-substitution|lobby-agenda-q1-dedupe|withdraw-consent-ui|data-rights-lazy|modA-chat-closed|modA-chat-wait|account-dialog|account-dialog-state|close-refused-message|account-ui-lazy|leave-rejoin-own-row|dashboard-after-room-visit|facilitator-answers-call|lti-launch-handoff|lti-completion-report|lti-arrival-status|session-password|teaching-mode).spec.js$/
     }
   ],
   // Auto-start the static server before the suite runs; auto-shut down after.

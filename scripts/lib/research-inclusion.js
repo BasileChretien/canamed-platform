@@ -158,16 +158,34 @@ function hasResearchConsent(poolEntry) {
   return !!(poolEntry && poolEntry.consent && poolEntry.consent.research === true);
 }
 
+/**
+ * Is this a session research may draw on at all? A session's `purpose` is
+ * fixed when it is created (database.rules.json): absent — every session from
+ * before the field — or "research" is a research session; "teaching" is a
+ * course activity, where nobody was asked for research consent and the join
+ * screen says the data is not exported for research. Fail-closed: any other
+ * value is not a research session either. Whatever a pool row of such a
+ * session says under `consent.research`, it is not an answer anybody gave.
+ */
+function isResearchSession(sess) {
+  const p = isObj(sess) && hasOwn(sess, "purpose") ? sess.purpose : undefined;
+  return p === undefined || p === null || p === "research";
+}
+
 function boundUid(sess, cid) {
   const m = isMap(sess && sess.clientMapping) ? sess.clientMapping : {};
   const u = hasOwn(m, cid) ? m[cid] : undefined;
   return typeof u === "string" && u.length > 0 ? u : null;
 }
 
-/** Is pool row `cid` an included participant (consent, bound, not withdrawn)? */
+/** Is pool row `cid` an included participant (a research session; consent,
+ *  bound, not withdrawn)? THE one gate: sessionHasConsent() and
+ *  participantSets() both go through it, so nothing below can include anybody
+ *  from a session that is not a research session. */
 function isIncluded(sess, cid) {
   const pool = isMap(sess && sess.pool) ? sess.pool : {};
-  return hasOwn(pool, cid) && hasResearchConsent(pool[cid]) && boundUid(sess, cid) !== null;
+  return isResearchSession(sess) && hasOwn(pool, cid) && hasResearchConsent(pool[cid]) &&
+    boundUid(sess, cid) !== null;
 }
 
 /** True if the session has at least one included participant. */
@@ -204,7 +222,7 @@ function participantSets(sess) {
   for (const cid of Object.keys(pool)) {
     if (isIncluded(s, cid)) { included.push(cid); continue; }
     excluded.push(cid);
-    if (hasResearchConsent(pool[cid])) unbound++;
+    if (isResearchSession(s) && hasResearchConsent(pool[cid])) unbound++;
   }
   const includedUids = new Set(included.map((cid) => boundUid(s, cid)));
   const excludedUids = new Set(excluded.map((cid) => boundUid(s, cid)).filter(Boolean));
@@ -376,6 +394,7 @@ module.exports = {
   selectIncluded,
   participantSets,
   isIncluded,
+  isResearchSession,
   sessionHasConsent,
   hasResearchConsent,
   normName,

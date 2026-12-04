@@ -1,62 +1,23 @@
-/* CaNaMED i18n — EN / FR / JA / ES / PT / DE / KO / ZH translations
- * across the workshop surfaces.
+/* CaNaMED i18n.
  *
- * The platform's primary audience is medical students from Caen (FR) and
- * Nagoya (JP). An all-English UI works for them in principle, but during
- * fast-moving roleplay segments cognitive load is high enough that the
- * native-language UI matters. This file ships English (the canonical
- * keys), French, Japanese, plus a second wave of languages added for
- * upcoming partnership outreach (Spanish, Brazilian Portuguese, German,
- * Korean, Simplified Mandarin Chinese) across:
- *
- *   Phase 1 (PR #27): splash, code-entry lobby, participant lobby,
- *                     waiting room
- *   Phase 2 (PR #49): stage labels (Welcome/Module A/Module B/Wrap-up),
- *                     Welcome screen, ethics grade-note, Call-facilitator
- *   Phase 3 (PR #51 + this PR):
- *                     wrap-up stage, session-ended screen, closed-banner,
- *                     admin dashboard buttons (Start/Advance/Download/End),
- *                     admin prefs (mute alerts, download error log),
- *                     Module B title, GDPR Art. 15 export, QR caption,
- *                     copy-link, session-clone affordances
- *
- * Still in English (deferred — JS-generated dynamic content needing a
- * deeper refactor):
- *   - Module A interactive case (findings log, decisions UI, scoring
- *     banners, country-compare card)
- *   - Module B roleplay instruction body text
- *   - Toast / celebration / penalty messages
+ * The interface is ENGLISH-ONLY: t() answers in English for every key except
+ * the consent, privacy and data-rights ones (LOCALIZED_PREFIXES below), which
+ * follow the participant's language. So <html lang> stays "en" and each of
+ * those nodes carries its own `lang` (WCAG 3.1.1 / 3.1.2).
  *
  * How it works:
- *   - Every translatable HTML node has data-i18n="key" (and optionally
- *     data-i18n-attr="attr" if the string is an attribute, e.g. placeholder).
+ *   - A translatable HTML node has data-i18n="key" (and data-i18n-attr="attr"
+ *     if the string is an attribute, e.g. placeholder).
  *   - applyI18n() iterates them all and rewrites text / attribute values.
  *   - Language detection (in priority order):
  *       1. localStorage.canamed_lang (sticky user choice)
  *       2. navigator.language prefix (fr → fr, ja → ja, otherwise en)
- *   - The header language switcher writes localStorage and re-applies.
+ *   - The language switcher writes localStorage and re-applies.
  *
- * Japanese strings: drafted by machine and then taken through a deeper
- * LLM polish pass focused on (a) consistent register — 丁寧語 for
- * student-facing copy, terser dashboard-verb style for admin chrome,
- * (b) more natural phrasing in the consent paragraphs and the
- * anti-coercion grade note, and (c) warmer closure on the
- * session-ended / closed-banner screens. Still NOT reviewed by a
- * native speaker — a final pass before a production cohort is
- * recommended, especially on the two consent strings
- * (`lobby.consent-workshop`, `lobby.consent-research`). Please send
- * corrections.
- *
- * Second-wave languages (es, pt, de, ko, zh): machine-drafted with the
- * same register conventions applied per language — neutral Latin
- * American Spanish (usted in legal copy), Brazilian Portuguese (você
- * form), Standard German Hochdeutsch (Sie, with DSGVO terminology in
- * the consent paragraphs), polite Korean -습니다 form for student-facing
- * copy and terser -다 verbs for admin chrome, and Simplified Mandarin
- * Chinese using mainland conventions and minimal modal particles in
- * legal copy. NOT YET reviewed by native speakers — please send
- * corrections, especially on `lobby.consent-workshop` and
- * `lobby.consent-research`.
+ * Japanese: machine-drafted, then an LLM polish pass (丁寧語 for
+ * student-facing copy); NOT reviewed by a native speaker. es, pt, de, ko, zh:
+ * machine-drafted, NOT YET reviewed. Corrections welcome, especially on
+ * `lobby.consent-workshop` and `lobby.consent-research`.
  */
 
 (function (root, factory) {
@@ -82,6 +43,14 @@
    * — every key MUST have an English entry. fr/ja are best-effort and
    * fall back to English when missing.
    * ============================================================ */
+  /* The controller prefilled until 2026-12, lower-cased. Reasoning:
+     tests/controller-notice.test.js. */
+  const LEGACY_CONTROLLER_PLAIN = [
+    "université de caen normandie × nagoya university",
+    "université de caen normandie × université de nagoya",
+    "カーン・ノルマンディー大学 × 名古屋大学"
+  ];
+
   const T = {
     en: {
       // language switcher labels (in their own language for clarity)
@@ -233,11 +202,11 @@
       // splash — create-session view (facilitator)
       "splash.create.title": "Create a CANAMED session",
       "splash.create.subtitle": "You will get a short code to share with your students. You become its facilitator (admin) — keep the password you set here to control it later.",
-      "splash.create.controller-label": "Data controller (your institution)",
+      "splash.create.controller-label": "Data controller for this session",
       "splash.create.controller-placeholder": "e.g. Université de Caen Normandie",
-      "splash.create.controller-hint": "Shown to participants as the organisation responsible for their data in this session.",
+      "splash.create.controller-hint": "Shown to participants as responsible for their data. Change it only if your institution runs this session as its own course activity.",
       "splash.create.controller-required": "Name the institution responsible for this session's data — participants are told who it is before they join.",
-      "lobby.privacy.controller-plain": "Université de Caen Normandie × Nagoya University",
+      "lobby.privacy.controller-plain": "Basile Chrétien (CaNaMED project)",
       "splash.create.name-label": "Your name",
       "splash.create.name-placeholder": "e.g. Dr Smith",
       "splash.create.workshop-label": "Workshop label",
@@ -333,11 +302,12 @@
       "lobby.consent-research": "I additionally consent to my contributions — my answers, the questions and examinations I choose and their order, my votes, my scores and my free-text — being recorded and linked to me (identifiably) for the CaNaMED education-research project (analysis and publication). Only the study facilitators see my identity; other participants do not. I understand that I can take part in the workshop without ticking this second box — refusing has no effect on my participation, my grades or my standing at my university.",
       "lobby.consent-transcript": "I additionally consent to the written transcript AND the audio/video recording of the video-conference sessions being kept and analysed for the CaNaMED study. The transcript is produced automatically by the video-conference tool (Microsoft Teams) and carries my name against each of my utterances; the recording of the session is kept as well, not only the transcript. Both are kept for 5 years after publication, with the same restricted access as the rest of the research dataset, and I can ask for them to be deleted at any time. No photograph is taken and I am not required to turn my camera on. I can take part in the workshop without ticking this third box, and without ticking the research box above — refusing has no effect on my participation, my grades or my standing at my university.",
       "lobby.consent-verification": "Your certificate of attendance is independently verifiable. A verification ID and QR code printed on it link — in a separate registry — to a one-way hash of your name and session, so that anyone you give BOTH the ID AND the name to can confirm, on a public CaNaMED page, that they match a genuine CaNaMED certificate. Your name is never published — the page only answers \"valid\" or \"no match\". The registry stores only the hash, for up to 5 years, and you can ask for your entry to be removed at any time (see section 18 of the privacy policy).",
-      "lobby.consent-version": "Notice version PIS v12 · 2026-10. Full ",
+      "lobby.consent-version": "Notice version PIS v13 · 2026-12. Full ",
       "lobby.consent-version-link": "privacy policy",
       "lobby.consent-version-suffix": ".",
       "lobby.consent-required-hint": "Please read the data-use notice and tick the consent box above to take part.",
       "lobby.consent-required-title": "Tick the workshop-consent box above to enable this button.",
+      "lobby.consent-teaching": "<strong>This session is a course activity.</strong> The platform records your first name or nickname, your university, what you type, your choices and your quiz answers. Your name and university are visible to everyone in the session; what you type, your choices and your answers are visible to your group and the facilitators. If the session includes the chat with a simulated patient, what you type there is also sent to that chat's processors: its own notice names them. This data is <strong>not used for research</strong> and is not exported for research. It is stored in the EU (Google Firebase, Belgium), deleted within 30 days of the session closing (within 90 days of its creation if it is never closed), and remains in backups for up to 90 days after that. If you download a certificate, a one-way hash of your name and session is kept in a verification registry for up to 5 years. The data controller for this session is {controllerName}: see the <a href=\"privacy.html\" data-i18n-href=\"privacy\" target=\"_blank\" rel=\"noopener\">privacy notice</a>. To exercise your rights (access, correction, deletion, restriction, objection, complaint), contact your facilitator or write to <a href=\"mailto:canamed-ethics@unicaen.fr\">canamed-ethics@unicaen.fr</a>. Notice version TEACH v3 · 2026-12.",
       "lobby.session-code-label": "Session code",
       "lobby.session-code-placeholder": "e.g. ABC-DEF",
       "lobby.name-required-hint": "Enter your name.",
@@ -381,7 +351,7 @@
       // legally meaningful emphasis survives translation. Author-controlled
       // content only — safe under CSP.
       "lobby.privacy.summary": "How your data is used (please read before joining)",
-      "lobby.privacy.controller-default": "The CaNaMED research team (<strong>Université de Caen Normandie × Nagoya University</strong>, joint controllers under GDPR Art. 26 / joint users under APPI Art. 27(5))",
+      "lobby.privacy.controller-default": "<strong>Basile Chrétien</strong>, the researcher who runs the CaNaMED project and this platform, and the data controller for this session,",
       "lobby.privacy.controller-named": "<strong>{name}</strong>, the data controller for this session,",
       "lobby.privacy.p1": "{controller} collects your first name or nickname, university, year of study and self-assessed English level. Your name is visible to everyone in your room and appears next to the points you contribute.",
       "lobby.privacy.p2": "The free-text answers you write may disclose health-related, religious or philosophical opinions about clinical scenarios — <strong>special-category data</strong> under GDPR Art. 9 and <strong>要配慮個人情報</strong> under APPI Art. 2(3). The optional second consent box below covers this.",
@@ -419,6 +389,11 @@
       "data-rights.withdraw-done": "Withdrawn. You are excluded from the research dataset and your deletion request is recorded.",
       "data-rights.withdraw-err": "Could not record your withdrawal — please try again, or contact the facilitator.",
       "data-rights.withdraw-err-auth": "Sign-in has not completed yet. Please try again in a moment.",
+      "data-rights.delete-btn": "Request deletion of my data",
+      "data-rights.delete-title": "Request deletion of your data?",
+      "data-rights.delete-confirm": "Your data from this session will be deleted. A person does that, so it is not instant, and backup copies expire on the schedule in section 8 of the privacy notice.",
+      "data-rights.delete-done": "Your deletion request is recorded.",
+      "data-rights.delete-err": "Could not record your request — please try again, or contact the facilitator.",
       "data-rights.export-btn": "Download my data (JSON) ⤓",
       "data-rights.err.no-session": "Join a session first — there's nothing to export yet.",
       "data-rights.err.not-ready": "The platform is still initialising. Please try again in a moment.",
@@ -1029,7 +1004,7 @@
   // v10s cover DISJOINT locale changes: a browser holding main's v10 would
   // never refetch and would miss the picker's strings entirely. The union
   // therefore needs a number neither side has used.
-  const LOCALE_VERSION = "v31";  // reset.btn{,-title} removed from fr/ja with the "Reset this room's case" control
+  const LOCALE_VERSION = "v33";  // controller-default names the operator, not the two universities
   const _localeLoads = {}; // lang -> Promise<table>; de-dupes concurrent loads
 
   function dispatchLangChange(lang) {
@@ -1123,17 +1098,21 @@
     }
     return false;
   }
+  /* The language a key is SHOWN in: English for the workshop UI; the
+     participant's language for the consent and data-rights surfaces only, and
+     only where that locale has the string. Otherwise English rather than the
+     key: fr/ja are complete and the parity test keeps them so; the second-wave
+     locales (es/pt/de/ko/zh) are best-effort, and for those an English consent
+     string is a real problem recorded in L7, but a smaller one than a raw key.
+     applyI18n() writes this on the node as `lang`. */
+  function langOf(key) {
+    const l = isLocalizedKey(key) ? getLang() : "en";
+    return (l !== "en" && T[l] && Object.prototype.hasOwnProperty.call(T[l], key)) ? l : "en";
+  }
   function t(key) {
-    /* English for the workshop UI; the participant's language for the consent
-       and data-rights surfaces only. */
-    const useLang = isLocalizedKey(key) ? getLang() : "en";
+    const useLang = langOf(key);
     let raw;
-    const table = (useLang !== "en" && T[useLang]) ? T[useLang] : null;
-    if (table && Object.prototype.hasOwnProperty.call(table, key)) raw = table[key];
-    /* Fall back to English rather than to the key. fr/ja are complete and the
-       parity test keeps them so; the second-wave locales (es/pt/de/ko/zh) are
-       best-effort, and for those an English consent string is a real problem
-       recorded in L7 — but it is a smaller one than rendering a raw key. */
+    if (useLang !== "en") raw = T[useLang][key];
     else if (Object.prototype.hasOwnProperty.call(T.en, key)) raw = T.en[key];
     else return key;  // last-ditch: return the key so a missing string is visible
     // R3 deep-i18n: substitute {cohortPair} from the active COHORTS via
@@ -1143,28 +1122,12 @@
     // template contains the placeholder) and gated on lib.js being
     // present so the existing tests/i18n.test.js direct-table reads
     // still pin the raw template form.
-    /* {controller} — WHO IS THE DATA CONTROLLER FOR THIS SESSION (Annex VI L1).
-       The join screen used to state as a fact that Caen and Nagoya are the joint
-       controllers of every session. Any signed-in facilitator can create one
-       (facilitatorGate is inert by default), so a session run by a third
-       institution told its participants the wrong controller at the moment of
-       collection.
-
-       ⚠️ THE WHOLE CLAUSE IS THE UNIT, not the institution name. Substituting
-       only the name produced "Universiteit Leiden, joint controllers under
-       GDPR Art. 26" — nonsense for a single institution, and still wrong about
-       the CaNaMED research team. So `controller-default` holds the sentence
-       opening exactly as it was, and `controller-named` is the phrasing used
-       when a session names its own.
-
-       ⚠️ ESCAPED, unlike {cohortPair}. That interpolates trusted config; this
-       interpolates a string a facilitator typed, into a key that reaches the
-       DOM through data-i18n-html — i.e. innerHTML. */
-    if (typeof raw === "string" && raw.indexOf("{controller}") >= 0) {
-      /* Annex VI L1. Substituted WITHOUT applyTemplate on purpose: that
-         helper lives in lib.js and its absence would leave a literal
-         "{controller}" in the sentence naming who is responsible for a
-         participant's data. Reasoning: tests/controller-notice.test.js. */
+    /* {controller} / {controllerName}: who is the data controller for THIS
+       session (Annex VI L1). The research notice takes a whole clause, the
+       teaching notice the name alone. A typed name is ESCAPED: both reach
+       innerHTML. Reasoning: tests/controller-notice.test.js. */
+    if (typeof raw === "string" && raw.indexOf("{controller") >= 0) {
+      /* Substituted WITHOUT applyTemplate on purpose (lib.js may be absent). */
       const dTable = (useLang !== "en" && T[useLang]) ? T[useLang] : T.en;
       const pick = (k) => (Object.prototype.hasOwnProperty.call(dTable, k)
         ? dTable[k] : T.en[k]) || "";
@@ -1174,8 +1137,7 @@
         (typeof window !== "undefined" && window && window.CANAMED_SESSION_CONTROLLER) ||
         (typeof global !== "undefined" && global && global.CANAMED_SESSION_CONTROLLER) || "";
       named = (typeof named === "string" ? named : "").trim();
-      /* A session naming the platform's own institutions keeps the
-         joint-controller clause and its Art. 26 / 27(5) citations. */
+      /* The prefilled default, old or new, gets the default clause. */
       /* Every language's plain form, not just the reader's: the value was
          typed by the FACILITATOR, who may have been in another language. */
       if (named) {
@@ -1188,18 +1150,20 @@
             break;
           }
         }
+        if (named && LEGACY_CONTROLLER_PLAIN.indexOf(lc) >= 0) named = "";
       }
       let clause;
+      let who;
       if (named) {
-        /* ESCAPED: p1 reaches innerHTML via data-i18n-html and this is a
-           string a facilitator typed. */
-        const safe = named.replace(/&/g, "&amp;").replace(/</g, "&lt;")
+        who = named.replace(/&/g, "&amp;").replace(/</g, "&lt;")
           .replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
-        clause = pick("lobby.privacy.controller-named").split("{name}").join(safe);
+        clause = pick("lobby.privacy.controller-named").split("{name}").join(who);
       } else {
+        who = pick("lobby.privacy.controller-plain");
         clause = pick("lobby.privacy.controller-default");
       }
-      raw = raw.split("{controller}").join(clause);
+      raw = raw.split("{controller}").join(clause)
+        .split("{controllerName}").join("<strong>" + who + "</strong>");
     }
     if (typeof raw === "string" && raw.indexOf("{cohortPair}") >= 0) {
       const tplFn = (typeof root !== "undefined" && root.applyTemplate) ||
@@ -1269,9 +1233,6 @@
       // rely on it (e.g. the lobby join-btn tooltip) can re-sync defensively.
       dispatchLangChange(lang);
       return Promise.resolve();
-    }
-    if (typeof document !== "undefined" && document.documentElement) {
-      document.documentElement.setAttribute("lang", lang);
     }
     if (lang === "en" || hasTable(lang)) {
       // Locale already in memory — swap synchronously, no flash.
@@ -1355,11 +1316,16 @@
   function applyI18n(root) {
     if (typeof document === "undefined") return;
     const scope = root || document;
+    /* A node whose string follows the participant's language says which one. */
+    const mark = (node, key) => {
+      if (isLocalizedKey(key)) node.setAttribute("lang", langOf(key));
+    };
     // text content
     scope.querySelectorAll("[data-i18n]").forEach(node => {
       const key = node.getAttribute("data-i18n");
       const attr = node.getAttribute("data-i18n-attr");
       const value = t(key);
+      mark(node, key);
       if (attr) node.setAttribute(attr, value);
       else if (node.hasAttribute("data-i18n-html")) _setHTML(node, value);
       else node.textContent = value;
@@ -1380,6 +1346,7 @@
     scope.querySelectorAll("[data-i18n-html]").forEach(node => {
       const key = node.getAttribute("data-i18n-html");
       if (!key) return;  // flag form — already handled in the data-i18n loop
+      mark(node, key);
       // eslint-disable-next-line no-unsanitized/property
       _setHTML(node, t(key));
     });
@@ -1450,9 +1417,6 @@
     }
     const init = () => {
       _currentLang = detectLang();
-      if (document.documentElement) {
-        document.documentElement.setAttribute("lang", _currentLang);
-      }
       if (_currentLang === "en" || hasTable(_currentLang)) {
         applyI18n();
       } else {
@@ -1470,5 +1434,5 @@
   }
 
   return { t, getLang, setLang, applyI18n, localizedHref, ensureLang, register, SUPPORTED, _T: T,
-           LOCALIZED_PREFIXES, isLocalizedKey };
+           LOCALIZED_PREFIXES, isLocalizedKey, langOf };
 });

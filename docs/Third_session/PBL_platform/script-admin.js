@@ -88,10 +88,48 @@ function minsSinceStored(ts) {
   return ts ? Math.floor((serverNow() - ts) / 60000) : null;
 }
 
+/* The research exports and the e-mail roster belong to RESEARCH sessions.
+   In a teaching session (a course activity: nobody was asked for research
+   consent) and in a session whose purpose could not be read, the three
+   controls are disabled and one line says why. The generators in
+   admin-tools.js refuse on their own as well: this is what the facilitator
+   sees, not the gate. `typeof`: a shell cached before the purpose existed can
+   still load this chunk, and there nothing can be shown to be a research
+   session. */
+const RESEARCH_EXPORT_IDS = ["admin-research-btn", "admin-research-csv-btn", "admin-roster-btn"];
+function paintResearchExports() {
+  const purpose = (typeof sessionPurpose === "string") ? sessionPurpose : "";
+  const ok = purpose === "research";
+  RESEARCH_EXPORT_IDS.forEach(id => {
+    const btn = el(id);
+    if (btn) btn.disabled = !ok;
+  });
+  const why = el("admin-research-off");
+  if (!why) return;
+  why.hidden = ok;
+  why.textContent = ok ? "" : (purpose === "teaching"
+    ? "Course activity: this session's data is not used or exported for research, " +
+      "so the research exports and the e-mail roster are off."
+    : "This session's type could not be read, so the research exports and the " +
+      "e-mail roster are off. Reload the page to try again.");
+}
+
 function enterAdminApp() {
   try { CanamedLoader.ensureAdminStyles().catch(function(){}); } catch (e) {}
   el("lobby").classList.add("hidden");
   el("admin-app").classList.remove("hidden");
+  /* Read the purpose again now that this facilitator is a member of the
+     session: the read made on the way in runs before the membership claim.
+     A purpose never changes, so one already known (set on the way in) is kept
+     unless this read says "teaching": a failed read (false), and the null that
+     both an absent purpose and a refused probe give, do not unlearn it. */
+  paintResearchExports();
+  if (typeof readSessionPurpose === "function" && db && sessionNum) {
+    readSessionPurpose(sessionNum, 2).then(v => {
+      if (v === "teaching" || !sessionPurpose) setSessionPurpose(v);
+      paintResearchExports();
+    });
+  }
   el("admin-mode-line").textContent =
     (role === "superadmin" ? "Super admin" : "Admin") + " · Session " + sessionNum +
     " · " + myName + (MODE === "local" ? "  (local test mode)" : "");
@@ -313,6 +351,9 @@ function enterAdminApp() {
     const targetSession = (el("change-session-input").value || "").trim()
       .replace(/[^a-zA-Z0-9_-]/g, "");
     if (!np || !targetSession) return;
+    /* The same rule as at creation (lib.js): a password being SET is long. */
+    const passErr = sessionPassError(np);
+    if (passErr) { alert(passErr); return; }
     const recoveryEl = el("change-recovery-input");
     // Normalise (trim + lowercase) — the recovery alphabet is lowercase.
     const recoveryCode = recoveryEl ? (recoveryEl.value || "").trim().toLowerCase() : "";
@@ -420,6 +461,26 @@ function checkCallAlerts() {
   document.title = n > 0 ? "(" + n + ") " + baseTitle : baseTitle;
 }
 
+let refConsents = null;
+/* The collection read was refused (tests/consent-record.test.js): by rights,
+   or by deployed rules that predate consents/? Our own bound id's record is
+   readable under the new rules, refused under the old. */
+function consentRefused() {
+  const uid = currentUser && currentUser.uid;
+  window._consentRefusal = "unknown";
+  return Promise.all([db.ref(sPath("clientMapping/" + clientId)).once("value"),
+    db.ref(sPath("creatorUid")).once("value")]).then(([m, c]) => {
+    if (!uid || m.val() !== uid) return;
+    return db.ref(consentBasePath(sessionNum) + "/" + clientId).once("value").then(() => {
+      window._consentRefusal = (c.val() !== uid && !window._adminProof) ? "legacy" : "rights";
+    }, e => {
+      if (!/permission/i.test(String(e && (e.code || e.message)))) return;
+      window._consentRefusal = "rules";
+      window._consentByCid = {};
+      toast("This site's database rules are behind the app: consent is read from the session records.");
+    });
+  }).catch(() => {});
+}
 function startAdmin() {
   // Reset the sticky-presence view (otherwise an admin re-entering the
   // dashboard after switching sessions would see students from the
@@ -440,6 +501,13 @@ function startAdmin() {
   refCertIds = db.ref(certIdBasePath(sessionNum));
   refCertIds.on("value", function (snap) { window._certIdByCid = snap.val() || {}; },
     function () { /* read denied → leave the map empty */ });
+  // Consent records (admin-only read): null = loading, false = refused; the
+  // research exports and the archive wait or refuse on either.
+  window._consentByCid = null;
+  if (refConsents) refConsents.off();
+  refConsents = db.ref(consentBasePath(sessionNum));
+  refConsents.on("value", function (snap) { window._consentByCid = snap.val() || {}; },
+    function () { window._consentByCid = false; consentRefused(); });
   refTeams = db.ref(sPath("teamsLink"));
   refQuiz = db.ref(sPath("questionnaireLink"));
   refPreQuiz = db.ref(sPath("preQuestionnaireLink"));
@@ -761,9 +829,10 @@ function renderPrestart() {
     .sort((a, b) => (a.entry.name || "").localeCompare(b.entry.name || ""))
     .forEach(({ cid, entry, seen }) => {
       const status = adminPresenceStatus(cid);
+      /* A teaching session's rows carry no year and no English level. */
       const chip = makeChip(entry.name,
-        entry.name + "  ·  " + entry.university +
-        "  ·  Year " + entry.year + "  ·  English " + entry.english,
+        [entry.name, entry.university, entry.year && "Year " + entry.year,
+          entry.english && "English " + entry.english].filter(Boolean).join("  ·  "),
         "prestart-person prestart-person-" + status);
       // Status dot — colour-coded by online/blip/gone state.
       const dot = document.createElement("span");
@@ -2084,11 +2153,23 @@ function backToDashboard() {
    review their team's work, but the social signal is unambiguous - the
    facilitator has ended the workshop, and the full record is in the
    facilitator's downloads folder. */
-function closeSession() {
+/* The archive folds in the consent records (startAdmin: null = loading, false
+   = refused): wait for them, and ask before an archive without them. */
+function consentRecordsForArchive() {
+  const recs = window._consentByCid;
+  if (recs === null) { toast("Consent records are still loading: try again in a moment."); return Promise.resolve(false); }
+  return recs !== false ? Promise.resolve(true) : canamedConfirm({
+    title: "Consent records could not be read",
+    message: "This archive will hold only consent recorded in pool rows. Continue anyway?",
+    okLabel: "Continue without them", danger: true
+  });
+}
+function closeSession(checked) {
   if (!sessionNum || !db) {
     alert("No session loaded — nothing to close.");
     return;
   }
+  if (checked !== true) return void consentRecordsForArchive().then(ok => { if (ok) closeSession(true); });
   const btn = el("admin-close-btn");
   const orig = btn && btn.textContent;
   const resetBtn = (text) => {
@@ -2132,6 +2213,15 @@ function closeSession() {
     .then(result => {
       if (!result || result.cancelled) return null;
       const tree = result.tree;
+      // Consent records live outside the session tree: back into each pool
+      // row, as the archive has always carried them (effectiveConsent, lib.js).
+      const recs = window._consentByCid || {};
+      Object.keys(tree.pool || {}).forEach(cid => {
+        const row = tree.pool[cid];
+        if (row && typeof row === "object" && Object.prototype.hasOwnProperty.call(recs, cid)) {
+          row.consent = effectiveConsent(row.consent, recs[cid]);
+        }
+      });
       // strip the password hash from the archive
       if (tree.adminPasswordHash) delete tree.adminPasswordHash;
       // …and a leftover of the old reset flag: it held the recovery code.

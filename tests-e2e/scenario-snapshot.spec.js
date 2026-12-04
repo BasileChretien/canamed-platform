@@ -95,7 +95,7 @@ async function openCreate(page) {
 async function submitCreate(page) {
   await page.locator("#splash-create-name").fill("Snap Fac");
   await page.locator("#splash-create-label").fill("snapshot-test");
-  await page.locator("#splash-create-pass").fill("snap-pw");
+  await page.locator("#splash-create-pass").fill("snap-pw-long");
   await page.locator("#splash-create-submit").click();
   const codeNode = page.locator("#splash-shown-code");
   await expect(codeNode).toHaveText(/^[A-Z0-9]{3}-[A-Z0-9]{3}$/i, { timeout: 20_000 });

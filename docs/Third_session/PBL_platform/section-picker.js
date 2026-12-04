@@ -524,7 +524,26 @@ function addSectionPick(id) {
   renderSectionPick();
   return true;
 }
+/* The create form's SESSION PASSWORD. Here because this is the one lazy chunk
+   the create view loads, and wireSectionPicker() runs every time that view
+   opens: none of it costs the front page a byte. The generator and the rule
+   for a typed password are in lib.js (generateSessionPass, sessionPassError).
+   A generated password is shown in clear, since the facilitator has to copy
+   it; whatever they type or paste themselves is masked again. */
+function wireCreatePass() {
+  const inp = el("splash-create-pass");
+  const btn = el("splash-create-pass-gen");
+  if (!inp || !btn || typeof generateSessionPass !== "function") return;
+  const suggest = () => { inp.type = "text"; inp.value = generateSessionPass(); };
+  if (!btn._wired) {
+    btn._wired = true;
+    btn.addEventListener("click", () => { suggest(); inp.focus(); inp.select(); });
+    inp.addEventListener("input", () => { inp.type = "password"; });
+  }
+  if (!inp.value) suggest();
+}
 function wireSectionPicker() {
+  wireCreatePass();
   wireCasePicker();
   const btn = el("splash-section-add-btn");
   if (!btn || btn._wired) return;

@@ -105,7 +105,7 @@ test.describe("mobile splash usability", () => {
     await page.locator("#splash-go-create").click();
     await page.locator("#splash-create-name").fill("E2E Fac");
     await page.locator("#splash-create-label").fill("R2-36 run");
-    await page.locator("#splash-create-pass").fill("e2e-pw");
+    await page.locator("#splash-create-pass").fill("e2e-pw-long-enough");
     await page.locator("#splash-create-submit").click();
     const codeNode = page.locator("#splash-shown-code");
     await expect(codeNode).toHaveText(/^[A-Z0-9]{3}-[A-Z0-9]{3}$/i, { timeout: 10_000 });
@@ -148,7 +148,7 @@ test.describe("mobile splash usability", () => {
     await page.locator("#splash-go-create").click();
     await page.locator("#splash-create-name").fill("E2E Fac");
     await page.locator("#splash-create-label").fill("R2-37 run");
-    await page.locator("#splash-create-pass").fill("e2e-pw");
+    await page.locator("#splash-create-pass").fill("e2e-pw-long-enough");
     await page.locator("#splash-create-submit").click();
     const codeNode = page.locator("#splash-shown-code");
     await expect(codeNode).toHaveText(/^[A-Z0-9]{3}-[A-Z0-9]{3}$/i, { timeout: 10_000 });

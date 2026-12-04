@@ -481,7 +481,7 @@ input, select, textarea { font-size: 16px; }
 /* ---------- findings ---------- */
 .count {
   background: var(--primary);
-  color: #fff;
+  color: var(--on-primary);
   font-size: 0.78rem;
   font-weight: 600;
   border-radius: var(--r-pill);
@@ -686,7 +686,7 @@ input, select, textarea { font-size: 16px; }
 }
 .gsp-step.is-current {
   background: var(--primary);
-  color: #fff;
+  color: var(--on-primary);
 }
 .gsp-step.is-current .gsp-num {
   background: #fff;
@@ -793,7 +793,7 @@ input, select, textarea { font-size: 16px; }
 }
 .next-step-actions button {
   background: var(--primary);
-  color: #fff;
+  color: var(--on-primary);
   border: none;
   border-radius: var(--r-pill);
   padding: 7px 14px;
@@ -1284,7 +1284,7 @@ body[data-observer="1"] #modB-next-step {
 .hypothesis-add button {
   flex: 0 0 auto;
   background: var(--primary);
-  color: #fff;
+  color: var(--on-primary);
   border: none;
   border-radius: var(--r-pill);
   padding: 7px 14px;
@@ -2142,7 +2142,7 @@ h2, h3 { text-wrap: balance; }
   }
   /* no looping background motion - vestibular safety */
   .hero-aside::after, .stage-wait:not(:empty), .call-btn.pending,
-  .lb-bar span::after, .motif-drift {
+  .lb-bar span::after, .motif-drift, .brand-mark * {
     animation: none !important;
   }
   /* one-shot enters become a short, still cross-fade */
@@ -2512,7 +2512,7 @@ h2, h3 { text-wrap: balance; }
     font-size: 0.62rem;
     font-weight: 800;
     font-variant-numeric: tabular-nums;
-    color: #fff;
+    color: var(--on-primary);
     background: var(--primary);
     border-radius: var(--r-pill);
     line-height: 1.35em;
@@ -2965,7 +2965,7 @@ body.locked > footer { display: none !important; }
   font: inherit;
   font-weight: 700;
   font-size: 0.95rem;
-  color: #fff;
+  color: var(--on-primary);
   background: var(--primary);
   border: none;
   padding: 11px 18px;
@@ -3036,7 +3036,7 @@ body.locked > footer { display: none !important; }
   transition: background var(--dur-base, .18s) var(--ease-out, ease),
               color var(--dur-base, .18s) var(--ease-out, ease);
 }
-#splash-copy-code:hover { background: var(--primary); color: #fff; }
+#splash-copy-code:hover { background: var(--primary); color: var(--on-primary); }
 .splash-ok { color: var(--ok); margin-right: 6px; }
 
 /* D21 — one-time recovery code block on the created-success view. Amber
@@ -3327,7 +3327,7 @@ body.session-ended-shown { overflow: hidden; }
   font: inherit;
   font-weight: 700;
   font-size: 0.95rem;
-  color: #fff;
+  color: var(--on-primary);
   background: var(--primary);
   border: none;
   border-radius: var(--r-pill);
@@ -3354,7 +3354,7 @@ body.session-ended-shown { overflow: hidden; }
   font: inherit;
   font-weight: 700;
   font-size: 0.92rem;
-  color: #fff;
+  color: var(--on-primary);
   background: var(--primary);
   border: none;
   border-radius: var(--r-pill);
@@ -3606,7 +3606,7 @@ body.session-ended-shown { overflow: hidden; }
   width: 26px; height: 26px;
   border-radius: 50%;
   background: var(--primary);
-  color: #fff;
+  color: var(--on-primary);
   font-weight: 800;
   font-size: 0.78rem;
   flex: 0 0 26px;
@@ -3716,9 +3716,9 @@ body.session-ended-shown { overflow: hidden; }
   border-radius: var(--r-pill);
   cursor: pointer;
 }
-.account-actions button:hover { background: var(--primary); color: #fff; }
+.account-actions button:hover { background: var(--primary); color: var(--on-primary); }
 .account-actions #account-save-btn {
-  color: #fff;
+  color: var(--on-primary);
   background: var(--primary);
   border-color: var(--primary);
 }
@@ -3825,7 +3825,9 @@ body.session-ended-shown { overflow: hidden; }
   font-size: 0.78rem;
   color: var(--muted);
 }
-.consent-version a { color: var(--primary); }
+.consent-version a, .teaching-notice a { color: var(--primary); }
+/* The notice a teaching session shows in place of the boxes: sized like them. */
+.teaching-notice p { margin: 0; font-size: 0.92rem; line-height: 1.5; }
 
 /* --- anti-coercion / fairness banner on the Welcome stage --- */
 .grade-note {

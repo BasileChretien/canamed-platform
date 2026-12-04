@@ -458,7 +458,7 @@ test("a session with no controller cannot be given one by a stranger", async ({ 
   const seen = await joinScreen(s.page);
   expect(seen.notice).not.toContain(FALSE_CONTROLLER);
   expect(seen.notice, "the default clause, as for every session with no controller")
-    .toContain("joint controllers");
+    .toContain("Basile Chrétien");
 
   await s.ctx.close();
 });

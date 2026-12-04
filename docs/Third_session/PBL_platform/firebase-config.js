@@ -127,3 +127,9 @@ window.CANAMED_LLM_PROXY = {
   // and the HF token never reaching the browser.
   acknowledgeUnsafe: true
 };
+
+/* LTI gateway (Scaleway fr-par, deployed 2026-12-03); null = off. Its origin
+ * is in both CSPs; see lti-complete.js. */
+window.CANAMED_LTI_GATEWAY = {
+  url: "https://canameddmpevud1-ltigateway.functions.fnc.fr-par.scw.cloud"
+};

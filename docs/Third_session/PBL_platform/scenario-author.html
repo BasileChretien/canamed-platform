@@ -363,10 +363,11 @@
 
     <!-- ============= Live JSON preview ============= -->
     <section class="author-section">
-      <h2>Live JSON preview</h2>
+      <h2 id="json-preview-title">Live JSON preview</h2>
       <p class="field-hint">Updated on every change. The <strong>Copy</strong> button wraps
         this in <code>window.CANAMED_SCENARIOS["id"] = { &hellip; };</code>.</p>
-      <textarea id="json-preview" class="json-preview" spellcheck="false" readonly></textarea>
+      <textarea id="json-preview" class="json-preview" spellcheck="false" readonly
+                aria-labelledby="json-preview-title"></textarea>
     </section>
 
     <!-- ============= Load-JSON modal ============= -->

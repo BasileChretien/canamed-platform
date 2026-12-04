@@ -43,7 +43,7 @@ async function createSession(page) {
   }
   await expect(page.locator("#splash-section-list .splash-section-row")).toHaveCount(6);
   await page.locator("#splash-create-name").fill("Mayumi Tutor");
-  await page.locator("#splash-create-pass").fill("mayumi-pw");
+  await page.locator("#splash-create-pass").fill("mayumi-pw-long");
   await page.locator("#splash-create-submit").click();
   const codeNode = page.locator("#splash-shown-code");
   await expect(codeNode).toHaveText(/^[A-Z0-9]{3}-[A-Z0-9]{3}$/i, { timeout: 10_000 });

@@ -96,6 +96,24 @@
     return (out.sessionNum && out.name) ? out : null;
   }
 
+  // A session's stored purpose: absent = "research"; "" = unreadable
+  // (tests/teaching-mode.test.js).
+  function sessionPurposeOf(v) {
+    return (v == null || v === "research") ? "research" : (v === "teaching" ? v : "");
+  }
+
+  // Record vs pool row: see tests/consent-record.test.js.
+  function effectiveConsent(row, rec) {
+    const ok = x => !!x && typeof x === "object" && !Array.isArray(x);
+    if (!ok(rec) || !ok(row)) return ok(rec) ? rec : ok(row) ? row : null;
+    const out = Object.assign({}, row, rec);
+    ["workshop", "research", "transcript", "verification"].forEach(k => {
+      const v = [row, rec].filter(c => k in c);
+      if (v.length) out[k] = v.every(c => c[k] === true);
+    });
+    return out;
+  }
+
   // ---------------------------------------------------------------
   // entriesSorted
   // ---------------------------------------------------------------
@@ -662,57 +680,52 @@
   }
 
   // ---------------------------------------------------------------
-  // generateSessionCode
+  // generateSessionCode / generateRecoveryCode / generateSessionPass
   // ---------------------------------------------------------------
-  // A short, easy-to-read code from a 31-char alphabet (skips visually
-  // ambiguous chars i/l/o/0/1). Formatted "abc-def". 31^6 ≈ 887M.
-  // Uses crypto.getRandomValues with modulo-bias rejection so codes
-  // cannot be predicted from PRNG state.
-  function generateSessionCode() {
+  // One construction for all three: n characters from a 31-char alphabet
+  // (no i/l/o/0/1), drawn with crypto.getRandomValues and modulo-bias
+  // rejection, in dash-separated groups of g.
+  function _code(n, g) {
     const alphabet = "abcdefghjkmnpqrstuvwxyz23456789";
     const cutoff = Math.floor(256 / alphabet.length) * alphabet.length;
     const chars = [];
-    while (chars.length < 6) {
-      const buf = new Uint8Array(6 - chars.length);
+    while (chars.length < n) {
+      const buf = new Uint8Array(n - chars.length);
       crypto.getRandomValues(buf);
-      for (let i = 0; i < buf.length && chars.length < 6; i++) {
+      for (let i = 0; i < buf.length && chars.length < n; i++) {
         if (buf[i] < cutoff) chars.push(alphabet[buf[i] % alphabet.length]);
       }
     }
-    const s = chars.join("");
-    return s.slice(0, 3) + "-" + s.slice(3);
+    return chars.join("").replace(new RegExp(".{" + g + "}(?=.)", "g"), "$&-");
   }
-
-  // ---------------------------------------------------------------
-  // generateRecoveryCode
-  // ---------------------------------------------------------------
-  // A one-time per-session SECRET shown to the facilitator at creation
-  // time and never again (it is stored under the unreadable top-level
-  // /recovery subtree, so no client can read it back). Possession of
-  // this code is the ONLY way to overwrite a forgotten admin password:
-  // the database rules require the code written with the reset flag
-  // to equal /recovery/.../code before adminPasswordHash may be replaced.
-  //
-  // Same construction as generateSessionCode (crypto.getRandomValues +
-  // modulo-bias rejection over the unambiguous 31-char alphabet), but
-  // 12 characters formatted as "xxxx-xxxx-xxxx" (14 incl. dashes — well
-  // within the rule's 8..60-char bound). 31^12 ≈ 7.9e17 ≈ 59.5 bits of
-  // entropy — a value an attacker cannot feasibly guess inside the 30 s
-  // overwrite window the rule allows, and far stronger than the 6-char
-  // session code (which is NOT a secret — it is read aloud to a room).
-  function generateRecoveryCode() {
-    const alphabet = "abcdefghjkmnpqrstuvwxyz23456789";
-    const cutoff = Math.floor(256 / alphabet.length) * alphabet.length;
-    const chars = [];
-    while (chars.length < 12) {
-      const buf = new Uint8Array(12 - chars.length);
-      crypto.getRandomValues(buf);
-      for (let i = 0; i < buf.length && chars.length < 12; i++) {
-        if (buf[i] < cutoff) chars.push(alphabet[buf[i] % alphabet.length]);
-      }
+  // "abc-def", 31^6 ≈ 887M. Read aloud to a room: NOT a secret.
+  function generateSessionCode() { return _code(6, 3); }
+  // "xxxx-xxxx-xxxx", 31^12 ≈ 59.5 bits (the rule bounds it to 8..60 chars).
+  // Shown once at creation and stored where no client can read it; the rules
+  // require it before a forgotten admin password may be replaced.
+  function generateRecoveryCode() { return _code(12, 4); }
+  // "xxxx-xxxx-xxxx-xxxx", 31^16 ≈ 79 bits: the session password offered on
+  // the create form. The rules cannot limit guesses (an attacker mints
+  // anonymous uids at will), so the password's strength is the defence.
+  // Redrawn on the draw (~1 in 10^12) the rule below refuses; a random source
+  // that keeps failing it is broken, and gets no password.
+  function generateSessionPass() {
+    for (let i = 0; i < 9; i++) {
+      const p = _code(16, 4);
+      if (!sessionPassError(p)) return p;
     }
-    const s = chars.join("");
-    return s.slice(0, 4) + "-" + s.slice(4, 8) + "-" + s.slice(8, 12);
+    throw new Error("random source failed");
+  }
+  // The rule for a session password being SET; "" or what is wrong. Not for
+  // one being entered (older sessions), and not trimmed: entry hashes what is
+  // typed. The reasons: tests/session-password.test.js.
+  const SESSION_PASS_MIN = 12;
+  function sessionPassError(pass) {
+    const p = String(pass == null ? "" : pass), c = Array.from(p);
+    const m = p !== p.trim() ? "cannot start or end with a space"
+      : c.length < SESSION_PASS_MIN ? "needs at least 12 characters"
+      : new Set(c).size < 5 ? "needs at least 5 different characters" : "";
+    return m && "A session password " + m + ".";
   }
 
   // ---------------------------------------------------------------
@@ -788,12 +801,111 @@
   function serverNow() { return Date.now() + serverOffset; }
 
   // ---------------------------------------------------------------
+  // readLtiHandoff
+  // ---------------------------------------------------------------
+  // LMS launch fragment: #lti=<ticket>[&ltig=<grant>], two JWTs nothing here
+  // can verify, so every field is an untrusted HINT. One is read only when its
+  // type, version and expiry are right and its code is the ?s= one (canonical
+  // form). Returns { present, hint: { role, name } | null, grant, problem };
+  // never throws (tests/lti-handoff.test.js).
+  const LTI_FRAGMENT_MAX = 16384;
+  const LTI_TOKEN_MAX = 4096;
+  const LTI_NAME_MAX = 40;
+  const LTI_GRANT_PREFIX = "canamed_lti_grant:";
+  const LTI_JWT_RE = /^[A-Za-z0-9_-]+\.([A-Za-z0-9_-]+)\.[A-Za-z0-9_-]+$/;
+
+  function ltiPayload(token) {
+    if (typeof token !== "string" || token.length > LTI_TOKEN_MAX) return null;
+    const m = LTI_JWT_RE.exec(token);
+    if (!m) return null;
+    try {
+      const bin = atob(m[1].replace(/-/g, "+").replace(/_/g, "/"));
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      // UTF-8, and strictly: atob alone would turn a Japanese name into noise.
+      const obj = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+      return (obj && typeof obj === "object" && !Array.isArray(obj)) ? obj : null;
+    } catch (e) { return null; }
+  }
+
+  // "abcdef" and "abc-def" are one code, as on the splash.
+  function ltiCanonCode(raw) {
+    const c = sanitizeCode(raw);
+    return /^[a-z0-9]{6}$/.test(c) ? c.slice(0, 3) + "-" + c.slice(3) : c;
+  }
+
+  function ltiCleanName(raw) {
+    if (typeof raw !== "string") return "";
+    let out = "";
+    for (const ch of raw.replace(/[\p{Cc}\p{Cf}]/gu, "").trim()) {
+      const cp = ch.codePointAt(0);
+      if (cp >= 0xd800 && cp <= 0xdfff) continue;          // lone surrogate
+      if (out.length + ch.length > LTI_NAME_MAX) break;
+      out += ch;
+    }
+    return out.trim();
+  }
+
+  // The payload, or "expired" | "unreadable".
+  function ltiPayloadFor(token, typ, code, nowMs) {
+    const p = ltiPayload(token);
+    if (!p || p.typ !== typ || p.v !== 1 || typeof p.exp !== "number" || !isFinite(p.exp) ||
+      typeof p.code !== "string" || ltiCanonCode(p.code) !== code) return "unreadable";
+    return p.exp * 1000 <= nowMs ? "expired" : p;
+  }
+
+  function readLtiHandoff(fragment, linkCode, nowMs) {
+    const out = { present: false, hint: null, grant: "", problem: "" };
+    try {
+      if (typeof fragment !== "string") return out;
+      const parts = fragment.replace(/^#/, "").split("&");
+      const found = {};
+      parts.forEach(part => {
+        const eq = part.indexOf("=");
+        const key = eq < 0 ? "" : part.slice(0, eq);
+        if ((key === "lti" || key === "ltig") && !(key in found)) found[key] = part.slice(eq + 1);
+      });
+      out.present = ("lti" in found) || ("ltig" in found);
+      if (!out.present) return out;
+      out.problem = "unreadable";
+      const code = (typeof linkCode === "string") ? ltiCanonCode(linkCode) : "";
+      if (!code || fragment.length > LTI_FRAGMENT_MAX) return out;
+      const now = (typeof nowMs === "number" && isFinite(nowMs)) ? nowMs : serverNow();
+      const t = ltiPayloadFor(found.lti, "lti-launch", code, now);
+      const g = ltiPayloadFor(found.ltig, "lti-grant", code, now);
+      if (typeof t === "object") {
+        out.hint = {
+          role: t.role === "facilitator" ? "facilitator" : "student",
+          name: ltiCleanName(t.name)
+        };
+      }
+      if (typeof g === "object") out.grant = found.ltig;
+      out.problem = ("ltig" in found) ? (out.grant ? "" : g) : (out.hint ? "" : t);
+    } catch (e) { out.hint = null; out.grant = ""; out.problem = "unreadable"; }
+    return out;
+  }
+
+  // The sessionStorage key that holds the grant of ONE session, "" for no code.
+  function ltiGrantKey(code) {
+    const c = sanitizeCode(code);
+    return c ? LTI_GRANT_PREFIX + c : "";
+  }
+
+  // What the LTI gateway's answer to a completion report means.
+  function ltiCompletionStep(http, status) {
+    if (http === 200 && status === "reported") return "reported";
+    return (http === 400 || http === 401 || http === 403 || http === 413) ? "refused" : "retry";
+  }
+
+  // ---------------------------------------------------------------
   // exports
   // ---------------------------------------------------------------
   return {
     safeHref: safeHref,
     sanitizeCode: sanitizeCode,
     sanitizeResume: sanitizeResume,
+    sessionPurposeOf: sessionPurposeOf,
+    effectiveConsent: effectiveConsent,
     entriesSorted: entriesSorted,
     normalizeForScore: normalizeForScore,
     tc: tc,
@@ -806,8 +918,16 @@
     verifyPassword: verifyPassword,
     generateSessionCode: generateSessionCode,
     generateRecoveryCode: generateRecoveryCode,
+    generateSessionPass: generateSessionPass,
+    sessionPassError: sessionPassError,
+    SESSION_PASS_MIN: SESSION_PASS_MIN,
     serverNow: serverNow,
     setServerOffset: setServerOffset,
+    readLtiHandoff: readLtiHandoff,
+    ltiGrantKey: ltiGrantKey,
+    ltiCanonCode: ltiCanonCode,
+    ltiCompletionStep: ltiCompletionStep,
+    LTI_GRANT_PREFIX: LTI_GRANT_PREFIX,
     computeCohortCounts: computeCohortCounts,
     localCountryName: localCountryName,
     buildCohortPair: buildCohortPair,

@@ -66,7 +66,7 @@ test.describe("Create-session + admin flow", () => {
     await page.locator("#splash-go-create").click();
     await page.locator("#splash-create-name").fill("E2E Fac");
     await page.locator("#splash-create-label").fill("E2E join run");
-    await page.locator("#splash-create-pass").fill("e2e-join-pw");
+    await page.locator("#splash-create-pass").fill("e2e-join-pw-long");
     await page.locator("#splash-create-submit").click();
 
     const codeNode = page.locator("#splash-shown-code");

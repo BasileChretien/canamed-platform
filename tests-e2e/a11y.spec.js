@@ -14,100 +14,22 @@
  *   - lobby (after entering a session code)
  *   - room view (after a participant joins a created session)
  *
- * Why not test every screen: stages 1..N are heavy, dynamic, and many
- * of their components share the same templates. Covering splash +
- * lobby + room gives us coverage of the structural primitives
- * (landmarks, headings, form labels, focus management, colour
- * contrast) without doubling CI time. Stage-specific violations are
- * the domain of the manual audit in ACCESSIBILITY_AUDIT.md.
+ * The in-room states (Module A chat, Module B, wrap-up, post-test,
+ * survey), the dialogs, the dark-theme room, the teaching lobby and the
+ * standalone pages are scanned by a11y-states.spec.js; reduced motion by
+ * a11y-reduced-motion.spec.js; the keyboard-only journey by
+ * keyboard-journey.spec.js. ACCESSIBILITY_AUDIT.md §1.3 lists them all.
  *
- * Rules disabled:
- *   - color-contrast on dynamic chips that depend on team colour
- *     assignment (chips are checked separately in the audit report).
- *   None at this time; we run with axe's default WCAG21AA ruleset.
+ * Rules disabled: none; we run with axe's default WCAG21AA ruleset.
  *
  * Selector strategy: by-ID, same as the other specs.
  */
 
 // @ts-check
 const { test, expect } = require("./fixtures.js");
-const AxeBuilder = require("@axe-core/playwright").default;
-
-// Severities we treat as failures. Moderate / minor are still surfaced
-// in the test output (see logWarnings) but do not fail the build.
-const FAIL_IMPACTS = new Set(["serious", "critical"]);
-
-/**
- * Wait for any in-flight CSS animation to settle so axe samples the
- * static rendered colours, not a mid-fade value. The platform's
- * view-in animation (lobby-card, room view, admin view) animates
- * opacity from 0 → 1 over ~380ms with a 120ms delay; axe-core's
- * colour-contrast check uses the rendered RGB value, which during a
- * fade-in is a mix of the foreground and the background — causing
- * spurious "below 4.5:1" failures that the static design clears.
- *
- * Resolves when every finite animation in the document has finished,
- * with a 1.5s ceiling so an infinite animation (.stage-wait breathe,
- * .call-btn.pending pulse) does not block forever.
- */
-async function waitForAnimationsToSettle(page) {
-  await page.evaluate(async () => {
-    const all = (document.getAnimations && document.getAnimations()) || [];
-    // Skip infinite animations (breathing, pulse). The .stage-wait
-    // colour was already darkened to clear 4.5:1 even at the trough of
-    // its breathing opacity cycle, so axe is safe to read it any time.
-    const finite = all.filter((a) => {
-      const eff = a.effect && a.effect.getTiming ? a.effect.getTiming() : null;
-      return !eff || eff.iterations !== Infinity;
-    });
-    const deadlines = finite.map((a) => a.finished.catch(() => {}));
-    const cap = new Promise((r) => setTimeout(r, 1500));
-    await Promise.race([Promise.all(deadlines), cap]);
-  });
-}
-
-/**
- * Run axe and assert there are zero serious/critical violations.
- * Returns the full violations array so the caller can log the
- * non-failing impact tiers.
- */
-async function runAxe(page, { tags } = {}) {
-  await waitForAnimationsToSettle(page);
-  const builder = new AxeBuilder({ page })
-    .withTags(tags || ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]);
-
-  const { violations } = await builder.analyze();
-  const blocking = violations.filter((v) => FAIL_IMPACTS.has(v.impact));
-
-  // Render a readable message when something fails — axe's raw output
-  // is a 100-line object dump that hides the actual problem.
-  if (blocking.length > 0) {
-    const lines = blocking.flatMap((v) => {
-      const head = `  [${v.impact}] ${v.id}: ${v.help}\n     ${v.helpUrl}`;
-      const nodes = (v.nodes || []).map((n) => {
-        const summary = (n.failureSummary || "").replace(/\s+/g, " ").trim();
-        return `       - ${n.target.join(" ")}\n         ${summary}`;
-      });
-      return [head, ...nodes];
-    });
-    throw new Error(
-      `axe-core found ${blocking.length} serious/critical violation(s):\n${lines.join("\n")}`
-    );
-  }
-
-  return violations;
-}
-
-function logWarnings(testInfo, page, violations) {
-  const warnings = violations.filter((v) => !FAIL_IMPACTS.has(v.impact));
-  if (warnings.length > 0) {
-    const summary = warnings.map((v) => `  [${v.impact || "n/a"}] ${v.id}: ${v.help}`).join("\n");
-    testInfo.annotations.push({
-      type: "a11y-warning",
-      description: `${warnings.length} non-blocking axe finding(s) on ${page.url()}:\n${summary}`
-    });
-  }
-}
+// runAxe / logWarnings / the settle wait are shared with the sibling a11y
+// specs (a11y-states.spec.js, a11y-reduced-motion.spec.js).
+const { runAxe, logWarnings } = require("./a11y-helpers.js");
 
 test.describe("Accessibility (axe-core)", () => {
   test("splash — enter-code view", async ({ page }, testInfo) => {
@@ -170,7 +92,7 @@ test.describe("Accessibility (axe-core)", () => {
     await page.locator("#splash-go-create").click();
     await page.locator("#splash-create-name").fill("A11y Fac");
     await page.locator("#splash-create-label").fill("A11y lobby check");
-    await page.locator("#splash-create-pass").fill("a11y-pw");
+    await page.locator("#splash-create-pass").fill("a11y-pw-long");
     await page.locator("#splash-create-submit").click();
     const codeNode = page.locator("#splash-shown-code");
     await expect(codeNode).toHaveText(/^[A-Z0-9]{3}-[A-Z0-9]{3}$/i, { timeout: 10_000 });
@@ -360,7 +282,7 @@ test.describe("Accessibility (axe-core)", () => {
     await page.locator("#splash-go-create").click();
     await page.locator("#splash-create-name").fill("A11y Fac 2");
     await page.locator("#splash-create-label").fill("A11y room check");
-    await page.locator("#splash-create-pass").fill("a11y-pw-2");
+    await page.locator("#splash-create-pass").fill("a11y-pw-2-long");
     await page.locator("#splash-create-submit").click();
     const codeNode = page.locator("#splash-shown-code");
     await expect(codeNode).toHaveText(/^[A-Z0-9]{3}-[A-Z0-9]{3}$/i, { timeout: 10_000 });

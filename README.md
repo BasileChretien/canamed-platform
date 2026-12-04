@@ -88,6 +88,7 @@ for community norms. Security issues: see [SECURITY.md](SECURITY.md).
 | Path | What it is |
 |---|---|
 | **`docs/Third_session/PBL_platform/`** | The single-page web platform. Vanilla HTML/CSS/JS, Firebase Realtime Database, no build step. **Live at the URL above.** See its own [README](docs/Third_session/PBL_platform/README.md) for setup. |
+| **`lti/`** | LTI 1.3 gateway: lets an LMS (Moodle, Sakai) open a session as an external tool and receive a completion mark. Technical reference in its [README](lti/README.md); for LMS administrators and teachers, see the [LTI guide](docs/LTI_ADMIN_GUIDE.md). |
 | **`tests/`** | Node-based unit + Firebase-rules tests (run with `npm test`). |
 | **`tests-e2e/`** | Playwright end-to-end suite — splash, lobby, mobile, a11y, perf, i18n, cross-tab coordination. |
 | **`scripts/`** | Operational helpers: local dev server, synthetic-uptime probe, cost monitor, daily backup, stale-session cleanup, pseudonymisation export. |

@@ -220,6 +220,14 @@ async function planLive(db, locations, args) {
       if (typeof certId === "string" && certId) outside.push(`credentials/${certId}`);
     }
   }
+  /* consents/<session>/<cid>: the consent record, out of the pool row since
+     shell v208. The pool row (and any older copy in it) goes with the session
+     subtree above; this is the other place. */
+  for (const entry of suppressed) {
+    const loc = locations.find((l) => l.key === entry.locationKey);
+    if (!loc || !loc.consentsPath) continue;
+    for (const cid of entry.identity.clientIds) outside.push(`${loc.consentsPath}/${cid}`);
+  }
   for (const p of outside) updates[p] = null;
 
   /* roomChat, via the author index. Both the turn and its author row go: a
