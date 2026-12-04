@@ -282,17 +282,18 @@
 
   /* Whether any string in `data` has a character Roboto lacks that the
      Japanese font may have. Every page string that is not fixed English
-     comes from `data`. Past the node cap it says yes: the fetch is the safe side. */
+     comes from `data`. Every string is scanned; an object met twice (a
+     cycle) is skipped, so the walk ends and the answer is exact. */
   function wantsJapaneseFont(data) {
-    var seen = 0;
+    var seen = (typeof WeakSet === "function") ? new WeakSet() : null;
     return (function walk(v) {
-      if (++seen > 20000) return true;
       if (typeof v === "string") {
         return Array.from(_normal(v)).some(function (ch) { return !_ROBOTO_RE.test(ch) && _JP_WANT_RE.test(ch); });
       }
+      if (!v || typeof v !== "object") return false;
+      if (seen) { if (seen.has(v)) return false; seen.add(v); }
       if (Array.isArray(v)) return v.some(walk);
-      if (v && typeof v === "object") return Object.keys(v).some(function (k) { return walk(v[k]); });
-      return false;
+      return Object.keys(v).some(function (k) { return walk(v[k]); });
     })(data);
   }
 
@@ -331,42 +332,82 @@
     return function (codePoint) { return has.has(codePoint); };
   }
 
-  /* Fetch the font once per page. Resolves { bytes, has } or, on any failure
-     (offline, HTTP error, not a font, no answer within JP_TIMEOUT_MS), null:
-     the caller prints the note. A failure is not remembered, so the next
-     click tries again. */
-  var JP_TIMEOUT_MS = 15000;
+  /* Fetch the font once per page; a click during the transfer shares it.
+     Resolves { bytes, has }, or null on a failure (offline, HTTP error, not a
+     font, or a STALL: no data for JP_STALL_MS, first byte or next chunk), and
+     the caller prints the note. A transfer that keeps moving is never cut
+     off. Without body streams only the wait for the headers is timed. A
+     failure is not remembered, so the next click tries again. */
+  var JP_STALL_MS = 15000;
   var _jpLoad = null;
   function loadJapaneseFont() {
     if (_jpLoad) return _jpLoad;
     if (typeof fetch !== "function") return Promise.resolve(null);
+    if (typeof toast === "function") { try { toast("Preparing the Japanese font…"); } catch (e) { /* no status line */ } }
     var ctl = (typeof AbortController === "function") ? new AbortController() : null;
-    var timer;
-    var late = new Promise(function (resolve, reject) {
-      timer = setTimeout(function () {
-        if (ctl) ctl.abort();
-        reject(new Error("no answer in " + JP_TIMEOUT_MS + " ms"));
-      }, JP_TIMEOUT_MS);
-    });
+    var stall = _stallWatch(ctl);
     var load = Promise.resolve().then(function () {
       return fetch(JP_URL, ctl ? { signal: ctl.signal } : undefined);
     }).then(function (r) {
       if (!r || !r.ok) throw new Error("HTTP " + (r && r.status));
+      stall.arm();
+      if (r.body && typeof r.body.getReader === "function") return _readBody(r.body.getReader(), stall);
+      stall.stop();
       return r.arrayBuffer();
     }).then(function (buf) {
-      var bytes = new Uint8Array(buf);
+      stall.stop();
+      var bytes = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
       return { bytes: bytes, has: fontCoverage(bytes) };
     });
-    _jpLoad = Promise.race([load, late]).then(function (jp) {
-      clearTimeout(timer);
+    _jpLoad = Promise.race([load, stall.promise]).then(function (jp) {
+      stall.stop();
       return jp;
     }, function (e) {
-      clearTimeout(timer);
+      stall.stop();
       _jpLoad = null;
       if (typeof console !== "undefined") console.warn("[pdf] Japanese font unavailable:", e && e.message);
       return null;
     });
     return _jpLoad;
+  }
+
+  /* A timer re-armed on every sign of progress; when it fires, the transfer
+     is aborted and `promise` rejects. */
+  function _stallWatch(ctl) {
+    var timer = null, fail, w = { reader: null };
+    w.promise = new Promise(function (resolve, reject) { fail = reject; });
+    w.promise.catch(function () { /* raced; never unhandled */ });
+    w.arm = function () {
+      clearTimeout(timer);
+      timer = setTimeout(function () {
+        if (ctl) ctl.abort();
+        if (w.reader) { try { w.reader.cancel(); } catch (e) { /* already closed */ } }
+        fail(new Error("the transfer stalled: no data for " + JP_STALL_MS + " ms"));
+      }, JP_STALL_MS);
+    };
+    w.stop = function () { clearTimeout(timer); timer = null; };
+    w.arm();
+    return w;
+  }
+
+  /* Read a body to the end, re-arming the stall timer on every chunk. */
+  function _readBody(reader, stall) {
+    var chunks = [], size = 0;
+    stall.reader = reader;
+    function next() {
+      return reader.read().then(function (res) {
+        if (res.done) {
+          var out = new Uint8Array(size), at = 0;
+          chunks.forEach(function (c) { out.set(c, at); at += c.length; });
+          return out;
+        }
+        chunks.push(res.value);
+        size += res.value.length;
+        stall.arm();
+        return next();
+      });
+    }
+    return next();
   }
 
   /* createPdf with the Japanese font added to pdfmake's fonts and vfs.
@@ -428,9 +469,10 @@
     // No time given, or a value that is not one: today, as it always was.
     return (s && s !== "Invalid Date") ? s : new Date().toLocaleDateString("en-GB", _DATE);
   }
-  /* One element of a text array, as a list of runs. pdfmake flattens a run
-     whose own text is an array and drops its other properties (a link and its
-     style), so a run split for the Japanese font passes them to each piece. */
+  /* One element of a text array, as a list of runs. A run split for the
+     Japanese font passes its other properties (a link and its style) to each
+     piece, so the document definition holds no nested text array and does
+     not depend on how pdfmake flattens one. */
   function _showableRun(n, jp) {
     if (!n || typeof n !== "object" || typeof n.text !== "string") return [].concat(_showableDoc(n, jp, true));
     var s = showable(n.text, jp);
@@ -825,8 +867,8 @@
     loadJapaneseFont: loadJapaneseFont,
     JP_FONT: JP_FONT,
     JP_URL: JP_URL,
-    // Tests only: shorter waits for the font fetch and the download.
-    _setTimeouts: function (fontMs, pdfMs) { JP_TIMEOUT_MS = fontMs; PDF_TIMEOUT_MS = pdfMs; },
+    // Tests only: a shorter stall limit for the font and a shorter download wait.
+    _setTimeouts: function (stallMs, pdfMs) { JP_STALL_MS = stallMs; PDF_TIMEOUT_MS = pdfMs; },
     pdfDate: pdfDate,
     NO_GLYPH_NOTE: NO_GLYPH_NOTE,
     NO_GLYPH_MARK: NO_GLYPH_MARK,

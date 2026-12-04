@@ -503,6 +503,29 @@ function pdfStreams(buf) {
   return out;
 }
 
+/* The bytes of a PDF literal string's body (latin1 in, escapes undone):
+   \n \r \t \b \f, \( \) \\, octal \ddd, and a backslash before a line break
+   (a continuation, no byte). Review of #505: dropping only the backslash
+   turned the byte 0A of 上 (U+4E0A) into the letter n. */
+const PDF_ESC = { n: 10, r: 13, t: 9, b: 8, f: 12, "(": 40, ")": 41, "\\": 92 };
+function pdfStringBytes(s) {
+  const out = [];
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    if (c !== 92) { out.push(c & 0xff); continue; }
+    const e = s[++i];
+    if (e === undefined) break;
+    if (Object.prototype.hasOwnProperty.call(PDF_ESC, e)) out.push(PDF_ESC[e]);
+    else if (/[0-7]/.test(e)) {
+      let oct = e;
+      while (oct.length < 3 && /[0-7]/.test(s[i + 1] || "")) oct += s[++i];
+      out.push(parseInt(oct, 8) & 0xff);
+    } else if (e === "\r") { if (s[i + 1] === "\n") i++; }
+    else if (e !== "\n") out.push(e.charCodeAt(0) & 0xff);
+  }
+  return Buffer.from(out);
+}
+
 /* What a PDF tells about its fonts and text. */
 function inspectPdf(buf) {
   const head = buf.toString("latin1");
@@ -517,8 +540,8 @@ function inspectPdf(buf) {
   }));
   const maps = (ch) => cmaps.toLowerCase().includes("<" + ch.codePointAt(0).toString(16).padStart(4, "0") + ">");
   // Link annotations' targets. pdfkit writes a non-ASCII one as UTF-16BE with a BOM.
-  const uris = [...head.matchAll(/\/URI \(((?:[^\\)]|\\.)*)\)/g)].map((m) => {
-    const raw = Buffer.from(m[1].replace(/\\(.)/g, "$1"), "latin1");
+  const uris = [...head.matchAll(/\/URI \(((?:[^\\)]|\\[\s\S])*)\)/g)].map((m) => {
+    const raw = pdfStringBytes(m[1]);
     return raw[0] === 0xfe && raw[1] === 0xff ? Buffer.from(raw.subarray(2)).swap16().toString("utf16le") : raw.toString("latin1");
   });
   return {
@@ -529,9 +552,9 @@ function inspectPdf(buf) {
   };
 }
 
-async function downloadCertificate(page, name) {
+async function downloadCertificate(page, name, timeout) {
   const [download] = await Promise.all([
-    page.waitForEvent("download", { timeout: 60000 }),
+    page.waitForEvent("download", { timeout: timeout || 60000 }),
     page.evaluate(async (n) => {
       await window.CanamedLoader.ensurePdfmake();
       await window.CanamedLoader.ensureStudentPdf();
@@ -616,6 +639,7 @@ test.describe("Student PDFs — a name in Japanese is printed (per-device)", () 
           sections: [{ title: "回答", blocks: [
             { type: "p", text: "痛みは慢性的です。 see doi.org/10.1007/s40122-018-0097-6" },
             { type: "p", text: "see https://ja.wikipedia.org/wiki/慢性疼痛 now" },
+            { type: "p", text: "and https://ja.wikipedia.org/wiki/上気道 too" },
             { type: "ul", items: ["痛み", "red flags: なし"] },
             { type: "table", header: true, rows: [["国", "Norm"], ["日本", "family first"]] }] }],
           team: { name: "チーム1", score: 1, wins: ["よくできました"], cohort: [{ label: "チーム1", score: 1, you: true }] } });
@@ -625,8 +649,38 @@ test.describe("Student PDFs — a name in Japanese is printed (per-device)", () 
     expect(pdf.jpFont).toBe(true);
     for (const ch of "回答痛慢国日本チよ疼") expect(pdf.maps(ch), ch).toBe(true);
     expect(pdf.missing).toBe(0);
-    // A link with Japanese in it stays a link, to the whole address.
+    // A link with Japanese in it stays a link, to the whole address. (This
+    // also held before the run-splitting change: pdfmake 0.2.20 kept the
+    // link when flattening. It checks the outcome, not a past regression.)
+    // 上 is U+4E0A: its UTF-16 bytes hold 0A, which pdfkit escapes as \n.
     expect(pdf.uris).toContain("https://doi.org/10.1007/s40122-018-0097-6");
     expect(pdf.uris).toContain("https://ja.wikipedia.org/wiki/慢性疼痛");
+    expect(pdf.uris).toContain("https://ja.wikipedia.org/wiki/上気道");
+  });
+
+  /* Review of #505: a limit on the whole transfer cut the 2.36 MB font off
+     on any connection slower than about 0.8 Mbit/s. The limit is on a stall
+     now, so a slow connection that keeps moving gets the font. Chromium
+     only: the throttling is CDP's Network.emulateNetworkConditions. At
+     400 kbit/s the font takes about 47 s from the uncompressed dev server. */
+  test("on a slow but steady connection (400 kbit/s) a kanji name still gets the font", async ({ page, browserName }) => {
+    test.skip(browserName !== "chromium", "network throttling is a Chromium CDP feature");
+    test.setTimeout(240000);
+    await page.goto("/");
+    await page.evaluate(async () => {
+      await window.CanamedLoader.ensurePdfmake();
+      await window.CanamedLoader.ensureStudentPdf();
+    });
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send("Network.enable");
+    await cdp.send("Network.emulateNetworkConditions",
+      { offline: false, latency: 150, downloadThroughput: 400 * 1000 / 8, uploadThroughput: 200 * 1000 / 8 });
+    const t0 = Date.now();
+    const out = await downloadCertificate(page, "田中 明里", 200000);
+    const took = Date.now() - t0;
+    expect(took, "the transfer lasted longer than the 15 s stall limit").toBeGreaterThan(15000);
+    expect(out.pdf.jpFont, "the font is embedded after a " + Math.round(took / 1000) + " s transfer").toBe(true);
+    expect(out.pdf.maps("田")).toBe(true);
+    expect(out.pdf.maps("["), "no note").toBe(false);
   });
 });

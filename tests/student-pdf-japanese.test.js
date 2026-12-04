@@ -41,8 +41,9 @@
  * lists no such file); fetched by student-pdf.js (itself a lazy chunk) on
  * the first certificate or booklet whose text has a character Roboto lacks
  * and the Japanese font may have. The service worker's network-first rule
- * keeps a copy for offline use. If the fetch fails or gives no answer within
- * 15 s, the PDF is made as before, with the note.
+ * keeps a copy for offline use. If the fetch fails, or the transfer stalls
+ * (no data for 15 s), the PDF is made as before, with the note. A slow
+ * transfer that keeps moving is never cut off.
  *
  * certificate() and booklet() resolve once pdfmake has handed the file to the
  * browser (its download callback), and reject when even the note version
@@ -268,9 +269,13 @@ test("showable() keeps the space after a note before a Japanese run", () => {
   assert.strictEqual(Pdf.showable("김 田中"), N);
 });
 
-/* Review of #505: pdfmake 0.2.20 flattens a run whose text is an array and
-   drops its other properties, so a link whose text had Japanese in it lost
-   its target and its underline. Each piece now carries them. */
+/* Review of #505 suspected that pdfmake 0.2.20, flattening a run whose text
+   is an array, drops the run's link and style. Measured, it does not: the
+   rendered PDF had the same 11 /URI annotations for this link before and
+   after the change. Each piece now carries the link and style anyway, so
+   the document definition is explicit and does not rely on how pdfmake
+   flattens nested runs. This test pins that shape; it is not a regression
+   guard for a visible defect. */
 test("a link with Japanese in it keeps its target and style on every piece", () => {
   const url = "https://ja.wikipedia.org/wiki/慢性疼痛";
   const doc = Pdf.buildBookletDocDefinition({ name: "A", sessionCode: "S",
@@ -294,12 +299,19 @@ test("a link with Japanese in it keeps its target and style on every piece", () 
   assert.strictEqual(run.text, "https://ja.wikipedia.org/wiki/" + N);
 });
 
-/* Review of #505: past the 20 000-node cap every later node answered no, so
-   Japanese beyond it silently got the note. The cap now answers yes. */
-test("wantsJapaneseFont() answers yes past its node cap", () => {
-  const items = Array.from({ length: 20001 }, (_, i) => "item " + i).concat(["田中"]);
-  assert.strictEqual(Pdf.wantsJapaneseFont({ name: "A", team: { wins: items } }), true);
-  assert.strictEqual(Pdf.wantsJapaneseFont({ name: "A", team: { wins: ["a", "b"] } }), false);
+/* Review of #505: a 20 000-node cap first answered no past it (Japanese
+   beyond it got the note), then yes (large Latin data fetched the font for
+   nothing). There is no cap now: every string is scanned, and an object met
+   twice is skipped, which is what the cap was guarding against. */
+test("wantsJapaneseFont() is exact on large data, both ways, and ends on a cycle", () => {
+  const latin = Array.from({ length: 20001 }, (_, i) => "item " + i);
+  assert.strictEqual(Pdf.wantsJapaneseFont({ name: "A", team: { wins: latin.concat(["田中"]) } }), true);
+  assert.strictEqual(Pdf.wantsJapaneseFont({ name: "A", team: { wins: latin } }), false);
+  const loop = { name: "A", team: {} };
+  loop.team.back = loop;
+  assert.strictEqual(Pdf.wantsJapaneseFont(loop), false);
+  loop.team.wins = ["田中"];
+  assert.strictEqual(Pdf.wantsJapaneseFont(loop), true);
 });
 
 /* ── The download: fetch only when needed, never fail the PDF ─────────── */
@@ -463,22 +475,104 @@ test("if the font cannot be had, the PDF is made with the note, and the next cli
   }
 });
 
-/* Review of #505: a stalled connection (a captive portal, a transfer that
-   stops) left the fetch pending for minutes, so no PDF came and the button
-   stayed disabled. The fetch now has JP_TIMEOUT_MS (15 s; 30 ms here). */
-test("a font fetch that never answers falls back to the note after the timeout, and is aborted", async () => {
+/* Review of #505, two rounds. A stalled connection (a captive portal, a
+   transfer that stops) left the fetch pending for minutes, so no PDF came.
+   The first fix put a 15 s limit on the WHOLE transfer, which cut off any
+   connection slower than about 0.8 Mbit/s every time, on every click, and
+   never let the service worker keep the font: slow hospital Wi-Fi would
+   always get the note. The limit is now on a STALL: no data for
+   JP_STALL_MS (15 s; 60 ms here), first byte or next chunk. A body read as
+   a stream re-arms the timer on every chunk; without streams only the wait
+   for the headers is timed. */
+const STALL = 60;
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+/* A response whose body arrives in `n` chunks, one every `gap` ms; with
+   `stopAfter`, the chunks stop coming after that many. */
+function streamedFont({ n = 16, gap = 20, stopAfter = Infinity } = {}) {
+  const size = Math.ceil(FONT.length / n);
+  let i = 0, cancelled = false;
+  const reader = {
+    read: async () => {
+      if (i >= stopAfter) return new Promise(() => {});
+      await wait(gap);
+      if (i >= n) return { done: true, value: undefined };
+      const value = new Uint8Array(FONT.subarray(i * size, Math.min(FONT.length, (i + 1) * size)));
+      i++;
+      return { done: false, value };
+    },
+    cancel: () => { cancelled = true; }
+  };
+  return { response: { ok: true, status: 200, body: { getReader: () => reader } }, wasCancelled: () => cancelled };
+}
+
+test("a body that keeps arriving for longer than the stall limit is used: the font is embedded", async () => {
   const Mod = fresh(), pm = fakePdfMake();
-  Mod._setTimeouts(30, 2000);
+  Mod._setTimeouts(STALL, 5000);
+  const slow = streamedFont({ n: 16, gap: 20 });   // ~340 ms in all, never 60 ms without data
+  await withGlobals(pm, async () => slow.response, async (warnings) => {
+    assert.strictEqual(await Mod.certificate({ name: "田中 明里" }), true);
+    assert.strictEqual(pm.calls[0].args, 4, "the font reached pdfmake");
+    assert.strictEqual(pm.calls[0].vfs["ZenKakuGothicNew-Regular.ttf"].length, FONT.length, "every chunk, in order");
+    assert.ok(Buffer.from(pm.calls[0].vfs["ZenKakuGothicNew-Regular.ttf"]).equals(FONT));
+    assert.ok(!warnings.some((w) => /stalled/.test(w)));
+  });
+});
+
+test("a body that stops mid-way falls back to the note after the stall limit, and is cancelled", async () => {
+  const Mod = fresh(), pm = fakePdfMake();
+  Mod._setTimeouts(STALL, 5000);
+  const stuck = streamedFont({ n: 16, gap: 10, stopAfter: 3 });
   let signal = null;
-  await withGlobals(pm, (url, init) => { signal = init && init.signal; return new Promise(() => {}); }, async (warnings) => {
-    const t0 = Date.now();
-    assert.strictEqual(await Mod.certificate({ name: "田中 明里" }), true, "certificate() settles");
-    assert.ok(Date.now() - t0 < 1500, "it settled on the font timeout, not later");
+  await withGlobals(pm, async (u, init) => { signal = init && init.signal; return stuck.response; }, async (warnings) => {
+    assert.strictEqual(await Mod.certificate({ name: "田中 明里" }), true, "the PDF is still made");
     assert.strictEqual(pm.calls[0].args, 1, "no extra font");
     assert.strictEqual(pm.calls[0].doc.content.find((n) => n && n.style === "name").text, N);
-    assert.ok(warnings.some((w) => /no answer in 30 ms/.test(w)));
-    if (typeof AbortController === "function") assert.strictEqual(signal && signal.aborted, true, "the stalled fetch is aborted");
+    assert.ok(warnings.some((w) => /stalled: no data for 60 ms/.test(w)), warnings.join(" | "));
+    assert.strictEqual(stuck.wasCancelled(), true, "the body is cancelled");
+    if (typeof AbortController === "function") assert.strictEqual(signal.aborted, true, "and the fetch aborted");
   });
+});
+
+test("a fetch whose headers never come falls back to the note after the stall limit", async () => {
+  const Mod = fresh(), pm = fakePdfMake();
+  Mod._setTimeouts(STALL, 5000);
+  await withGlobals(pm, () => new Promise(() => {}), async (warnings) => {
+    const t0 = Date.now();
+    assert.strictEqual(await Mod.certificate({ name: "田中 明里" }), true);
+    assert.ok(Date.now() - t0 < 1500);
+    assert.strictEqual(pm.calls[0].args, 1);
+    assert.ok(warnings.some((w) => /stalled/.test(w)));
+  });
+});
+
+test("without body streams, only the wait for the headers is timed: a slow body still arrives", async () => {
+  const Mod = fresh(), pm = fakePdfMake();
+  Mod._setTimeouts(STALL, 5000);
+  const r = { ok: true, status: 200, arrayBuffer: async () => { await wait(STALL * 4); return fontResponse().arrayBuffer(); } };
+  await withGlobals(pm, async () => r, async () => {
+    assert.strictEqual(await Mod.certificate({ name: "田中" }), true);
+    assert.strictEqual(pm.calls[0].args, 4, "the font reached pdfmake");
+  });
+});
+
+test("two clicks during one transfer issue one fetch, and both PDFs get the font; the status line says so once", async () => {
+  const Mod = fresh(), pm = fakePdfMake();
+  Mod._setTimeouts(STALL, 5000);
+  let fetches = 0;
+  const said = [];
+  const hadToast = global.toast;
+  global.toast = (msg) => said.push(msg);
+  try {
+    await withGlobals(pm, async () => { fetches++; return streamedFont({ n: 8, gap: 20 }).response; }, async () => {
+      const a = Mod.certificate({ name: "田中" });
+      await wait(30);
+      const b = Mod.booklet({ name: "田中", sections: [], team: {} });
+      assert.deepStrictEqual(await Promise.all([a, b]), [true, true]);
+      assert.strictEqual(fetches, 1, "one fetch for both clicks");
+      assert.ok(pm.calls.every((c) => c.args === 4), "both PDFs have the font");
+    });
+  } finally { global.toast = hadToast; if (hadToast === undefined) delete global.toast; }
+  assert.deepStrictEqual(said, ["Preparing the Japanese font…"]);
 });
 
 /* Review of #505: download() was called without its callback and true
