@@ -110,7 +110,12 @@ jobs:
         # browser cache key. The container ships all three engines, so both the
         # installs and the cache are gone and that mapping became dead config —
         # removed rather than left to rot into another stale claim.
-        project: [chromium, firefox, webkit, mobile-iphone, mobile-ipad, mobile-android, a11y, perf]
+        #
+        # chromium-stripped runs the chromium project's specs against the
+        # DEPLOY BUILD (scripts/build-hosting.js: comments removed from
+        # first-party JS and CSS), which is what Firebase Hosting publishes.
+        # perf measures that build too. The deploy's gate requires both.
+        project: [chromium, chromium-stripped, firefox, webkit, mobile-iphone, mobile-ipad, mobile-android, a11y, perf]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0

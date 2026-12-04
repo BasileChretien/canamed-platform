@@ -88,6 +88,16 @@ Hosting + Realtime Database + anonymous Auth + App Check (reCAPTCHA v3).
   `style.css`, `case-content.js`, `glossary.js`, `i18n.js`, `tour.js`,
   `database.rules.json`, `firebase.json`).
 - Tests: `tests/` (unit), `tests-e2e/` (Playwright).
+- **What is deployed is a build, not the platform folder.** The deploy
+  workflow runs `node scripts/build-hosting.js` and publishes `build/hosting/`
+  (gitignored): the platform folder with comments removed from first-party
+  `.js`/`.css` (`scripts/lib/strip-comments.js`; nothing renamed or reordered,
+  line numbers kept), everything else byte-identical. Write comments freely in
+  the source: they cost nothing in the browser. Never edit `build/`. The
+  Playwright projects `chromium-stripped` and `perf` run against that build
+  (second server on `BUILD_PORT`, default `PORT + 1`); every other project and
+  every unit test reads the source. A file the build cannot prove equivalent
+  to its source fails the build and so the deploy.
 
 ## Standing instructions
 - **Per-device tests for every UI change.** When touching the platform UI,
@@ -1760,8 +1770,10 @@ Design record: [ARCHITECTURE/scenario-characters-design.md](docs/Third_session/P
   `<link>`ed `room.css` (`CanamedLoader.ensureRoomStyles()`, same pattern as
   admin.css/branched.css), taking the splash budget **337 → 325 KB gz**. The cap
   stayed 337 at the time, so that was ~12 KB of banked headroom, not a licence to
-  grow. **⚠️ SUPERSEDED — the cap is now 326** (`FIRST_PARTY_BYTES_LIMIT_KB`,
-  `tests-e2e/perf.spec.js`): it rose 337 → 345 → 348 across the section-model
+  grow. **⚠️ SUPERSEDED TWICE — since 2026-12-04 the cap is 159 and is measured
+  on the DEPLOY BUILD (comments removed), not on the source; the figures in
+  the rest of this paragraph are source sizes.** Before that the cap was 326
+  (`FIRST_PARTY_BYTES_LIMIT_KB`, `tests-e2e/perf.spec.js`): it rose 337 → 345 → 348 across the section-model
   work, FELL to 316 when #285 lazy-split the facilitator dashboard out of
   `script.js`, and rose 316 -> 320 on 2026-08-19 for the Module A triage slice
   — a bump taken AFTER lazy-splitting that feature (321.3 -> 316.5 KB gz), not

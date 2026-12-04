@@ -26,6 +26,20 @@ const { defineConfig, devices } = require("@playwright/test");
 const PORT = parseInt(process.env.PORT || "8765", 10);
 const BASE_URL = `http://127.0.0.1:${PORT}`;
 
+/* A second server serves the DEPLOY BUILD (scripts/build-hosting.js: the
+ * platform folder with comments removed from first-party JS and CSS), which
+ * is what Firebase Hosting publishes. Two projects use it:
+ *   - chromium-stripped runs the chromium project's specs against it, so the
+ *     deployed artefact is tested and not only the source it is made from;
+ *   - perf measures it, so the first-screen size cap is about what users
+ *     download.
+ * Every other project keeps running against the unmodified source.
+ * The server builds at start-up (about ten seconds) and is never reused: a
+ * reused one could be serving a build of older source. BUILD_PORT defaults
+ * to PORT + 1. */
+const BUILD_PORT = parseInt(process.env.BUILD_PORT || String(PORT + 1), 10);
+const BUILD_URL = `http://127.0.0.1:${BUILD_PORT}`;
+
 module.exports = defineConfig({
   testDir: "./tests-e2e",
   // Fail fast on CI; tolerate flakier-than-expected times for the first run
@@ -53,6 +67,15 @@ module.exports = defineConfig({
       use: { ...devices["Desktop Chrome"] },
       testIgnore: /visual\.spec\.js$|mobile\.spec\.js$|a11y(?:-[a-z-]+)?\.spec\.js$|perf\.spec\.js$|android-findings\.spec\.js$|[\\/]emulator[\\/]/
     },
+    // ---- the chromium project's specs against the DEPLOY BUILD (comments
+    // removed from first-party JS and CSS), so what Firebase Hosting
+    // publishes is what gets tested. See BUILD_URL above. Its testIgnore is
+    // the chromium project's, kept identical by tests/build-hosting.test.js.
+    {
+      name: "chromium-stripped",
+      use: { ...devices["Desktop Chrome"], baseURL: BUILD_URL },
+      testIgnore: /visual\.spec\.js$|mobile\.spec\.js$|a11y(?:-[a-z-]+)?\.spec\.js$|perf\.spec\.js$|android-findings\.spec\.js$|[\\/]emulator[\\/]/
+    },
     {
       name: "firefox",
       use: { ...devices["Desktop Firefox"] },
@@ -72,9 +95,10 @@ module.exports = defineConfig({
     // representative across the user base we care about). See
     // tests-e2e/perf.spec.js for the thresholds. Runs as a dedicated
     // project so a budget regression shows up as its own red dot in CI.
+    // It measures the DEPLOY BUILD: the cap is about what users download.
     {
       name: "perf",
-      use: { ...devices["Desktop Chrome"] },
+      use: { ...devices["Desktop Chrome"], baseURL: BUILD_URL },
       testMatch: /perf\.spec\.js$/
     },
     // ---- accessibility — axe-core via @axe-core/playwright, chromium only.
@@ -120,12 +144,25 @@ module.exports = defineConfig({
     }
   ],
   // Auto-start the static server before the suite runs; auto-shut down after.
-  webServer: {
-    command: "node scripts/serve-platform.js",
-    port: PORT,
-    timeout: 10_000,
-    reuseExistingServer: !process.env.CI,
-    stdout: "ignore",
-    stderr: "pipe"
-  }
+  // The second one builds and serves the deploy build, for chromium-stripped
+  // and perf.
+  webServer: [
+    {
+      command: "node scripts/serve-platform.js",
+      port: PORT,
+      timeout: 10_000,
+      reuseExistingServer: !process.env.CI,
+      stdout: "ignore",
+      stderr: "pipe"
+    },
+    {
+      command: "node scripts/serve-platform.js",
+      env: { PORT: String(BUILD_PORT), CANAMED_SERVE_BUILD: "1" },
+      port: BUILD_PORT,
+      timeout: 120_000,
+      reuseExistingServer: false,
+      stdout: "ignore",
+      stderr: "pipe"
+    }
+  ]
 });

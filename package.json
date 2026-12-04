@@ -9,6 +9,7 @@
     "test:e2e": "playwright test",
     "test:e2e:ui": "playwright test --ui",
     "serve:platform": "node scripts/serve-platform.js",
+    "build:hosting": "node scripts/build-hosting.js --report",
     "i18n:coverage": "node scripts/i18n-coverage-report.js",
     "emulator": "npx firebase emulators:start --only=database,auth --config docs/Third_session/PBL_platform/firebase.json --project canamed-sim",
     "sim:emulator": "node scripts/sim/sim-with-emulator.js",
@@ -23,7 +24,9 @@
     "@aws-sdk/client-s3": "^3.1181.0",
     "@axe-core/playwright": "^4.14.1",
     "@playwright/test": "^1.63.0",
+    "acorn": "^8.19.0",
     "c8": "^12.0.0",
+    "css-tree": "^3.2.1",
     "firebase-admin": "^14.5.1"
   }
 }

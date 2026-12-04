@@ -167,6 +167,7 @@ jobs:
           REQUIRED=(
             "node --test"
             "Playwright (chromium)"
+            "Playwright (chromium-stripped)"
             "Playwright (a11y)"
             "Playwright (firefox)"
             "Playwright (mobile-ipad)"
@@ -324,6 +325,28 @@ jobs:
             exit 1
           fi
 
+      # WHAT IS DEPLOYED (changed 2026-12-04): not the platform folder as it is
+      # written, but a copy of it made by scripts/build-hosting.js, in which
+      # the first-party .js and .css files have their comments removed. The
+      # comments are documentation for the repository; in the browser they
+      # were more than half of the first-screen download. Nothing else
+      # changes: no renaming, no reordering, line numbers kept, third-party
+      # files (the ones pinned in tests/vendored-integrity.json, *.min.js) and
+      # every non-JS/CSS file byte-identical. The build checks each stripped
+      # file against its source (same tokens on the same lines, same syntax
+      # tree) and fails the job, before any credential exists on disk, if one
+      # differs. The same build is what the "Playwright (chromium-stripped)"
+      # and "Playwright (perf)" jobs test, and `gate` requires both.
+      #
+      # Both steps run BEFORE the credentials step on purpose, and the install
+      # runs no package scripts: the root dev dependencies are not otherwise
+      # needed by this job.
+      - name: Install the build's dependencies
+        run: npm ci --no-audit --no-fund --ignore-scripts
+
+      - name: Build the hosting directory (comments removed)
+        run: node scripts/build-hosting.js --report
+
       - name: Write service-account credentials to a temp file
         # the JSON is held in GitHub Secrets; we materialise it on disk and
         # point Google Application Default Credentials at it for the CLI.
@@ -348,8 +371,13 @@ jobs:
       # can't be deployed (e.g. service-account lacks RTDB Admin). PR #16
       # and #17 both got stuck this way: hosting never shipped because
       # database rules couldn't.
+      #
+      # It deploys from build/hosting (see the build step above). The
+      # firebase.json there is generated: the source file's `hosting` block
+      # and nothing else, so headers, rewrites, CSP and the ignore list are
+      # the ones in docs/Third_session/PBL_platform/firebase.json.
       - name: Deploy hosting
-        working-directory: docs/Third_session/PBL_platform
+        working-directory: build/hosting
         env:
           GOOGLE_APPLICATION_CREDENTIALS: ${{ runner.temp }}/sa.json
         run: |
