@@ -76,13 +76,17 @@ function grantToken(over) {
 /* A database as the participant's own token would see it. */
 function db(over) {
   return Object.assign({
-    "sessions/abc-def/roomOf/uid-aiko": { room: "room1" },
+    "sessions/abc-def/roomOf/uid-aiko": { room: "Room 1" },
     "sessions/abc-def/clientMapping/cid-123": UID,
     "sessions/abc-def/started": true,
-    "sessions/abc-def/rooms/room1/stage": 2,
-    "sessions/abc-def/rooms/room1/tests/cid-123/post": { startedAt: NOW - 60000, completedAt: NOW - 1000 }
+    "sessions/abc-def/rooms/Room 1/stage": 2,
+    "sessions/abc-def/rooms/Room 1/tests/cid-123/post": { startedAt: NOW - 60000, completedAt: NOW - 1000 }
   }, over);
 }
+
+/* The room is named as the platform names it ("Room 1", roomNames() in
+ * pure-utils.js), space included: the gateway once refused every real room
+ * because its fixtures used "room1", a name no session produces. */
 
 /* opts: { db, tokenStatus, scoreStatus, verify } */
 function deps(opts) {
@@ -101,7 +105,7 @@ function deps(opts) {
       const u = new URL(String(url));
       if (u.origin === RTDB) {
         const path = decodeURIComponent(u.pathname.replace(/^\//, "").replace(/\.json$/, ""));
-        seen.rtdb.push({ path, auth: u.searchParams.get("auth"), init });
+        seen.rtdb.push({ path, raw: u.pathname, auth: u.searchParams.get("auth"), init });
         if (o.dbThrows) throw new Error("error sending request for url (" + String(url) + ")");
         if (o.dbStatus) return new Response("{}", { status: o.dbStatus });
         const v = Object.prototype.hasOwnProperty.call(data, path) ? data[path] : null;
@@ -158,9 +162,12 @@ test("every database read is made with the participant's own token", async () =>
     "sessions/abc-def/roomOf/uid-aiko",
     "sessions/abc-def/clientMapping/cid-123",
     "sessions/abc-def/started",
-    "sessions/abc-def/rooms/room1/stage",
-    "sessions/abc-def/rooms/room1/tests/cid-123/post"
+    "sessions/abc-def/rooms/Room 1/stage",
+    "sessions/abc-def/rooms/Room 1/tests/cid-123/post"
   ]);
+  /* Each segment is percent-encoded: the space travels as %20 and cannot end
+     or redirect the path. */
+  assert.strictEqual(seen.rtdb[3].raw, "/sessions/abc-def/rooms/Room%201/stage.json");
   for (const r of seen.rtdb) {
     assert.strictEqual(r.auth, ID_TOKEN);
     assert.strictEqual(r.init.redirect, "error");
@@ -209,11 +216,11 @@ test("a code typed without its dash in the LMS still finds the session", async (
 test("a registration bound to an org reads that org's sessions", async () => {
   const e = env({ LTI_REGISTRATIONS: JSON.stringify([Object.assign({}, REG, { org: "lyon-tokyo" })]) });
   const data = {
-    "orgs/lyon-tokyo/sessions/abc-def/roomOf/uid-aiko": { room: "room1" },
+    "orgs/lyon-tokyo/sessions/abc-def/roomOf/uid-aiko": { room: "Room 1" },
     "orgs/lyon-tokyo/sessions/abc-def/clientMapping/cid-123": UID,
     "orgs/lyon-tokyo/sessions/abc-def/started": true,
-    "orgs/lyon-tokyo/sessions/abc-def/rooms/room1/stage": 2,
-    "orgs/lyon-tokyo/sessions/abc-def/rooms/room1/tests/cid-123/post": { startedAt: 1, completedAt: 2 }
+    "orgs/lyon-tokyo/sessions/abc-def/rooms/Room 1/stage": 2,
+    "orgs/lyon-tokyo/sessions/abc-def/rooms/Room 1/tests/cid-123/post": { startedAt: 1, completedAt: 2 }
   };
   const { res, seen } = await complete({ env: e, db: data });
   assert.strictEqual(res.status, 200);
@@ -222,7 +229,7 @@ test("a registration bound to an org reads that org's sessions", async () => {
 
 /* ── refusals: the accepted request with ONE change; the LMS is never told ── */
 
-const POST = "sessions/abc-def/rooms/room1/tests/cid-123/post";
+const POST = "sessions/abc-def/rooms/Room 1/tests/cid-123/post";
 const REFUSALS = [
   ["no grant", 400, { body: { grant: "" } }],
   ["a launch ticket in place of the grant", 401, { grantOver: { typ: "lti-launch" } }],
@@ -235,11 +242,14 @@ const REFUSALS = [
   ["a participant id that belongs to someone else", 403, { db: db({ "sessions/abc-def/clientMapping/cid-123": "uid-other" }) }],
   ["a participant id nobody owns", 403, { db: db({ "sessions/abc-def/clientMapping/cid-123": null }) }],
   ["a room name that is not a room name", 403, { db: db({ "sessions/abc-def/roomOf/uid-aiko": { room: "../../x" } }) }],
+  ...["Room/1", "Room.1", "..", "Room#1", "$Room", "Room[1]", "Room]", "Room\\1", "Room\u00001", "Room\n1",
+    "", "R".repeat(31), 7, { a: 1 }].map((room) => ["a hostile room claim " + JSON.stringify(room), 403,
+    { db: db({ "sessions/abc-def/roomOf/uid-aiko": { room } }) }]),
   ["a session the facilitator never started", 409, { db: db({ "sessions/abc-def/started": null }) }],
   ["a session whose started flag is not true", 409, { db: db({ "sessions/abc-def/started": false }) }],
-  ["a room the facilitator never advanced", 409, { db: db({ "sessions/abc-def/rooms/room1/stage": 0 }) }],
-  ["a room still in its first section", 409, { db: db({ "sessions/abc-def/rooms/room1/stage": 1 }) }],
-  ["a room with no stage at all", 409, { db: db({ "sessions/abc-def/rooms/room1/stage": null }) }],
+  ["a room the facilitator never advanced", 409, { db: db({ "sessions/abc-def/rooms/Room 1/stage": 0 }) }],
+  ["a room still in its first section", 409, { db: db({ "sessions/abc-def/rooms/Room 1/stage": 1 }) }],
+  ["a room with no stage at all", 409, { db: db({ "sessions/abc-def/rooms/Room 1/stage": null }) }],
   ["no post-test at all", 409, { db: db({ [POST]: null }) }],
   ["a post-test started but not finished", 409, { db: db({ [POST]: { startedAt: 5 } }) }],
   ["a post-test that was skipped", 409, { db: db({ [POST]: { startedAt: 5, skipped: true } }) }],
@@ -564,4 +574,129 @@ test("a body with no declared length is not read past the cap", async () => {
   }), env(), deps());
   assert.strictEqual(res.status, 413);
   assert.ok(pulled <= 128 * 1024, "read " + pulled + " bytes");
+});
+
+/* ── the room shape and the platform's room names ─────────────────────── */
+
+test("every room name the platform produces is one the gateway accepts", async () => {
+  /* roomNames() is the only source of room names: script.js writes it into
+     roomOf/<uid>.room. The rules only cap that string at 30 characters; the
+     database-key restriction is the gateway's own (the value goes into a
+     path). Pinned so names and pattern cannot drift again. */
+  const { roomNames } = require("../docs/Third_session/PBL_platform/pure-utils.js");
+  const { ROOM_RE } = await import("../lti/src/complete.mjs");
+  const names = roomNames(99);
+  assert.strictEqual(names[0], "Room 1");
+  for (const name of names) assert.ok(ROOM_RE.test(name), "the gateway refuses the platform's room " + JSON.stringify(name));
+  const rules = require("fs").readFileSync(require("path").join(__dirname, "..", "docs", "Third_session",
+    "PBL_platform", "database.rules.json"), "utf8");
+  assert.ok(rules.includes('"room": { ".validate": "newData.isString() && newData.val().length <= 30" }'),
+    "the rules' room cap moved: re-derive ROOM_RE's length");
+  /* Real rooms are reported end to end, in the default and org trees (above),
+     and a "Room 12" as well. */
+  const twelve = await complete({ db: db({
+    "sessions/abc-def/roomOf/uid-aiko": { room: "Room 12" },
+    "sessions/abc-def/rooms/Room 12/stage": 3,
+    "sessions/abc-def/rooms/Room 12/tests/cid-123/post": { startedAt: 1, completedAt: 2 }
+  }) });
+  assert.strictEqual(twelve.res.status, 200);
+  assert.ok(twelve.seen.rtdb.some((r) => r.raw === "/sessions/abc-def/rooms/Room%2012/tests/cid-123/post.json"));
+});
+
+/* ── the Firebase sign-in token, checked by the real verifier ─────────── */
+
+const nodeCrypto = require("node:crypto");
+const CERT_URL = "https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com";
+const PROJECT = "canamed-69785";
+
+function signer() {
+  const { publicKey, privateKey } = nodeCrypto.generateKeyPairSync("rsa", { modulusLength: 2048 });
+  const pem = "-----BEGIN CERTIFICATE-----\n" +
+    publicKey.export({ type: "spki", format: "der" }).toString("base64").replace(/(.{64})/g, "$1\n") +
+    "\n-----END CERTIFICATE-----\n";
+  const b64 = (o) => Buffer.from(JSON.stringify(o)).toString("base64url");
+  const sign = (claims, key) => {
+    const head = b64({ alg: "RS256", kid: "k1" });
+    const body = b64(Object.assign({ sub: UID, aud: PROJECT, iss: "https://securetoken.google.com/" + PROJECT,
+      iat: NOW_S - 60, exp: NOW_S + 3600 }, claims));
+    const sig = nodeCrypto.sign("RSA-SHA256", Buffer.from(head + "." + body), key || privateKey);
+    return head + "." + body + "." + sig.toString("base64url");
+  };
+  return { pem, sign };
+}
+
+/* deps() with the REAL verifier: the certificate endpoint answers `cert`
+   (a function of the request), everything else as before. */
+async function withRealVerifier(cert, token, envOver) {
+  const jwt = await import("../proxy/src/firebase-jwt.js");
+  jwt._resetCertCache();
+  const d = deps({});
+  delete d.verifyIdToken;
+  const inner = d.fetch;
+  d.fetch = async (url, init) => (String(url) === CERT_URL ? cert() : inner(url, init));
+  const out = await complete({ deps: d, body: { idToken: token }, env: envOver ? env(envOver) : undefined });
+  jwt._resetCertCache();
+  return out;
+}
+
+test("the real verifier: a valid token is reported; an invalid one is refused (401)", async () => {
+  const s = signer();
+  const certs = () => new Response(JSON.stringify({ k1: s.pem }), { status: 200, headers: { "cache-control": "max-age=60" } });
+  const ok = await withRealVerifier(certs, s.sign({}));
+  assert.strictEqual(ok.res.status, 200, "control: a genuine token must pass, or every refusal below proves nothing");
+  const other = nodeCrypto.generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey;
+  for (const [label, token] of [
+    ["expired", s.sign({ exp: NOW_S - 3600 })],
+    ["signed by another key", s.sign({}, other)],
+    ["for another project", s.sign({ aud: "someone-else" })],
+    ["issued by another project", s.sign({ iss: "https://securetoken.google.com/someone-else" })],
+    ["not a token", "forged"]
+  ]) {
+    const r = await withRealVerifier(certs, token);
+    assert.strictEqual(r.res.status, 401, label);
+    assert.deepStrictEqual(r.json, { ok: false, status: "refused" }, label);
+    assert.strictEqual(r.seen.score.length, 0, label);
+  }
+});
+
+test("the real verifier: a token that cannot be CHECKED is a retryable outage (503 unavailable), not a refusal", async () => {
+  /* Google's certificate endpoint down, or answering an error, or garbage, or
+     no project id configured: nothing was found wrong with the token, so the
+     browser must keep its grant and retry (lti-status.js: "service"). A 401
+     here would drop the grant and tell the student to relaunch, which
+     cannot help. The errors are told apart by the verifier's error code
+     (VerifierUnavailable), never by message text. */
+  const s = signer();
+  const token = s.sign({});
+  const outages = {
+    "the certificate fetch rejects": () => { throw new TypeError("fetch failed"); },
+    "the certificate endpoint answers 503": () => new Response("down", { status: 503 }),
+    "the certificate endpoint answers 404": () => new Response("{}", { status: 404 }),
+    "the certificates are not JSON": () => new Response("<html>", { status: 200 }),
+    /* The kid is listed but its certificate cannot be used: still the
+       verifier's fault, not the token's. (An UNLISTED kid stays a refusal: it
+       is what a made-up key looks like.) */
+    "the token's certificate is not a string": () => new Response(JSON.stringify({ k1: 42 }), { status: 200 }),
+    "the token's certificate is not a certificate": () => new Response(JSON.stringify({ k1: "not-a-cert" }), { status: 200 })
+  };
+  for (const [label, cert] of Object.entries(outages)) {
+    const r = await withRealVerifier(cert, token);
+    assert.strictEqual(r.res.status, 503, label);
+    assert.deepStrictEqual(r.json, { ok: false, status: "unavailable" }, label);
+    assert.strictEqual(r.seen.score.length, 0, label);
+    assert.ok(r.seen.log.some((m) => /idToken unverifiable/.test(m)), label + ": logged as an outage");
+  }
+  /* No project id reaching the verifier (configuration). */
+  const { verifyFirebaseIdToken, VerifierUnavailable, VERIFIER_UNAVAILABLE } = await import("../proxy/src/firebase-jwt.js");
+  await assert.rejects(() => verifyFirebaseIdToken(token, "", {}), (e) =>
+    e instanceof VerifierUnavailable && e.code === VERIFIER_UNAVAILABLE);
+  const noProject = await complete({ verify: (t) => verifyFirebaseIdToken(t, "", {}) });
+  assert.strictEqual(noProject.res.status, 503);
+  assert.deepStrictEqual(noProject.json, { ok: false, status: "unavailable" });
+  /* A token problem stays a plain Error: refused. */
+  await assert.rejects(() => verifyFirebaseIdToken("", PROJECT, {}), (e) => !(e instanceof VerifierUnavailable));
+  /* And what the browser does with each answer (lib.js). */
+  const lib = require("../docs/Third_session/PBL_platform/lib.js");
+  assert.strictEqual(lib.ltiCompletionStep(503, "unavailable"), "retry");
+  assert.strictEqual(lib.ltiCompletionStep(401, "refused"), "refused");
 });

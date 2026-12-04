@@ -112,7 +112,7 @@
   // index.html, so a deploy that bumps the version forces every chunk
   // to be re-fetched. The constant must be updated in lockstep with the
   // ?v= strings in index.html AND sw.js SHELL_VERSION.
-  var SHELL_VERSION = "v208";
+  var SHELL_VERSION = "v211";
   // ROOT-ABSOLUTE, and the leading "/" is load-bearing (2026-08-06).
   // firebase.json rewrites `/o/**` -> /index.html for the multi-tenant org
   // entry point, so on a page served at /o/<slug>/ a BARE filename resolves to
@@ -224,6 +224,7 @@
      loaded ON CLICK from _wireDataRightsExport(), never on the splash. */
   function ensureDataRights() { return loadScript(v("data-rights.js")); }
   function ensureLtiComplete() { return loadScript(v("lti-complete.js")); }
+  function ensureLtiStatus() { return loadScript(v("lti-status.js")); }
   /* account-ui.js — the sign-in view, the account dialog and the profile-setup
      save, behind accountUI() in script.js. A fetch that failed, or that brought
      something else than the file, is forgotten and its <script> taken out, so
@@ -481,6 +482,7 @@
     ensureTakeHome,
     ensureDataRights,
     ensureLtiComplete,
+    ensureLtiStatus,
     ensureAccountUI,
     ensureModATriage,
     triageFlagOn,

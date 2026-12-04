@@ -169,14 +169,35 @@ student's own sign-in token.
 1. They click the activity in the course. A new window opens.
 2. After a brief redirect through the LMS and the gateway, the CaNaMED home
    page appears with the session code filled in. If a first name is shared and
-   the name field is empty, it is filled in too.
+   the name field is empty, it is filled in too. One sentence above the form
+   says they came from their course's learning platform and whether a
+   completion mark will be sent when they finish the quiz after the workshop
+   (none is promised when the course offers no grade service). A launch that
+   has expired or cannot be read says so instead; the student can still join
+   with the session code, but no completion mark is sent from that launch.
 3. **They press Join themselves.** A launch that carries a completion pass
    never joins on its own, even on a device where a participant's details are
    saved from an earlier visit.
 4. They take part in the workshop as any other participant.
-5. When they finish the post-test, the completion is sent to the LMS in the
-   background. CaNaMED shows the student no confirmation of this; the place to
-   check is the LMS gradebook.
+5. When they finish the post-test, the completion is sent to the LMS, and the
+   post-test card shows the outcome: "Sending your completion mark to your
+   course…", then either "Completion mark sent: your course has received it."
+   or "Completion mark not sent", with the reason below and, where trying
+   again can help, a **Retry sending** button. The outcome is kept for the
+   browser tab, so a reload shows it again without sending twice. "Sent" means
+   the LMS accepted the score; whether the activity then shows as complete
+   depends on its completion setting (see above). The LMS gradebook remains
+   the place to check.
+
+| the student reads "Completion mark not sent…" | gateway answer | what it means | Retry |
+| --- | --- | --- | --- |
+| "…not sent yet: CaNaMED cannot yet confirm that your group has reached the wrap-up." | `not-complete` | The facilitator has not started the session or moved the group on to the wrap-up yet (or the post-test record is not finished). | yes |
+| "…CaNaMED could not confirm your course link, your sign-in or your place in this session." | `refused` | One of: **401** the completion pass expired (12 hours), is not one the gateway issued, names a registration it no longer holds or a line item off the LMS's host; or the Firebase sign-in token was checked and found invalid; **403** the student is not recorded in that session, their participant id is not theirs, or their room record is not a room; **400** a malformed request (not JSON, a field missing or malformed); **413** a body over 16 KB; **403** a request from another web origin. A student can cause the first group by ordinary use (an old tab past 12 hours, a session joined in another browser than the one the course opened); the 400, 413 and other-origin answers do not come from the platform's own page and point to a modified client, another site or a proxy in between. The browser cannot tell these apart; the student opens the activity again from the course page and joins again. | no |
+| "…your course's learning platform did not accept it just now." | `lms-unavailable` | The LMS token or score endpoint failed. | yes |
+| "…CaNaMED's connection to your course is not working just now." | `unavailable` | The gateway or the database is down; completion reporting is not configured on the gateway; or the gateway could not check the sign-in token for its own reasons (Google's signing certificates unreachable, no project id). Also shown when an answer is not the gateway's JSON, such as a proxy's error page. | yes |
+| "…your device could not reach CaNaMED's course connection." | (no answer) | The request did not get through: offline, or blocked by the network. | yes |
+| "…CaNaMED could not confirm your sign-in." | (not sent) | The browser had no sign-in token to send. | yes |
+| "…this CaNaMED site is not set up to send completion marks." | (not sent) | The platform has no gateway configured. | no |
 
 If the launch fails, the student sees a page titled
 "This link could not be opened", one of the reasons below, and this advice:

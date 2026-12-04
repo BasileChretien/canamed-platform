@@ -6,7 +6,8 @@
     "The hashes were recorded on 2026-12-03 from the files as they stood in the repository.",
     "They were NOT compared with the upstream releases on that day: they detect a change from then on, not an earlier one.",
     "Each hash is of the file as git stores it (LF line endings).",
-    "To update: download the release from upstream, verify it there (release checksum or the registry's integrity value), replace the file, then run: node tests/vendored-integrity.test.js --print"
+    "To update: download the release from upstream, verify it there (release checksum or the registry's integrity value), replace the file, then run: node tests/vendored-integrity.test.js --print",
+    "A binary entry (\"binary\": true) is hashed as it is; no line-ending folding applies."
   ],
   "directory": "docs/Third_session/PBL_platform",
   "files": {
@@ -29,6 +30,12 @@
       "sha256": "3ee72de9f69c668f9567363a9358df955960bae9000d9ebd66414670f88e8735",
       "banner": null,
       "upstream": "QRCode for JavaScript (file header: author davidshimjs, core by Kazuhiko Arase); the file names no version"
+    },
+    "fonts/ZenKakuGothicNew-Regular.ttf": {
+      "sha256": "b840cd07a67d89cacca44249ae49aa99ee7640eb5ce623be8d8983d6aabac801",
+      "banner": null,
+      "binary": true,
+      "upstream": "Zen Kaku Gothic New Regular 1.002 (SIL OFL 1.1), https://github.com/googlefonts/zen-kakugothic at 2705757e17e42954f3acbdf921ac0ae24d1270cd, fonts/ttf/ZenKakuGothicNew-Regular.ttf; git blob 9940304caecd27df011ef6d15af9e187713967be, the same blob google/fonts ships at ofl/zenkakugothicnew/. Checked 2026-12-04."
     }
   }
 }
