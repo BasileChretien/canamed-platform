@@ -312,6 +312,14 @@ test("the real client: a facilitator resets a forgotten password, and a member w
   expect(await dbReadAsOwner(oldNode(loc)), "nothing was written to the node members can read").toBeNull();
   /* Then the DOM: the facilitator is in. */
   await expect(fac.page.locator("#admin-app")).toBeVisible({ timeout: 20_000 });
+  /* And the rules know them for a facilitator: the reset wrote their proof,
+     equal to the new hash (tests/superadmin-reset-proof.test.js). Without it
+     the facilitator-only session read would leave this dashboard empty. */
+  await expect.poll(() => dbReadAsOwner(loc.adminSecretPath + "/proof/" + fac.uid),
+    "the reset writes the super-admin's proof").toBe(await dbReadAsOwner(loc.adminSecretPath + "/hash"));
+  expect((await fac.page.evaluate(async (p) => {
+    try { await firebase.database().ref(p).once("value"); return "ALLOWED"; } catch (e) { return "DENIED"; }
+  }, loc.path + "/rooms")), "the recovered facilitator reads the rooms (refRooms)").toBe("ALLOWED");
 
   /* And the watcher: its listener is still attached, and nothing it received
      carried a code. BEFORE this change it received the session's recovery code. */
