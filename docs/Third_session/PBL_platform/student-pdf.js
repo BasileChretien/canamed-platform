@@ -382,16 +382,24 @@
     return pm.createPdf(doc, null, fonts, vfs);
   }
 
-  /* Lay the document out, then download it; resolves once pdfmake has handed
-     the file to the browser. download() reports a layout error nowhere (it
-     is thrown inside pdfmake's own promise), so the whole document is first
-     laid out with getStream(), which throws here, synchronously. */
+  /* Lay the document out once and download it; resolves once pdfmake has
+     handed the file to the browser. download() reports a layout error
+     nowhere (it is thrown inside pdfmake's own promise), so the layout is
+     done here with getStream(), which throws synchronously; download() is
+     then handed that stream in place of laying it out again, and saves it
+     as it always does. Reasoning: tests/student-pdf-japanese.test.js. */
   var PDF_TIMEOUT_MS = 60000;
   function _save(make, fname) {
-    make().getStream();
+    var doc = make();
+    var stream = doc.getStream();
+    if (typeof doc._createDoc === "function") {
+      doc._createDoc = function (options, done) { done(stream); };
+    } else {
+      doc = make();   // pdfmake changed: let download() lay it out again
+    }
     return new Promise(function (resolve, reject) {
       var timer = setTimeout(function () { reject(new Error("the PDF was not handed over")); }, PDF_TIMEOUT_MS);
-      make().download(fname, function () { clearTimeout(timer); resolve(true); });
+      doc.download(fname, function () { clearTimeout(timer); resolve(true); });
     });
   }
 

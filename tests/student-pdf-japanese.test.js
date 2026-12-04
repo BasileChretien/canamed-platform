@@ -304,29 +304,48 @@ test("wantsJapaneseFont() answers yes past its node cap", () => {
 
 /* ── The download: fetch only when needed, never fail the PDF ─────────── */
 
-/* A stand-in for pdfmake: records what reaches download() and what was laid
-   out with getStream() (pdfmake's synchronous path, which throws on an
-   error). download() calls its callback LATER, as pdfmake's does; with
-   `hold`, only when the test calls release(). */
+/* A stand-in for pdfmake 0.2.20's Document, shaped like the real one:
+     getStream()           -> _createDoc(options) with no callback: lays the
+                              document out and returns the stream, throwing
+                              on an error;
+     download(name, cb)    -> getBlob -> getBuffer -> _createDoc(options, fn)
+                              -> fn(stream) -> saveAs(blob, name); cb() after.
+   Every layout is counted in `layouts`, and what reached the save in
+   `calls`. The callback comes LATER, as pdfmake's does; with `hold`, only
+   when the test calls release(). `noCreateDoc` removes _createDoc, as a
+   future pdfmake might. */
 function fakePdfMake(opts) {
   const o = opts || {};
-  const calls = [], streamed = [], held = [];
+  const calls = [], streamed = [], layouts = [], held = [];
   return {
-    calls, streamed,
+    calls, streamed, layouts,
     vfs: { "Roboto-Regular.ttf": "AAAA" },
     release() { held.splice(0).forEach((cb) => cb()); },
-    createPdf(doc, layouts, fonts, vfs) {
+    createPdf(doc, tableLayouts, fonts, vfs) {
       const call = { doc, fonts, vfs, args: arguments.length };
-      return {
-        download(name, cb) {
-          call.name = name; calls.push(call);
-          if (o.hold) held.push(cb); else setImmediate(cb);
+      const layOut = () => {
+        if (o.layoutError) throw new Error("layout failed");
+        const stream = { laidOut: call };
+        layouts.push(call);
+        return stream;
+      };
+      const d = {
+        _createDoc(options, done) {
+          const stream = layOut();
+          if (typeof done !== "function") return stream;
+          return Promise.resolve().then(() => done(stream));
         },
-        getStream() {
-          if (o.layoutError) throw new Error("layout failed");
-          streamed.push(call); return {};
+        getStream() { const s = this._createDoc ? this._createDoc({}) : layOut(); streamed.push(call); return s; },
+        download(name, cb) {
+          const save = (stream) => {
+            call.name = name; call.saved = stream; calls.push(call);
+            if (o.hold) held.push(cb); else setImmediate(cb);
+          };
+          if (this._createDoc) this._createDoc({}, save); else save(layOut());
         }
       };
+      if (o.noCreateDoc) delete d._createDoc;
+      return d;
     }
   };
 }
@@ -364,10 +383,48 @@ test("a Latin name downloads nothing extra; a kanji name fetches the font once a
     await Mod.booklet({ name: "田中", sections: [], team: {} });
     assert.strictEqual(fetched.length, 1, "the font is fetched once per page");
     assert.strictEqual(pm.calls[2].name, "CaNaMED_study-booklet.pdf");
-    // Every document was laid out (getStream) before its download.
+    // Every document was laid out once, by getStream(), and that stream is what was saved.
     assert.strictEqual(pm.streamed.length, 3);
+    assert.strictEqual(pm.layouts.length, 3, "one layout per PDF");
+    for (const c2 of pm.calls) assert.strictEqual(c2.saved.laidOut, c2, "download() saved the stream getStream() made");
     assert.ok(JSON.stringify(pm.streamed[1].doc).includes('"font":"ZenKakuGothicNew"'));
   });
+});
+
+/* Review of #505, round 2: fix 3 first laid every PDF out twice (getStream()
+   to catch a layout error, then download(), which lays it out again), a cost
+   every participant paid. download() goes getBlob -> getBuffer ->
+   _createDoc(options, callback) -> _flushDoc -> file-saver's saveAs; the
+   saveAs is internal to pdfmake's bundle and cannot be called from outside.
+   So the instance's _createDoc is replaced by one that hands back the stream
+   getStream() already made: one layout, and the file is saved by pdfmake's
+   own path, unchanged (including file-saver's Safari handling). */
+test("a Latin-name certificate is laid out exactly once, and saved from that layout", async () => {
+  const Mod = fresh(), pm = fakePdfMake();
+  await withGlobals(pm, async () => { throw new Error("no fetch expected"); }, async () => {
+    assert.strictEqual(await Mod.certificate({ name: "Akari Tanaka" }), true);
+    assert.strictEqual(pm.layouts.length, 1, "exactly one layout");
+    assert.strictEqual(pm.calls.length, 1);
+    assert.strictEqual(pm.calls[0].saved.laidOut, pm.calls[0]);
+  });
+});
+
+test("if pdfmake has no _createDoc to hand the stream to, the PDF is still made (laid out twice)", async () => {
+  const Mod = fresh(), pm = fakePdfMake({ noCreateDoc: true });
+  await withGlobals(pm, async () => fontResponse(), async () => {
+    assert.strictEqual(await Mod.certificate({ name: "Akari Tanaka" }), true);
+    assert.strictEqual(pm.calls.length, 1);
+    assert.strictEqual(pm.layouts.length, 2);
+  });
+});
+
+test("the vendored pdfmake still has the internals _save() relies on", () => {
+  const src = fs.readFileSync(path.join(P, "pdfmake.min.js"), "latin1");
+  // download -> getBlob -> getBuffer -> this._createDoc(options, callback) -> _flushDoc
+  assert.ok(src.includes('Document.prototype.download=function(r,o,u){k(r)&&(I(o)||(u=o),o=r,r=null),r=r||"file.pdf",this.getBlob((function(u){B(u,r),k(o)&&o()}),u)}'));
+  assert.ok(src.includes("Document.prototype.getBuffer=function(r,o){if(!r)throw\"getBuffer is an async method and needs a callback argument\";var u=this;this._createDoc(o,(function(o){u._flushDoc(o,(function(o){r(o)}))}))}"));
+  assert.ok(src.includes("Document.prototype.getStream=function(r,o){if(!k(o))return this._createDoc(r);"));
+  assert.ok(src.includes("B=u(15548).saveAs"), "download saves with file-saver's saveAs");
 });
 
 test("pdfmake's vfs is found where vfs_fonts.js leaves it (its global), or the note version is made", async () => {
