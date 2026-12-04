@@ -88,6 +88,22 @@ Hosting + Realtime Database + anonymous Auth + App Check (reCAPTCHA v3).
   `style.css`, `case-content.js`, `glossary.js`, `i18n.js`, `tour.js`,
   `database.rules.json`, `firebase.json`).
 - Tests: `tests/` (unit), `tests-e2e/` (Playwright).
+- **What is deployed is a build, not the platform folder.** The deploy
+  workflow runs `node scripts/build-hosting.js` and publishes `build/hosting/`
+  (gitignored): the platform folder with comments removed from first-party
+  `.js`/`.css` (`scripts/lib/strip-comments.js`; nothing renamed or reordered,
+  line numbers kept), everything else byte-identical. A comment in a
+  first-party `.js` or `.css` file therefore costs nothing in the download.
+  A comment in an HTML page still does: HTML is NOT stripped (`index.html` is
+  about 63 KB gz, roughly 26 KB of it comments). Never edit `build/`. The
+  parsers live in `tools/hosting-build` (own lock, the only thing the deploy
+  job installs for the build): run
+  `npm ci --prefix tools/hosting-build --ignore-scripts` once per checkout;
+  `npm test` does it for you. The Playwright projects `chromium-stripped` and
+  `perf` run against that build (second server on `BUILD_PORT`, default
+  `PORT + 1`, started only when one of those two projects runs); every other
+  project and every unit test reads the source. A file the build cannot prove
+  equivalent to its source fails the build and so the deploy.
 
 ## Standing instructions
 - **Per-device tests for every UI change.** When touching the platform UI,
@@ -1760,8 +1776,11 @@ Design record: [ARCHITECTURE/scenario-characters-design.md](docs/Third_session/P
   `<link>`ed `room.css` (`CanamedLoader.ensureRoomStyles()`, same pattern as
   admin.css/branched.css), taking the splash budget **337 → 325 KB gz**. The cap
   stayed 337 at the time, so that was ~12 KB of banked headroom, not a licence to
-  grow. **⚠️ SUPERSEDED — the cap is now 328** (`FIRST_PARTY_BYTES_LIMIT_KB`,
-  `tests-e2e/perf.spec.js`): it rose 337 → 345 → 348 across the section-model
+  grow. **⚠️ SUPERSEDED TWICE — since 2026-12-04 the cap is measured on the
+  DEPLOY BUILD (comments removed), not on the source, and is 159;
+  the figures in the rest of this paragraph are source sizes.** Before that
+  the cap was 328 (`FIRST_PARTY_BYTES_LIMIT_KB`, `tests-e2e/perf.spec.js`):
+  it rose 337 → 345 → 348 across the section-model
   work, FELL to 316 when #285 lazy-split the facilitator dashboard out of
   `script.js`, and rose 316 -> 320 on 2026-08-19 for the Module A triage slice
   — a bump taken AFTER lazy-splitting that feature (321.3 -> 316.5 KB gz), not
@@ -1772,7 +1791,9 @@ Design record: [ARCHITECTURE/scenario-characters-design.md](docs/Third_session/P
   322.6) and the cap came back to **326**, spending the reclaim on margin
   (~3.4 KB) rather than on a lower number; then 326 -> **328** (2026-12-04,
   consent record, owner's decision: a bump without a reclaim, the reclaim being
-  comment stripping at deploy time, not yet built). The measurement is CRLF-robust since
+  comment stripping at deploy time); then 328 -> **159** the same day, when
+  that reclaim was built and the measurement moved to the deploy build
+  (326.05 KB as written, 155.55 KB as deployed). The measurement is CRLF-robust since
   2026-09-07, so a Windows checkout reads the CI figure. Each step is logged in
   that file's header. (This paragraph said
   348 until 2026-08-05 — exactly the drift it warns about, and in the more
