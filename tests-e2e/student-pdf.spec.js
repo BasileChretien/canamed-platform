@@ -516,11 +516,16 @@ function inspectPdf(buf) {
     });
   }));
   const maps = (ch) => cmaps.toLowerCase().includes("<" + ch.codePointAt(0).toString(16).padStart(4, "0") + ">");
+  // Link annotations' targets. pdfkit writes a non-ASCII one as UTF-16BE with a BOM.
+  const uris = [...head.matchAll(/\/URI \(((?:[^\\)]|\\.)*)\)/g)].map((m) => {
+    const raw = Buffer.from(m[1].replace(/\\(.)/g, "$1"), "latin1");
+    return raw[0] === 0xfe && raw[1] === 0xff ? Buffer.from(raw.subarray(2)).swap16().toString("utf16le") : raw.toString("latin1");
+  });
   return {
     isPdf: head.startsWith("%PDF-"),
     jpFont: /\/BaseFont \/[A-Z]{6}\+ZenKakuGothicNew/.test(head),
     fontFile2: (head.match(/\/FontFile2/g) || []).length,
-    maps, missing, shown, size: buf.length
+    maps, missing, shown, uris, size: buf.length
   };
 }
 
@@ -610,6 +615,7 @@ test.describe("Student PDFs — a name in Japanese is printed (per-device)", () 
         return window.CanamedPdf.booklet({ name: "田中", sessionCode: "S",
           sections: [{ title: "回答", blocks: [
             { type: "p", text: "痛みは慢性的です。 see doi.org/10.1007/s40122-018-0097-6" },
+            { type: "p", text: "see https://ja.wikipedia.org/wiki/慢性疼痛 now" },
             { type: "ul", items: ["痛み", "red flags: なし"] },
             { type: "table", header: true, rows: [["国", "Norm"], ["日本", "family first"]] }] }],
           team: { name: "チーム1", score: 1, wins: ["よくできました"], cohort: [{ label: "チーム1", score: 1, you: true }] } });
@@ -617,7 +623,10 @@ test.describe("Student PDFs — a name in Japanese is printed (per-device)", () 
     ]);
     const pdf = inspectPdf(require("node:fs").readFileSync(await download.path()));
     expect(pdf.jpFont).toBe(true);
-    for (const ch of "回答痛慢国日本チよ") expect(pdf.maps(ch), ch).toBe(true);
+    for (const ch of "回答痛慢国日本チよ疼") expect(pdf.maps(ch), ch).toBe(true);
     expect(pdf.missing).toBe(0);
+    // A link with Japanese in it stays a link, to the whole address.
+    expect(pdf.uris).toContain("https://doi.org/10.1007/s40122-018-0097-6");
+    expect(pdf.uris).toContain("https://ja.wikipedia.org/wiki/慢性疼痛");
   });
 });

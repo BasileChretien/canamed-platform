@@ -41,8 +41,13 @@
  * lists no such file); fetched by student-pdf.js (itself a lazy chunk) on
  * the first certificate or booklet whose text has a character Roboto lacks
  * and the Japanese font may have. The service worker's network-first rule
- * keeps a copy for offline use. If the fetch fails, the PDF is made as
- * before, with the note.
+ * keeps a copy for offline use. If the fetch fails or gives no answer within
+ * 15 s, the PDF is made as before, with the note.
+ *
+ * certificate() and booklet() resolve once pdfmake has handed the file to the
+ * browser (its download callback), and reject when even the note version
+ * cannot be laid out, so takehome.js keeps its button disabled until then and
+ * shows its toast on failure.
  */
 
 "use strict";
@@ -252,20 +257,75 @@ test("the booklet prints Japanese on every surface with the font, the TOC includ
   assert.ok(JSON.stringify(doc).includes('"link":"https://doi.org/10.1007/s40122-018-0097-6"'));
 });
 
+/* Review of #505: a space joined the piece before it and was lost when that
+   piece became the note, so "김 田中" printed the note glued to 田中. */
+test("showable() keeps the space after a note before a Japanese run", () => {
+  assert.deepStrictEqual(Pdf.showable("김 田中", JP), [N + " ", { text: "田中", font: Pdf.JP_FONT }]);
+  assert.deepStrictEqual(Pdf.showable("Akari 김 田中", JP), ["Akari " + N + " ", { text: "田中", font: Pdf.JP_FONT }]);
+  // An emoji that leaves nothing leaves no stray space either.
+  assert.deepStrictEqual(Pdf.showable("done 🎉 田中", JP), ["done ", { text: "田中", font: Pdf.JP_FONT }]);
+  // Without the font, unchanged: one note for the whole run.
+  assert.strictEqual(Pdf.showable("김 田中"), N);
+});
+
+/* Review of #505: pdfmake 0.2.20 flattens a run whose text is an array and
+   drops its other properties, so a link whose text had Japanese in it lost
+   its target and its underline. Each piece now carries them. */
+test("a link with Japanese in it keeps its target and style on every piece", () => {
+  const url = "https://ja.wikipedia.org/wiki/慢性疼痛";
+  const doc = Pdf.buildBookletDocDefinition({ name: "A", sessionCode: "S",
+    sections: [{ title: "Refs", blocks: [{ type: "p", text: "see " + url }] }], team: {} }, JP);
+  const para = doc.content.find((n) => n && n.style === "para" && Array.isArray(n.text) &&
+    n.text.some((r) => r && r.link === url));
+  assert.ok(para, "the paragraph has a link run");
+  assert.ok(para.text.every((r) => typeof r === "string" || !Array.isArray(r.text)), "no nested text arrays left for pdfmake to flatten");
+  const jpRuns = para.text.filter((r) => r && r.font === Pdf.JP_FONT);
+  assert.ok(jpRuns.length >= 1);
+  for (const r of jpRuns) {
+    assert.strictEqual(r.link, url, "the Japanese piece of the link keeps its target");
+    assert.strictEqual(r.style, "link", "and its underline style");
+  }
+  const latin = para.text.find((r) => r && r.link === url && !r.font);
+  assert.ok(latin && latin.style === "link" && /^https:\/\/ja\.wikipedia\.org\/wiki\/$/.test(latin.text));
+  // Without the font the link run stays one run with its href, as before.
+  const plain = Pdf.buildBookletDocDefinition({ name: "A", sessionCode: "S",
+    sections: [{ title: "Refs", blocks: [{ type: "p", text: "see " + url }] }], team: {} });
+  const run = plain.content.find((n) => n && n.style === "para" && Array.isArray(n.text)).text.find((r) => r.link === url);
+  assert.strictEqual(run.text, "https://ja.wikipedia.org/wiki/" + N);
+});
+
+/* Review of #505: past the 20 000-node cap every later node answered no, so
+   Japanese beyond it silently got the note. The cap now answers yes. */
+test("wantsJapaneseFont() answers yes past its node cap", () => {
+  const items = Array.from({ length: 20001 }, (_, i) => "item " + i).concat(["田中"]);
+  assert.strictEqual(Pdf.wantsJapaneseFont({ name: "A", team: { wins: items } }), true);
+  assert.strictEqual(Pdf.wantsJapaneseFont({ name: "A", team: { wins: ["a", "b"] } }), false);
+});
+
 /* ── The download: fetch only when needed, never fail the PDF ─────────── */
 
-/* A stand-in for pdfmake: records what reaches download(), and what was
-   laid out with getStream() (the check that the font is accepted). */
-function fakePdfMake() {
-  const calls = [], streamed = [];
+/* A stand-in for pdfmake: records what reaches download() and what was laid
+   out with getStream() (pdfmake's synchronous path, which throws on an
+   error). download() calls its callback LATER, as pdfmake's does; with
+   `hold`, only when the test calls release(). */
+function fakePdfMake(opts) {
+  const o = opts || {};
+  const calls = [], streamed = [], held = [];
   return {
     calls, streamed,
     vfs: { "Roboto-Regular.ttf": "AAAA" },
+    release() { held.splice(0).forEach((cb) => cb()); },
     createPdf(doc, layouts, fonts, vfs) {
       const call = { doc, fonts, vfs, args: arguments.length };
       return {
-        download(name) { call.name = name; calls.push(call); },
-        getStream() { streamed.push(call); return {}; }
+        download(name, cb) {
+          call.name = name; calls.push(call);
+          if (o.hold) held.push(cb); else setImmediate(cb);
+        },
+        getStream() {
+          if (o.layoutError) throw new Error("layout failed");
+          streamed.push(call); return {};
+        }
       };
     }
   };
@@ -304,9 +364,9 @@ test("a Latin name downloads nothing extra; a kanji name fetches the font once a
     await Mod.booklet({ name: "田中", sections: [], team: {} });
     assert.strictEqual(fetched.length, 1, "the font is fetched once per page");
     assert.strictEqual(pm.calls[2].name, "CaNaMED_study-booklet.pdf");
-    // The font was tried on a small document before each download.
-    assert.strictEqual(pm.streamed.length, 2);
-    assert.ok(JSON.stringify(pm.streamed[0].doc).includes('"font":"ZenKakuGothicNew"'));
+    // Every document was laid out (getStream) before its download.
+    assert.strictEqual(pm.streamed.length, 3);
+    assert.ok(JSON.stringify(pm.streamed[1].doc).includes('"font":"ZenKakuGothicNew"'));
   });
 });
 
@@ -343,6 +403,71 @@ test("if the font cannot be had, the PDF is made with the note, and the next cli
       await Mod.certificate({ name: "田中" });
       assert.strictEqual(tries, 2, label + ": a failure is not remembered");
     });
+  }
+});
+
+/* Review of #505: a stalled connection (a captive portal, a transfer that
+   stops) left the fetch pending for minutes, so no PDF came and the button
+   stayed disabled. The fetch now has JP_TIMEOUT_MS (15 s; 30 ms here). */
+test("a font fetch that never answers falls back to the note after the timeout, and is aborted", async () => {
+  const Mod = fresh(), pm = fakePdfMake();
+  Mod._setTimeouts(30, 2000);
+  let signal = null;
+  await withGlobals(pm, (url, init) => { signal = init && init.signal; return new Promise(() => {}); }, async (warnings) => {
+    const t0 = Date.now();
+    assert.strictEqual(await Mod.certificate({ name: "田中 明里" }), true, "certificate() settles");
+    assert.ok(Date.now() - t0 < 1500, "it settled on the font timeout, not later");
+    assert.strictEqual(pm.calls[0].args, 1, "no extra font");
+    assert.strictEqual(pm.calls[0].doc.content.find((n) => n && n.style === "name").text, N);
+    assert.ok(warnings.some((w) => /no answer in 30 ms/.test(w)));
+    if (typeof AbortController === "function") assert.strictEqual(signal && signal.aborted, true, "the stalled fetch is aborted");
+  });
+});
+
+/* Review of #505: download() was called without its callback and true
+   returned at once, so takehome.js re-enabled the button before the PDF
+   existed, and a layout error never reached its toast. */
+test("certificate() resolves only once pdfmake has handed the file over", async () => {
+  const Mod = fresh(), pm = fakePdfMake({ hold: true });
+  await withGlobals(pm, async () => fontResponse(), async () => {
+    let settled = false;
+    const p = Mod.certificate({ name: "Akari Tanaka" }).then((v) => { settled = true; return v; });
+    await new Promise((r) => setTimeout(r, 20));
+    assert.strictEqual(pm.calls.length, 1, "download() was called");
+    assert.strictEqual(settled, false, "not settled before pdfmake's callback");
+    pm.release();
+    assert.strictEqual(await p, true);
+    assert.strictEqual(settled, true);
+  });
+});
+
+test("a layout error rejects certificate() and booklet(), so the caller's toast shows", async () => {
+  const Mod = fresh(), pm = fakePdfMake({ layoutError: true });
+  await withGlobals(pm, async () => fontResponse(), async (warnings) => {
+    await assert.rejects(Mod.certificate({ name: "Akari Tanaka" }), /layout failed/);
+    await assert.rejects(Mod.booklet({ name: "Akari", sections: [], team: {} }), /layout failed/);
+    // With the font, the font version fails first and the note version is tried.
+    await assert.rejects(Mod.certificate({ name: "田中" }), /layout failed/);
+    assert.ok(warnings.some((w) => /refused/.test(w)));
+    assert.strictEqual(pm.calls.length, 0, "nothing was downloaded");
+  });
+});
+
+test("a download whose callback never comes rejects after the timeout", async () => {
+  const Mod = fresh(), pm = fakePdfMake({ hold: true });
+  Mod._setTimeouts(30, 40);
+  await withGlobals(pm, async () => fontResponse(), async () => {
+    await assert.rejects(Mod.certificate({ name: "Akari" }), /not handed over/);
+  });
+});
+
+test("takehome.js returns the PDF promise to the chain that re-enables the button and shows the toast", () => {
+  const src = fs.readFileSync(path.join(P, "takehome.js"), "utf8");
+  for (const [fn, call] of [["downloadCertificatePdf", "certificate"], ["downloadStudyBookletPdf", "booklet"]]) {
+    const at = src.indexOf("function " + fn + "(");
+    const body = src.slice(at, src.indexOf("\nfunction ", at + 10));
+    assert.ok(new RegExp("return window\\.CanamedPdf\\." + call + "\\(data\\)").test(body), fn + " returns the promise");
+    assert.ok(/\.catch\(/.test(body) && /btn\.disabled = false/.test(body), fn + " has the toast and the re-enable after it");
   }
 });
 

@@ -227,7 +227,8 @@
     return _plain(str).replace(_FORMAT_RE, "");
   }
   /* Split a run Roboto lacks into [text, inJpFont] pieces. A space joins the
-     piece before it; whatever the Japanese font lacks goes through _noGlyph. */
+     piece before it; whatever the Japanese font lacks goes through _noGlyph,
+     keeping its trailing space when it leaves a note or a mark. */
   function _splitRun(run, jp) {
     var parts = [];
     Array.from(run).forEach(function (ch) {
@@ -235,7 +236,11 @@
       var kind = /\s/.test(ch) ? (last ? last[1] : false) : !!(jp && jp.has(ch.codePointAt(0)));
       if (last && last[1] === kind) last[0] += ch; else parts.push([ch, kind]);
     });
-    return parts.map(function (p) { return p[1] ? p : [_noGlyph(p[0]), false]; });
+    return parts.map(function (p) {
+      if (p[1]) return p;
+      var m = /^([\s\S]*?)(\s*)$/.exec(p[0]), out = _noGlyph(m[1]);
+      return [out ? out + m[2] : "", false];
+    });
   }
   /* A string Roboto can draw. With `jp` (the Japanese font's coverage), text
      in that font comes back as pdfmake runs: [ "Akari ", { text, font } ]. */
@@ -277,11 +282,11 @@
 
   /* Whether any string in `data` has a character Roboto lacks that the
      Japanese font may have. Every page string that is not fixed English
-     comes from `data`. */
+     comes from `data`. Past the node cap it says yes: the fetch is the safe side. */
   function wantsJapaneseFont(data) {
     var seen = 0;
     return (function walk(v) {
-      if (++seen > 20000) return false;
+      if (++seen > 20000) return true;
       if (typeof v === "string") {
         return Array.from(_normal(v)).some(function (ch) { return !_ROBOTO_RE.test(ch) && _JP_WANT_RE.test(ch); });
       }
@@ -327,19 +332,36 @@
   }
 
   /* Fetch the font once per page. Resolves { bytes, has } or, on any failure
-     (offline, HTTP error, not a font), null: the caller prints the note. A
-     failure is not remembered, so the next click tries again. */
+     (offline, HTTP error, not a font, no answer within JP_TIMEOUT_MS), null:
+     the caller prints the note. A failure is not remembered, so the next
+     click tries again. */
+  var JP_TIMEOUT_MS = 15000;
   var _jpLoad = null;
   function loadJapaneseFont() {
     if (_jpLoad) return _jpLoad;
     if (typeof fetch !== "function") return Promise.resolve(null);
-    _jpLoad = Promise.resolve().then(function () { return fetch(JP_URL); }).then(function (r) {
+    var ctl = (typeof AbortController === "function") ? new AbortController() : null;
+    var timer;
+    var late = new Promise(function (resolve, reject) {
+      timer = setTimeout(function () {
+        if (ctl) ctl.abort();
+        reject(new Error("no answer in " + JP_TIMEOUT_MS + " ms"));
+      }, JP_TIMEOUT_MS);
+    });
+    var load = Promise.resolve().then(function () {
+      return fetch(JP_URL, ctl ? { signal: ctl.signal } : undefined);
+    }).then(function (r) {
       if (!r || !r.ok) throw new Error("HTTP " + (r && r.status));
       return r.arrayBuffer();
     }).then(function (buf) {
       var bytes = new Uint8Array(buf);
       return { bytes: bytes, has: fontCoverage(bytes) };
-    }).catch(function (e) {
+    });
+    _jpLoad = Promise.race([load, late]).then(function (jp) {
+      clearTimeout(timer);
+      return jp;
+    }, function (e) {
+      clearTimeout(timer);
       _jpLoad = null;
       if (typeof console !== "undefined") console.warn("[pdf] Japanese font unavailable:", e && e.message);
       return null;
@@ -360,10 +382,22 @@
     return pm.createPdf(doc, null, fonts, vfs);
   }
 
+  /* Lay the document out, then download it; resolves once pdfmake has handed
+     the file to the browser. download() reports a layout error nowhere (it
+     is thrown inside pdfmake's own promise), so the whole document is first
+     laid out with getStream(), which throws here, synchronously. */
+  var PDF_TIMEOUT_MS = 60000;
+  function _save(make, fname) {
+    make().getStream();
+    return new Promise(function (resolve, reject) {
+      var timer = setTimeout(function () { reject(new Error("the PDF was not handed over")); }, PDF_TIMEOUT_MS);
+      make().download(fname, function () { clearTimeout(timer); resolve(true); });
+    });
+  }
+
   /* Build and download; the font only when the data wants it, and the note
-     version if the font cannot be had or pdfmake refuses it. download() fails
-     asynchronously and silently, so a small document is laid out first with
-     getStream(), which throws. */
+     version if the font cannot be had or pdfmake refuses it. Rejects when
+     even the note version cannot be made. */
   function _download(build, data, fname) {
     var pm = (typeof window !== "undefined") && window.pdfMake;
     if (!pm || typeof pm.createPdf !== "function") return Promise.resolve(false);
@@ -371,13 +405,10 @@
     return font.then(function (jp) {
       if (jp) {
         try {
-          _createPdf(pm, { content: [{ text: "A日", font: JP_FONT, bold: true }, "A"] }, jp).getStream();
-          _createPdf(pm, build(data, jp), jp).download(fname);
-          return true;
+          return _save(function () { return _createPdf(pm, build(data, jp), jp); }, fname);
         } catch (e) { if (typeof console !== "undefined") console.warn("[pdf] Japanese font refused:", e && e.message); }
       }
-      pm.createPdf(build(data)).download(fname);
-      return true;
+      return _save(function () { return pm.createPdf(build(data)); }, fname);
     });
   }
   /* The date as the PDFs print it: English with Latin digits ("3 December
@@ -389,12 +420,27 @@
     // No time given, or a value that is not one: today, as it always was.
     return (s && s !== "Invalid Date") ? s : new Date().toLocaleDateString("en-GB", _DATE);
   }
+  /* One element of a text array, as a list of runs. pdfmake flattens a run
+     whose own text is an array and drops its other properties (a link and its
+     style), so a run split for the Japanese font passes them to each piece. */
+  function _showableRun(n, jp) {
+    if (!n || typeof n !== "object" || typeof n.text !== "string") return [].concat(_showableDoc(n, jp, true));
+    var s = showable(n.text, jp);
+    if (typeof s === "string") { n.text = s; return [n]; }
+    var props = Object.assign({}, n);
+    delete props.text;
+    return s.map(function (r) { return Object.assign({}, props, typeof r === "string" ? { text: r } : r); });
+  }
+
   /* Applied to a finished docDefinition's content, so no string a builder puts
    * on a page can miss it: walks text / lists / stacks / columns / table cells. */
   function _showableDoc(node, jp, isText) {
     if (typeof node === "string") {
       var s = showable(node, jp);
       return (typeof s === "string" || isText) ? s : { text: s };
+    }
+    if (Array.isArray(node) && isText) {
+      return node.reduce(function (out, n) { return out.concat(_showableRun(n, jp)); }, []);
     }
     if (Array.isArray(node)) return node.map(function (n) { return _showableDoc(n, jp); });
     if (node && typeof node === "object") {
@@ -771,6 +817,8 @@
     loadJapaneseFont: loadJapaneseFont,
     JP_FONT: JP_FONT,
     JP_URL: JP_URL,
+    // Tests only: shorter waits for the font fetch and the download.
+    _setTimeouts: function (fontMs, pdfMs) { JP_TIMEOUT_MS = fontMs; PDF_TIMEOUT_MS = pdfMs; },
     pdfDate: pdfDate,
     NO_GLYPH_NOTE: NO_GLYPH_NOTE,
     NO_GLYPH_MARK: NO_GLYPH_MARK,
