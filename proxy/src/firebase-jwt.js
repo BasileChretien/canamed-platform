@@ -179,12 +179,19 @@ export async function verifyFirebaseIdToken(idToken, projectId, deps) {
   // current Google key — including a key the attacker made up.
   if (!pem) throw new Error("unknown token signing key");
 
-  const spki = _spkiFromCertDer(_pemBodyToDer(pem));
-  const key = await crypto.subtle.importKey(
-    "spki", spki,
-    { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" },
-    false, ["verify"]
-  );
+  // The kid IS one of Google's, but its certificate cannot be used: that is a
+  // fault on the verifier's side (a broken answer), not a bad token.
+  let key;
+  try {
+    const spki = _spkiFromCertDer(_pemBodyToDer(pem));
+    key = await crypto.subtle.importKey(
+      "spki", spki,
+      { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" },
+      false, ["verify"]
+    );
+  } catch (_e) {
+    throw new VerifierUnavailable("Google signing certificate could not be read");
+  }
   const ok = await crypto.subtle.verify(
     "RSASSA-PKCS1-v1_5",
     key,

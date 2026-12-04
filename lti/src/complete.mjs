@@ -88,10 +88,11 @@ export function _resetLmsTokenCache() {
 }
 const CID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 /* A room is what the platform names it, "Room 1" ... (roomNames() in
- * pure-utils.js; tests pin the two). The rules allow any string of up to 30
- * characters that is a database key, so that is the shape accepted here:
- * no control character and none of . $ # [ ] / (nor \, which the emulator
- * mangles). dbGet percent-encodes each path segment, so a space is safe. */
+ * pure-utils.js; tests pin the two). The rules only cap that string at 30
+ * characters, so a participant could store "a/b" there: the gateway adds the
+ * rest itself, because the value goes into a database path. No control
+ * character and none of . $ # [ ] / (nor \, which the emulator mangles).
+ * dbGet percent-encodes each path segment, so a space is safe. */
 export const ROOM_RE = /^[^\u0000-\u001f\u007f.$#[\]/\\]{1,30}$/;
 const UNDASHED_CODE_RE = /^[a-z0-9]{6}$/;
 /* Stages are Welcome (0), one per section, then Wrap-up, where the post-test

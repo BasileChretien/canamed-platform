@@ -580,8 +580,9 @@ test("a body with no declared length is not read past the cap", async () => {
 
 test("every room name the platform produces is one the gateway accepts", async () => {
   /* roomNames() is the only source of room names: script.js writes it into
-     roomOf/<uid>.room, and the rules only cap the string at 30 characters and
-     require it to be a database key. Pinned so the two cannot drift again. */
+     roomOf/<uid>.room. The rules only cap that string at 30 characters; the
+     database-key restriction is the gateway's own (the value goes into a
+     path). Pinned so names and pattern cannot drift again. */
   const { roomNames } = require("../docs/Third_session/PBL_platform/pure-utils.js");
   const { ROOM_RE } = await import("../lti/src/complete.mjs");
   const names = roomNames(99);
@@ -671,7 +672,12 @@ test("the real verifier: a token that cannot be CHECKED is a retryable outage (5
     "the certificate fetch rejects": () => { throw new TypeError("fetch failed"); },
     "the certificate endpoint answers 503": () => new Response("down", { status: 503 }),
     "the certificate endpoint answers 404": () => new Response("{}", { status: 404 }),
-    "the certificates are not JSON": () => new Response("<html>", { status: 200 })
+    "the certificates are not JSON": () => new Response("<html>", { status: 200 }),
+    /* The kid is listed but its certificate cannot be used: still the
+       verifier's fault, not the token's. (An UNLISTED kid stays a refusal: it
+       is what a made-up key looks like.) */
+    "the token's certificate is not a string": () => new Response(JSON.stringify({ k1: 42 }), { status: 200 }),
+    "the token's certificate is not a certificate": () => new Response(JSON.stringify({ k1: "not-a-cert" }), { status: 200 })
   };
   for (const [label, cert] of Object.entries(outages)) {
     const r = await withRealVerifier(cert, token);
