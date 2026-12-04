@@ -33,9 +33,7 @@ let _ltiPendingGrant = null;   // until the participant joins
     try {
       const code = sanitizeCode(new URLSearchParams(window.location.search).get("s"));
       read = readLtiHandoff(fragment, code);
-      if (read && code && (read.hint || read.grant)) {
-        _ltiHandoff = { code: ltiCanonCode(code), hint: read.hint, grant: read.grant };
-      }
+      if (code) _ltiHandoff = Object.assign(read, { code: ltiCanonCode(code) });
     } catch (e) { _ltiHandoff = null; }
     window.history.replaceState(window.history.state, document.title,
       window.location.pathname + window.location.search);
@@ -49,7 +47,14 @@ function clearLtiGrants() {
       if (k && k.indexOf(LTI_GRANT_PREFIX) === 0) sessionStorage.removeItem(k);
     }
     delete document.body.dataset.ltiCompletion;
+    window.CanamedLtiStatus.reset();
   } catch (e) {}
+}
+
+/* lti-status.js (lazy) */
+function ltiUi(fn, arg) {
+  const l = window.CanamedLoader;
+  if (l && l.ensureLtiStatus) l.ensureLtiStatus().then(() => window.CanamedLtiStatus[fn](arg)).catch(() => {});
 }
 
 /* Name into an EMPTY field only (.value). Returns true when a grant waits
@@ -59,6 +64,7 @@ function applyLtiHandoff(code) {
   _ltiHandoff = null;
   _ltiPendingGrant = null;
   if (!h || h.code !== ltiCanonCode(code)) return false;
+  ltiUi("arrival", h);
   if (h.grant) _ltiPendingGrant = { code: sanitizeCode(code), grant: h.grant };
   if (h.hint) {
     const nameInput = el("name-input");
@@ -81,11 +87,12 @@ function keepLtiGrant(code) {
   try { sessionStorage.setItem(ltiGrantKey(g.code), g.grant); } catch (e) {}
 }
 
-/* Report the post-test to the LMS when a grant is held (lti-complete.js). */
+/* Report the post-test to the LMS when a grant is held, or show how an earlier
+   report ended (lti-complete.js). */
 function ltiReportCompletion() {
   try {
-    if (!sessionStorage.getItem(ltiGrantKey(sessionNum))) return;
-    document.body.dataset.ltiCompletion = "pending";
+    if (sessionStorage.getItem(ltiGrantKey(sessionNum))) document.body.dataset.ltiCompletion = "pending";
+    else if (!sessionStorage.getItem("canamed_lti_done:" + sessionNum)) return;
     const l = window.CanamedLoader;
     if (myRoom && l && l.ensureLtiComplete) l.ensureLtiComplete().then(() => ltiCompleteRun()).catch(() => {});
   } catch (e) {}
