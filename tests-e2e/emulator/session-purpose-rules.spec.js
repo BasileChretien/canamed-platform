@@ -51,6 +51,12 @@
  */
 
 // @ts-check
+/* Where the join writes the consent record since shell v208: its own node,
+   out of the session cascade (tests/consent-record.test.js). */
+function consentPathOf(base, cid) {
+  const org = /^orgs\/([^/]+)\/sessions\/(.+)$/.exec(base);
+  return (org ? "consents/orgs/" + org[1] + "/" + org[2] : "consents/" + base.replace(/^sessions\//, "")) + "/" + cid;
+}
 const { test, expect, useEmulator, dbReadAsOwner } = require("./fixtures.js");
 
 async function signedInUid(page) {
@@ -523,10 +529,15 @@ test("a REAL join of a teaching session, with nothing ticked: the row has no yea
   for (const field of ["year", "english", "stableId"]) {
     expect(row[field], field + " was written to a teaching session's row").toBeUndefined();
   }
-  expect(row.consent).toMatchObject({
+  expect(row.consent, "the consent record is not in the peer-readable pool row").toBeUndefined();
+  const cid = Object.keys(pool)[0];
+  await expect.poll(() => dbReadAsOwner(consentPathOf(base, cid)),
+    { message: "the teaching record must land at its own node", timeout: 15_000 }).not.toBeNull();
+  const record = await dbReadAsOwner(consentPathOf(base, cid));
+  expect(record).toMatchObject({
     purpose: "teaching", workshop: false, research: false, transcript: false, verification: true
   });
-  expect(row.consent.version).toBe(await tab.evaluate(() => TEACHING_NOTICE_VERSION));
+  expect(record.version).toBe(await tab.evaluate(() => TEACHING_NOTICE_VERSION));
   /* No e-mail roster entry, for anybody. */
   expect(await dbReadAsOwner("rosters/" + base)).toBeNull();
 

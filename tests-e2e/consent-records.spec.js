@@ -132,14 +132,21 @@ async function storedTree(page) {
 }
 
 /* This tab's own pool entry in the session the page is in, as stored. The tab
-   identity and the session come from the page; the record does not. */
+   identity and the session come from the page; the record does not.
+   Since shell v208 the consent record is not in the pool entry: it is at
+   consents/<code>/<cid> (tests/consent-record.test.js). `entry.consent` is
+   read from THERE, so every assertion below follows the record to where the
+   page writes it now; `rowConsent` is whatever the pool entry itself holds. */
 async function storedPoolEntry(page) {
   return page.evaluate(() => {
     const tree = JSON.parse(localStorage.getItem("canamed_localdb_v1") || "{}");
     // @ts-ignore — script.js globals
     const code = sessionNum, cid = clientId;
     const pool = ((tree.sessions || {})[code] || {}).pool || {};
-    return { code, cid, entry: pool[cid] || null };
+    const record = ((tree.consents || {})[code] || {})[cid] || null;
+    const row = pool[cid] || null;
+    return { code, cid, rowConsent: row ? row.consent : undefined,
+      entry: row ? Object.assign({}, row, { consent: record }) : null };
   });
 }
 
@@ -268,7 +275,7 @@ test.describe("Withdrawing from one session does not touch another", () => {
     let tree = await storedTree(page);
     expect(tree.withdrawals[OLD][USER.uid], "the withdrawal from the past session was not recorded")
       .toEqual({ research: false, erasure: true, at: expect.any(Number) });
-    expect(tree.sessions[open].pool[mine.cid].consent.research,
+    expect(tree.consents[open][mine.cid].research,
       "withdrawing from a PAST session switched research consent off in the OPEN one").toBe(true);
     expect(tree.withdrawals[open], "a withdrawal was recorded for the open session").toBeUndefined();
     // The past session got nothing but its withdrawal record.
@@ -283,10 +290,10 @@ test.describe("Withdrawing from one session does not touch another", () => {
     tree = await storedTree(page);
     expect(tree.withdrawals[open][USER.uid])
       .toEqual({ research: false, erasure: true, at: expect.any(Number) });
-    expect(tree.sessions[open].pool[mine.cid].consent.research,
+    expect(tree.consents[open][mine.cid].research,
       "withdrawing from the session you are in must still switch it off there").toBe(false);
     // Only that one answer moved.
-    expect(tree.sessions[open].pool[mine.cid].consent.workshop).toBe(true);
+    expect(tree.consents[open][mine.cid].workshop).toBe(true);
     expect(tree.sessions[open].pool[mine.cid].name).toBe("E2E Student");
   });
 
@@ -341,6 +348,8 @@ async function joinAllTicked(page, label) {
   const mine = await storedPoolEntry(page);
   expect(mine.entry, "the join wrote no pool entry").not.toBeNull();
   expect(mine.entry.consent).toMatchObject({ workshop: true, research: true, transcript: true });
+  /* …and not into the pool entry, which every participant reads. */
+  expect(mine.rowConsent, "the consent record is still in the peer-readable pool entry").toBeUndefined();
   expect((await storedResume(page)).consent.research).toBe(true);
   return mine;
 }
@@ -496,5 +505,44 @@ test.describe("Coming back after a withdrawal made from the front page does not 
     expect(after.entry.consent).toMatchObject({ workshop: true, research: true, transcript: true });
     expect((await storedTree(page)).withdrawals, "a withdrawal was recorded for nobody")
       .toBeUndefined();
+  });
+});
+
+/* Since shell v208 the record lives at consents/<code>/<cid>, not in the pool
+   row every participant reads (tests/consent-record.test.js). Two things the
+   page must not do to the pool row any more, and one it must do on Leave. */
+test.describe("The consent record at its own node", () => {
+  test("a withdrawal invents no partial record in the pool row; the other answers stand", async ({ page }) => {
+    const mine = await joinAllTicked(page, "consent records: no partial pool record");
+    expect(mine.rowConsent, "fixture: the join left no record in the pool row").toBeUndefined();
+    await page.locator("#gdpr-withdraw-btn").click();
+    await expect(page.locator("#canamed-modal")).toBeVisible();
+    await page.locator("#canamed-modal-confirm").click();
+    await expect(page.locator("#gdpr-withdraw-hint")).toHaveText(DONE, { timeout: 10_000 });
+
+    const after = await storedPoolEntry(page);
+    /* LocalDB has no rules: an unconditional pool-flag write would have made
+       pool/<cid>/consent = {research:false} here, and every other answer
+       would then read as refused through effectiveConsent(). */
+    expect(after.rowConsent, "the withdrawal wrote a consent key into the pool row").toBeUndefined();
+    expect(after.entry.consent.research, "the record's research answer is lowered").toBe(false);
+    const eff = await page.evaluate(({ row, rec }) =>
+      // @ts-ignore — lib.js global
+      effectiveConsent(row, rec), { row: after.rowConsent, rec: after.entry.consent });
+    expect(eff).toMatchObject({ workshop: true, research: false, transcript: true, verification: true });
+  });
+
+  /* Leave keeps the record, as it always kept the consent a leaver's answers
+     are read against (tests/consent-record.test.js says why). */
+  test("Leave keeps the participant's record; the pool row carries none", async ({ page }) => {
+    const mine = await joinAllTicked(page, "consent records: leave");
+    const before = (await storedTree(page)).consents[mine.code][mine.cid];
+    expect(before, "fixture: the record is there").toBeTruthy();
+    await page.locator("#waiting-leave").click();
+    await expect(page.locator("#splash-code")).toBeVisible({ timeout: 20_000 });
+    const tree = await storedTree(page);
+    expect(((tree.consents || {})[mine.code] || {})[mine.cid], "Leave removed the consent record").toEqual(before);
+    const row = (((tree.sessions || {})[mine.code] || {}).pool || {})[mine.cid];
+    expect(row && row.consent, "the consent record reappeared in the pool row").toBeFalsy();
   });
 });

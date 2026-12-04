@@ -58,8 +58,12 @@ async function createSession(page, label) {
   return (await codeNode.textContent()).trim();
 }
 
-/** Open a launch URL and wait for the lobby of that session. */
+/** Open a launch URL and wait for the lobby of that session. Through
+ *  about:blank: the app strips the fragment to /?s=<code>, so a second launch
+ *  of the same code straight from there would be a same-document fragment
+ *  change (no load, nothing read), not the full load an LMS redirect is. */
 async function launch(page, code, fragment) {
+  await page.goto("about:blank");
   await page.goto("/?s=" + encodeURIComponent(code) + (fragment ? "#" + fragment : ""));
   await expect(page.locator("#splash")).toBeHidden({ timeout: 15_000 });
   await expect(page.locator("#name-input")).toBeVisible();
@@ -255,26 +259,31 @@ test.describe("LTI launch hand-off", () => {
     const plain = await joinState(page);
     expect(plain.name).toBe("");
     expect(plain.adminOpen).toBe(false);
+    await expect(page.locator("#lti-arrival"), "a plain link says nothing about an LMS").toBeHidden();
 
     const past = Math.floor(Date.now() / 1000) - 60;
+    /* [fragment, what the join screen says]: the same join state as a plain
+       link, plus a sentence that the course link cannot send a mark (the
+       ordinary join stays open; lti-arrival-status.spec.js covers the words). */
     const fragments = [
       // expired
-      "lti=" + ticket(code, { role: "facilitator", name: "Late", exp: past }) +
-        "&ltig=" + grant(code, { exp: past }),
+      ["lti=" + ticket(code, { role: "facilitator", name: "Late", exp: past }) +
+        "&ltig=" + grant(code, { exp: past }), "expired"],
       // minted for another session
-      "lti=" + ticket("ZZZ-ZZZ", { role: "facilitator", name: "Other" }) +
-        "&ltig=" + grant("ZZZ-ZZZ"),
+      ["lti=" + ticket("ZZZ-ZZZ", { role: "facilitator", name: "Other" }) +
+        "&ltig=" + grant("ZZZ-ZZZ"), "unreadable"],
       // the wrong kind of token in each slot
-      "lti=" + grant(code) + "&ltig=" + ticket(code, { name: "Swap" }),
+      ["lti=" + grant(code) + "&ltig=" + ticket(code, { name: "Swap" }), "unreadable"],
       // not a token at all
-      "lti=%3Cscript%3E&ltig=..",
-      "lti=" + "A".repeat(9000)
+      ["lti=%3Cscript%3E&ltig=..", "unreadable"],
+      ["lti=" + "A".repeat(9000), "unreadable"]
     ];
-    for (const fragment of fragments) {
+    for (const [fragment, kind] of fragments) {
       // Leave the session first so each launch starts from the same state.
       await page.evaluate(() => { localStorage.removeItem("canamed_session"); });
       await launch(page, code, fragment);
       expect(await joinState(page), fragment.slice(0, 40)).toEqual(plain);
+      await expect(page.locator("#lti-arrival"), fragment.slice(0, 40)).toHaveAttribute("data-kind", kind);
     }
   });
 

@@ -318,6 +318,8 @@ function joinPage(purpose, boxes) {
     sessionPurpose: purpose, CONSENT_NOTICE_VERSION: NOTICE, TEACHING_NOTICE_VERSION: TEACH_NOTICE,
     sessionNum: "", myName: null, myUniversity: null, myYear: null, myEnglish: null,
     myConsent: null, stableId: "stable-0123456789abcdef",
+    /* script.js: the session whose consents/<code>/<cid> refused the record. */
+    consentInPool: "",
     sharedExpectedButBroken: () => false,
     tt: (key, fallback) => fallback,
     /* Shows a string that follows the participant's language (script.js). */
@@ -567,8 +569,16 @@ test("the two notices never share a version, and the rules accept the teaching r
 
 // ========================================================== 4. collect less
 
-test("research: the pool row is the one it always was", () => {
+test("research: the pool row is the one it always was, less the consent record", () => {
+  /* Every participant reads the pool, so since shell v208 the record goes to
+     consents/<code>/<cid>; into the row only when that node refused it
+     (tests/consent-record.test.js). */
   const page = joinPage("research", { a: true, b: true }).press();
+  assert.deepStrictEqual(page.row("Room 2"), {
+    name: "Aiko", university: "Nagoya", at: NOW, room: "Room 2",
+    year: 3, english: "C1", stableId: "stable-0123456789abcdef"
+  });
+  page.sandbox.consentInPool = page.sandbox.sessionNum;
   assert.deepStrictEqual(page.row("Room 2"), {
     name: "Aiko", university: "Nagoya", at: NOW, room: "Room 2", consent: page.record(),
     year: 3, english: "C1", stableId: "stable-0123456789abcdef"
@@ -578,7 +588,9 @@ test("research: the pool row is the one it always was", () => {
 test("teaching: no year of study, no English level and no research linkage id are written", () => {
   const page = joinPage("teaching").press();
   const row = page.row("Room 2");
-  assert.deepStrictEqual(row, {
+  assert.deepStrictEqual(row, { name: "Aiko", university: "Nagoya", at: NOW, room: "Room 2" });
+  page.sandbox.consentInPool = page.sandbox.sessionNum;
+  assert.deepStrictEqual(page.row("Room 2"), {
     name: "Aiko", university: "Nagoya", at: NOW, room: "Room 2", consent: page.record()
   });
   for (const field of ["year", "english", "stableId"]) {
@@ -780,7 +792,9 @@ test("the research questionnaire is not shown in a teaching session — to the s
       _surveyBank: () => [{ id: "q1" }],
       _tFmt: (k, fallback) => fallback || k,
       _mountSurveyForm: () => { mounted++; },
-      _loadSurveyStatus: () => { loaded++; return new Promise(() => {}); }
+      _loadSurveyStatus: () => { loaded++; return new Promise(() => {}); },
+      // the participant's mapping is in place (tests/record-mapping-guard.test.js)
+      ensureOwnMapping: () => ({ then: (f) => f(true) })
     };
     vm.createContext(sandbox);
     vm.runInContext(extractFn(SCRIPT, "renderSurvey"), sandbox);

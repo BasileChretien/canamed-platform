@@ -19,6 +19,10 @@
  *
  * `node tests/vendored-integrity.test.js --print` prints the current hashes
  * in the manifest's form, for an intended update.
+ *
+ * A file may sit in a subfolder ("fonts/…"). A binary entry (the Japanese
+ * font the PDFs fetch on demand) is hashed as it is: folding CRLF in a font
+ * would hash bytes that are not the file.
  */
 
 "use strict";
@@ -42,6 +46,7 @@ function foldCrlf(buf) {
 /* The hashes a correct checkout of this file may have. */
 function hashesOf(file) {
   const buf = fs.readFileSync(path.join(DIR, file));
+  if (MANIFEST.files[file] && MANIFEST.files[file].binary) return [sha256(buf)];
   return [...new Set([sha256(buf), sha256(foldCrlf(buf))])];
 }
 
@@ -66,11 +71,12 @@ const HOW_TO_UPDATE =
 
 test("the manifest is well formed and pins at least the four vendored libraries", () => {
   const files = Object.keys(MANIFEST.files);
-  for (const expected of ["purify.min.js", "pdfmake.min.js", "vfs_fonts.js", "qrcode.js"]) {
+  for (const expected of ["purify.min.js", "pdfmake.min.js", "vfs_fonts.js", "qrcode.js", "fonts/ZenKakuGothicNew-Regular.ttf"]) {
     assert.ok(files.includes(expected), expected + " is no longer pinned in tests/vendored-integrity.json");
   }
   for (const file of files) {
-    assert.strictEqual(path.basename(file), file, file + ": the manifest names files, not paths");
+    assert.match(file, /^[\w.-]+(?:\/[\w.-]+)?$/, file + ": a file name, or one folder and a file name");
+    assert.ok(!file.includes(".."), file + ": no parent directories");
     assert.match(MANIFEST.files[file].sha256, /^[0-9a-f]{64}$/, file + ": sha256 must be 64 lowercase hex characters");
   }
 });
@@ -94,6 +100,15 @@ for (const [file, pin] of Object.entries(MANIFEST.files)) {
     });
   }
 }
+
+test("no font file sits in fonts/ unpinned unless it is a precached webfont", () => {
+  // The four .woff2 webfonts are precached by the service worker and predate
+  // this manifest; any other font added there (a PDF font) needs a pin.
+  const unpinned = fs.readdirSync(path.join(DIR, "fonts"))
+    .filter((f) => /\.(?:ttf|otf)$/i.test(f))
+    .filter((f) => !Object.prototype.hasOwnProperty.call(MANIFEST.files, "fonts/" + f));
+  assert.deepStrictEqual(unpinned, [], "font file(s) with no entry in tests/vendored-integrity.json: " + unpinned.join(", "));
+});
 
 test("no minified library sits in the platform folder without a pin", () => {
   const unpinned = fs.readdirSync(DIR)

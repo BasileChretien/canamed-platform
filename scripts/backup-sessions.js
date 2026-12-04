@@ -48,6 +48,7 @@ const { chooseDestination, uploadArchive, describeDestination } = require("./lib
 const { writeBackupMarker } = require("./lib/backup-marker");
 const { readSessionLocations } = require("./lib/session-trees");
 const { withoutLegacyResetFlag } = require("./lib/reset-flag");
+const { applyConsentRecords } = require("./lib/consent-record");
 
 const DB_URL = process.env.FIREBASE_DATABASE_URL
   || "https://canamed-69785-default-rtdb.europe-west1.firebasedatabase.app";
@@ -97,8 +98,17 @@ async function main() {
 
   // Keyed by location key, not bare code: two orgs may legitimately use the
   // same session code, and keying by code would silently drop one of them.
+  /* Consent records live outside the session tree since shell v208
+   * (consents/<code>). They go into the archive inside the pool rows, where a
+   * restore puts them back and every reader still looks (lib/consent-record.js),
+   * so the archive keeps its shape and the erasure suppression covers them. */
   const sessions = {};
-  for (const loc of locations) sessions[loc.key] = loc.data;
+  const consents = {};
+  for (const loc of locations) {
+    const snap = await db.ref(loc.consentsPath).get();
+    sessions[loc.key] = applyConsentRecords(loc.data, snap.exists() ? snap.val() : null, consents);
+  }
+  console.log(`Consent records: ${consents.folded} archived in their pool row, ${consents.orphaned} with no pool row (not archived).`);
 
   // Strip adminPasswordHash from every session — same as the in-app
   // archive does. Passwords are recoverable via the super-admin set

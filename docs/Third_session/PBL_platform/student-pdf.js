@@ -7,9 +7,10 @@
  * state and the docDefinition builders stay pure + unit-testable.
  *
  * Exposes window.CanamedPdf:
- *   buildCertificateDocDefinition(data) → pdfmake docDefinition (pure)
- *   certificate(data)                   → triggers a browser download
- * (The study-booklet builder is added by a later PR.)
+ *   buildCertificateDocDefinition(data, jp) → pdfmake docDefinition (pure)
+ *   buildBookletDocDefinition(data, jp)     → pdfmake docDefinition (pure)
+ *   certificate(data) / booklet(data)       → Promise; triggers a download
+ * `jp` (optional) is the Japanese font's coverage; see loadJapaneseFont().
  */
 (function () {
   "use strict";
@@ -162,16 +163,17 @@
   /* ---- Text the embedded font cannot draw ---------------------------------
    * pdfmake does not drop a character Roboto lacks: it draws the font's
    * "missing glyph" box, one per character, and the PDF's text layer holds
-   * nothing for it. A name typed in kanji came out as a row of crossed boxes.
-   * A CJK font would cost megabytes, so the PDFs say so in words instead, and
-   * keep everything else. In order:
+   * nothing for it. Japanese is drawn with a second font fetched only when
+   * the text needs it (JP_FONT below); what neither font has is named in
+   * words, and everything else is kept. In order:
    *   - full-width Latin (what a Japanese keyboard often types) is folded to
    *     ASCII, and a decomposed accent composed;
    *   - a symbol with a plain equivalent takes it (_PLAIN: arrows, bullets,
    *     the narrow no-break space);
    *   - invisible format characters go (BOM, LRM / RLM, joiners, variation
    *     selectors, the keycap mark): they draw nothing, or a box;
-   *   - then, of what the font still cannot draw: a run with LETTERS or digits
+   *   - what the Japanese font has (when loaded) becomes a run in that font;
+   *   - then, of what neither font can draw: a run with LETTERS or digits
    *     of another script becomes NO_GLYPH_NOTE, once per run; emoji are
    *     dropped as they always were; any other symbol becomes NO_GLYPH_MARK.
    *     The long note is for text in another script only: one stray symbol in
@@ -212,15 +214,267 @@
   var _NO_GLYPH_RE = new RegExp("[^" + _GLYPHS + "]+(?:\\s+[^\\s" + _GLYPHS + "]+)*", "gu");
   var _LETTER_RE = /[\p{L}\p{Nd}]/u;   // every character of such a run is one the font lacks
   var _EMOJI_RE = /[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}]/gu;
-  function showable(v) {
+  function _noGlyph(run) {
+    if (_LETTER_RE.test(run)) return NO_GLYPH_NOTE;
+    return run.replace(_EMOJI_RE, "").trim() ? NO_GLYPH_MARK : "";
+  }
+  // Full-width Latin folded, NFC, plain forms, no invisible characters.
+  function _normal(v) {
     var str = String(v == null ? "" : v)
       .replace(/[\uFF01-\uFF5E]/g, function (c) { return String.fromCharCode(c.charCodeAt(0) - 0xFEE0); })
       .replace(/\u3000/g, " ");
     if (str.normalize) str = str.normalize("NFC");
-    return _plain(str).replace(_FORMAT_RE, "").replace(_NO_GLYPH_RE, function (run) {
-      if (_LETTER_RE.test(run)) return NO_GLYPH_NOTE;
-      return run.replace(_EMOJI_RE, "").trim() ? NO_GLYPH_MARK : "";
+    return _plain(str).replace(_FORMAT_RE, "");
+  }
+  /* Split a run Roboto lacks into [text, inJpFont] pieces. A space joins the
+     piece before it; whatever the Japanese font lacks goes through _noGlyph,
+     keeping its trailing space when it leaves a note or a mark. */
+  function _splitRun(run, jp) {
+    var parts = [];
+    Array.from(run).forEach(function (ch) {
+      var last = parts[parts.length - 1];
+      var kind = /\s/.test(ch) ? (last ? last[1] : false) : !!(jp && jp.has(ch.codePointAt(0)));
+      if (last && last[1] === kind) last[0] += ch; else parts.push([ch, kind]);
     });
+    return parts.map(function (p) {
+      if (p[1]) return p;
+      var m = /^([\s\S]*?)(\s*)$/.exec(p[0]), out = _noGlyph(m[1]);
+      return [out ? out + m[2] : "", false];
+    });
+  }
+  /* A string Roboto can draw. With `jp` (the Japanese font's coverage), text
+     in that font comes back as pdfmake runs: [ "Akari ", { text, font } ]. */
+  function showable(v, jp) {
+    var str = _normal(v), parts = [], last = 0;
+    str.replace(_NO_GLYPH_RE, function (run, at) {
+      if (at > last) parts.push([str.slice(last, at), false]);
+      parts = parts.concat(_splitRun(run, jp));
+      last = at + run.length;
+      return run;
+    });
+    if (last < str.length) parts.push([str.slice(last), false]);
+    if (!parts.some(function (p) { return p[1]; })) {
+      return parts.map(function (p) { return p[0]; }).join("");
+    }
+    var runs = [];
+    parts.forEach(function (p) {
+      var prev = runs[runs.length - 1];
+      if (!p[0]) return;
+      if (p[1]) runs.push({ text: p[0], font: JP_FONT });
+      else if (typeof prev === "string") runs[runs.length - 1] = prev + p[0];
+      else runs.push(p[0]);
+    });
+    return runs;
+  }
+
+  /* ---- The Japanese font, fetched on demand ------------------------------
+   * Zen Kaku Gothic New Regular (SIL OFL 1.1, fonts/ZenKakuGothicNew-OFL.txt).
+   * pdfkit embeds only the glyphs a PDF uses. Why this font, and the tests:
+   * tests/student-pdf-japanese.test.js. */
+  var JP_FONT = "ZenKakuGothicNew";
+  var JP_FILE = "ZenKakuGothicNew-Regular.ttf";
+  var JP_URL = "/fonts/" + JP_FILE;
+  var ROBOTO = { normal: "Roboto-Regular.ttf", bold: "Roboto-Medium.ttf",
+    italics: "Roboto-Italic.ttf", bolditalics: "Roboto-MediumItalic.ttf" };
+  // What makes the fetch worth it: kanji, kana, Japanese punctuation.
+  var _JP_WANT_RE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\u3001-\u303F\uFF61-\uFF9F]/u;
+  var _ROBOTO_RE = new RegExp("[" + _GLYPHS + "]", "u");
+
+  /* Whether any string in `data` has a character Roboto lacks that the
+     Japanese font may have. Every page string that is not fixed English
+     comes from `data`. Every string is scanned; an object met twice (a
+     cycle) is skipped (WeakSet), so the walk ends and the answer is exact. */
+  function wantsJapaneseFont(data) {
+    var seen = new WeakSet();
+    return (function walk(v) {
+      if (typeof v === "string") {
+        return Array.from(_normal(v)).some(function (ch) { return !_ROBOTO_RE.test(ch) && _JP_WANT_RE.test(ch); });
+      }
+      if (!v || typeof v !== "object") return false;
+      if (seen.has(v)) return false;
+      seen.add(v);
+      if (Array.isArray(v)) return v.some(walk);
+      return Object.keys(v).some(function (k) { return walk(v[k]); });
+    })(data);
+  }
+
+  /* The code points a TrueType/OpenType font maps (cmap format 12, else 4).
+     Throws on anything that is not such a font (an HTML error page, say). */
+  function fontCoverage(bytes) {
+    var b = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    var tag = b.getUint32(0), has = new Set(), cmap = -1, f4 = -1, f12 = -1;
+    if (tag !== 0x00010000 && tag !== 0x4F54544F && tag !== 0x74727565) throw new Error("not a font");
+    for (var i = 0, n = b.getUint16(4); i < n; i++) {
+      if (b.getUint32(12 + i * 16) === 0x636D6170) cmap = b.getUint32(12 + i * 16 + 8);
+    }
+    if (cmap < 0) throw new Error("no cmap");
+    for (var j = 0, m = b.getUint16(cmap + 2); j < m; j++) {
+      var rec = cmap + 4 + j * 8, at = cmap + b.getUint32(rec + 4), fmt = b.getUint16(at);
+      var win = b.getUint16(rec) === 3 || b.getUint16(rec) === 0;
+      if (win && fmt === 12) f12 = at;
+      if (win && fmt === 4) f4 = at;
+    }
+    if (f12 >= 0) {
+      for (var g = 0, ng = b.getUint32(f12 + 12); g < ng; g++) {
+        var o = f12 + 16 + g * 12;
+        for (var c = b.getUint32(o), e = b.getUint32(o + 4); c <= e; c++) has.add(c);
+      }
+    } else if (f4 >= 0) {
+      var seg2 = b.getUint16(f4 + 6), ends = f4 + 14, starts = ends + seg2 + 2, deltas = starts + seg2, ranges = deltas + seg2;
+      for (var s = 0; s < seg2; s += 2) {
+        var st = b.getUint16(starts + s), en = b.getUint16(ends + s), d = b.getInt16(deltas + s), ro = b.getUint16(ranges + s);
+        for (var cp = st; cp <= en && cp < 0xFFFF; cp++) {
+          var gid = ro ? b.getUint16(ranges + s + ro + (cp - st) * 2) : 1;
+          if (gid && ((ro ? gid : cp) + d) & 0xFFFF) has.add(cp);
+        }
+      }
+    } else throw new Error("no usable cmap");
+    if (!has.size) throw new Error("empty cmap");
+    return function (codePoint) { return has.has(codePoint); };
+  }
+
+  /* Fetch the font once per page; a click during the transfer shares it.
+     Resolves { bytes, has }, or null on a failure (offline, HTTP error, not a
+     font, or a STALL: no data for JP_STALL_MS, first byte or next chunk), and
+     the caller prints the note. A transfer that keeps moving is never cut
+     off. Without body streams progress cannot be seen, so the body gets
+     JP_BODY_LIMIT_MS in all (enough for 2.4 MB on a very slow link). A
+     failure is not remembered, so the next click tries again. */
+  var JP_STALL_MS = 15000;
+  var JP_BODY_LIMIT_MS = 360000;
+  var _jpLoad = null, _jpFont = null;
+  function loadJapaneseFont() {
+    if (_jpLoad) return _jpLoad;
+    if (typeof fetch !== "function") return Promise.resolve(null);
+    var ctl = (typeof AbortController === "function") ? new AbortController() : null;
+    var stall = _stallWatch(ctl);
+    var load = Promise.resolve().then(function () {
+      return fetch(JP_URL, ctl ? { signal: ctl.signal } : undefined);
+    }).then(function (r) {
+      if (!r || !r.ok) throw new Error("HTTP " + (r && r.status));
+      stall.arm();
+      if (r.body && typeof r.body.getReader === "function") return _readBody(r.body.getReader(), stall);
+      stall.arm(JP_BODY_LIMIT_MS, "the transfer took more than " + JP_BODY_LIMIT_MS + " ms");
+      return r.arrayBuffer();
+    }).then(function (buf) {
+      stall.stop();
+      var bytes = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
+      return { bytes: bytes, has: fontCoverage(bytes) };
+    });
+    _jpLoad = Promise.race([load, stall.promise]).then(function (jp) {
+      stall.stop();
+      _jpFont = jp;
+      return jp;
+    }, function (e) {
+      stall.stop();
+      _jpLoad = null;
+      if (typeof console !== "undefined") console.warn("[pdf] Japanese font unavailable:", e && e.message);
+      return null;
+    });
+    return _jpLoad;
+  }
+
+  /* A timer re-armed on every sign of progress (arm() with no argument: the
+     stall limit); when it fires, the body is cancelled, the fetch aborted,
+     and `promise` rejects. cancel() returns a promise that rejects when the
+     stream is already errored; it is handled so no rejection goes unhandled. */
+  function _stallWatch(ctl) {
+    var timer = null, fail, w = { reader: null };
+    w.promise = new Promise(function (resolve, reject) { fail = reject; });
+    w.promise.catch(function () { /* raced; never unhandled */ });
+    w.arm = function (ms, why) {
+      var limit = ms || JP_STALL_MS;
+      clearTimeout(timer);
+      timer = setTimeout(function () {
+        if (w.reader) {
+          try { Promise.resolve(w.reader.cancel()).catch(function () { /* stream already errored */ }); }
+          catch (e) { /* a cancel() that throws at once */ }
+        }
+        if (ctl) ctl.abort();
+        fail(new Error(why || ("the transfer stalled: no data for " + limit + " ms")));
+      }, limit);
+    };
+    w.stop = function () { clearTimeout(timer); timer = null; };
+    w.arm();
+    return w;
+  }
+
+  /* Read a body to the end, re-arming the stall timer on every chunk. */
+  function _readBody(reader, stall) {
+    var chunks = [], size = 0;
+    stall.reader = reader;
+    function next() {
+      return reader.read().then(function (res) {
+        if (res.done) {
+          var out = new Uint8Array(size), at = 0;
+          chunks.forEach(function (c) { out.set(c, at); at += c.length; });
+          return out;
+        }
+        chunks.push(res.value);
+        size += res.value.length;
+        stall.arm();
+        return next();
+      });
+    }
+    return next();
+  }
+
+  /* createPdf with the Japanese font added to pdfmake's fonts and vfs.
+     vfs_fonts.js hands its vfs to pdfmake privately; its `var vfs` (a
+     classic script's global) is the only other copy. */
+  function _createPdf(pm, doc, jp) {
+    var base = pm.vfs || (typeof window !== "undefined" && window.vfs);
+    if (!base || !base[ROBOTO.normal]) throw new Error("pdfmake vfs not found");
+    var fonts = Object.assign({}, pm.fonts || { Roboto: ROBOTO });
+    fonts[JP_FONT] = { normal: JP_FILE, bold: JP_FILE, italics: JP_FILE, bolditalics: JP_FILE };
+    var vfs = Object.assign({}, base);
+    vfs[JP_FILE] = jp.bytes;
+    return pm.createPdf(doc, null, fonts, vfs);
+  }
+
+  /* Lay the document out once and download it; resolves once pdfmake has
+     handed the file to the browser. download() reports a layout error
+     nowhere (it is thrown inside pdfmake's own promise), so the layout is
+     done here with getStream(), which throws synchronously; download() is
+     then handed that stream in place of laying it out again, and saves it
+     as it always does. Reasoning: tests/student-pdf-japanese.test.js. */
+  var PDF_TIMEOUT_MS = 60000;
+  function _save(make, fname) {
+    var doc = make();
+    var stream = doc.getStream();
+    if (typeof doc._createDoc === "function") {
+      doc._createDoc = function (options, done) { done(stream); };
+    } else {
+      doc = make();   // pdfmake changed: let download() lay it out again
+    }
+    return new Promise(function (resolve, reject) {
+      var timer = setTimeout(function () { reject(new Error("the PDF was not handed over")); }, PDF_TIMEOUT_MS);
+      doc.download(fname, function () { clearTimeout(timer); resolve(true); });
+    });
+  }
+
+  /* Build and download; the font only when the data wants it, and the note
+     version if the font cannot be had or pdfmake refuses it. Rejects when
+     even the note version cannot be made. While the font is being fetched,
+     ui.status(JP_PREPARING) is called once, and ui.status("") once the PDF
+     is handed over or has failed. */
+  var JP_PREPARING = "Preparing the Japanese font…";
+  function _download(build, data, fname, ui) {
+    var pm = (typeof window !== "undefined") && window.pdfMake;
+    if (!pm || typeof pm.createPdf !== "function") return Promise.resolve(false);
+    var want = wantsJapaneseFont(data);
+    var say = (ui && typeof ui.status === "function") ? ui.status : null;
+    var shown = !!(want && !_jpFont && say);
+    if (shown) say(JP_PREPARING);
+    var done = function () { if (shown) say(""); };
+    return (want ? loadJapaneseFont() : Promise.resolve(null)).then(function (jp) {
+      if (jp) {
+        try {
+          return _save(function () { return _createPdf(pm, build(data, jp), jp); }, fname);
+        } catch (e) { if (typeof console !== "undefined") console.warn("[pdf] Japanese font refused:", e && e.message); }
+      }
+      return _save(function () { return pm.createPdf(build(data)); }, fname);
+    }).then(function (v) { done(); return v; }, function (e) { done(); throw e; });
   }
   /* The date as the PDFs print it: English with Latin digits ("3 December
    * 2026") whatever the device's locale. Left to the locale, a device set to
@@ -231,16 +485,35 @@
     // No time given, or a value that is not one: today, as it always was.
     return (s && s !== "Invalid Date") ? s : new Date().toLocaleDateString("en-GB", _DATE);
   }
+  /* One element of a text array, as a list of runs. A run split for the
+     Japanese font passes its other properties (a link and its style) to each
+     piece, so the document definition holds no nested text array and does
+     not depend on how pdfmake flattens one. */
+  function _showableRun(n, jp) {
+    if (!n || typeof n !== "object" || typeof n.text !== "string") return [].concat(_showableDoc(n, jp, true));
+    var s = showable(n.text, jp);
+    if (typeof s === "string") { n.text = s; return [n]; }
+    var props = Object.assign({}, n);
+    delete props.text;
+    return s.map(function (r) { return Object.assign({}, props, typeof r === "string" ? { text: r } : r); });
+  }
+
   /* Applied to a finished docDefinition's content, so no string a builder puts
    * on a page can miss it: walks text / lists / stacks / columns / table cells. */
-  function _showableDoc(node) {
-    if (typeof node === "string") return showable(node);
-    if (Array.isArray(node)) return node.map(_showableDoc);
+  function _showableDoc(node, jp, isText) {
+    if (typeof node === "string") {
+      var s = showable(node, jp);
+      return (typeof s === "string" || isText) ? s : { text: s };
+    }
+    if (Array.isArray(node) && isText) {
+      return node.reduce(function (out, n) { return out.concat(_showableRun(n, jp)); }, []);
+    }
+    if (Array.isArray(node)) return node.map(function (n) { return _showableDoc(n, jp); });
     if (node && typeof node === "object") {
       ["text", "ul", "ol", "stack", "columns"].forEach(function (k) {
-        if (node[k] != null) node[k] = _showableDoc(node[k]);
+        if (node[k] != null) node[k] = _showableDoc(node[k], jp, k === "text");
       });
-      if (node.table && node.table.body) node.table.body = _showableDoc(node.table.body);
+      if (node.table && node.table.body) node.table.body = _showableDoc(node.table.body, jp);
     }
     return node;
   }
@@ -298,7 +571,7 @@
    * Honours data.signatureDataUrl (base64 PNG) → SIGNATURE_DATAURL fallback;
    * with no image it draws a blank signature line instead. Always English;
    * text the font cannot draw is replaced by a note (showable). */
-  function buildCertificateDocDefinition(data) {
+  function buildCertificateDocDefinition(data, jp) {
     data = data || {};
     var name = _str(_deEmoji(data.name), "Participant");
     var dateStr = _str(data.dateStr, pdfDate(data.date));   // data.date: ms; today if absent
@@ -397,7 +670,7 @@
                 { text: "" }
               ] }
           ], columnGap: 22, margin: [0, 10, 0, 0] }
-      ]),
+      ], jp),
       styles: {
         kicker:   { fontSize: 11, characterSpacing: 3, color: BRAND.muted, alignment: "center", bold: true },
         brand:    { fontSize: 34, bold: true, color: BRAND.ink, alignment: "center", margin: [0, 4, 0, 0] },
@@ -419,14 +692,12 @@
 
   function _safe(s) { return String(s || "").replace(/[^\w.-]+/g, "_").replace(/^_+|_+$/g, ""); }
 
-  function certificate(data) {
-    var pm = (typeof window !== "undefined") && window.pdfMake;
-    if (!pm || typeof pm.createPdf !== "function") return false;
+  // ui (optional): { status(text) }, a status line for the font download.
+  function certificate(data, ui) {
     // _safe() keeps ASCII only: a name with none adds nothing, not a bare "_".
     var who = _safe(data && data.name);
     var fname = "CaNaMED_certificate" + (who ? "_" + who : "") + ".pdf";
-    pm.createPdf(buildCertificateDocDefinition(data)).download(fname);
-    return true;
+    return _download(buildCertificateDocDefinition, data, fname, ui);
   }
 
   /* ---- Study booklet -------------------------------------------------------
@@ -472,7 +743,7 @@
     ];
   }
 
-  function buildBookletDocDefinition(data) {
+  function buildBookletDocDefinition(data, jp) {
     data = data || {};
     var L = _L(data);
     var name = _str(data.name, "");
@@ -565,7 +836,7 @@
       footer: function (currentPage, pageCount) {
         return { text: L.pageFoot + "  ·  " + currentPage + " / " + pageCount, style: "pageFoot" };
       },
-      content: _showableDoc(content),
+      content: _showableDoc(content, jp),
       styles: {
         coverBrand:  { fontSize: 40, bold: true, color: BRAND.ink, alignment: "center" },
         coverTitle:  { fontSize: 20, color: BRAND.accent, alignment: "center", margin: [0, 16, 0, 0] },
@@ -596,11 +867,15 @@
     };
   }
 
-  function booklet(data) {
-    var pm = (typeof window !== "undefined") && window.pdfMake;
-    if (!pm || typeof pm.createPdf !== "function") return false;
-    pm.createPdf(buildBookletDocDefinition(data)).download("CaNaMED_study-booklet.pdf");
-    return true;
+  function booklet(data, ui) {
+    return _download(buildBookletDocDefinition, data, "CaNaMED_study-booklet.pdf", ui);
+  }
+
+  // Tests only: shorter limits (stall, download hand-over, body without streams).
+  function _setTimeouts(stallMs, pdfMs, bodyMs) {
+    if (stallMs) JP_STALL_MS = stallMs;
+    if (pdfMs) PDF_TIMEOUT_MS = pdfMs;
+    if (bodyMs) JP_BODY_LIMIT_MS = bodyMs;
   }
 
   // UMD-ish export: attach to the browser global for the lazy-loaded runtime,
@@ -611,6 +886,13 @@
     buildBookletDocDefinition: buildBookletDocDefinition,
     booklet: booklet,
     showable: showable,
+    wantsJapaneseFont: wantsJapaneseFont,
+    fontCoverage: fontCoverage,
+    loadJapaneseFont: loadJapaneseFont,
+    JP_FONT: JP_FONT,
+    JP_URL: JP_URL,
+    JP_PREPARING: JP_PREPARING,
+    _setTimeouts: _setTimeouts,
     pdfDate: pdfDate,
     NO_GLYPH_NOTE: NO_GLYPH_NOTE,
     NO_GLYPH_MARK: NO_GLYPH_MARK,
@@ -628,6 +910,10 @@
     _root.CanamedPdf.booklet = booklet;
     _root.CanamedPdf._linkify = linkify;
     _root.CanamedPdf.showable = showable;
+    _root.CanamedPdf.wantsJapaneseFont = wantsJapaneseFont;
+    _root.CanamedPdf.loadJapaneseFont = loadJapaneseFont;
+    _root.CanamedPdf.JP_URL = JP_URL;
+    _root.CanamedPdf._setTimeouts = _setTimeouts;
   }
   if (typeof module !== "undefined" && module.exports) module.exports = _api;
 })();

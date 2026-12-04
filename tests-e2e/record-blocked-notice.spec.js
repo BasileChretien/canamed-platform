@@ -1,0 +1,142 @@
+/* tests-e2e/record-blocked-notice.spec.js
+ *
+ * The two in-page notices added for the session-read narrowing (#507, #508),
+ * on all four device projects (registered in playwright.config.js):
+ *
+ *   1. A pre/post test or the feedback survey whose answers could not be saved.
+ *      Once tests/<cid> and survey/<cid> are readable by their owner only
+ *      (clientMapping/<cid> == auth.uid), a participant whose best-effort
+ *      clientMapping write never landed can still WRITE there but not READ,
+ *      and the startedAt / skip writes are transactions, which need the read.
+ *      They used to fail silently and every later answer failed validation, so
+ *      a whole test was lost with no message. Now the card checks the mapping
+ *      first (ensureOwnMapping(), bounded retry of claimClientMapping) and a
+ *      refused start or skip is surfaced: a notice in the card, role="alert",
+ *      with a Try again button, and nothing to answer into the void.
+ *   2. The facilitator dashboard whose rooms listener the rules cancelled
+ *      (another facilitator's password reset changes the hash the proof must
+ *      equal): a notice at the top of the dashboard instead of a silent freeze.
+ *
+ * LOCAL mode has no rules, so the refusal is stood in for by overriding the
+ * two global functions the card calls (ensureOwnMapping, _saveTestStart):
+ * classic-script function declarations, looked up by bare name at call time.
+ * What the rules actually refuse is in tests-e2e/emulator/session-read-scope.spec.js.
+ * The cards sit in a stage behind the splash here, so the checks are on the
+ * DOM and on layout-independent computed styles, as in survey-feedback.spec.js.
+ */
+
+// @ts-check
+const { test, expect } = require("./fixtures");
+
+const BANK = [{ id: "q1", q: { en: "Q?" }, options: [{ text: { en: "A" }, correct: true }, { text: { en: "B" } }], explanation: { en: "E" } }];
+
+async function inRoom(page) {
+  await page.goto("/");
+  await page.evaluate(() => window.CanamedLoader.ensureRoomStyles());
+  await page.evaluate((bank) => {
+    window._test_setSessionNum("abc123");
+    window._test_setMyRoom("Room 1");
+    window._test_setClientId("cdevice0000000001");
+    window.PRETEST = bank;
+  }, BANK);
+}
+
+function notice(page, card) {
+  return page.evaluate((id) => {
+    const box = document.querySelector("#" + id + " .record-blocked");
+    if (!box) return null;
+    const btn = box.querySelector("button");
+    return {
+      role: box.getAttribute("role"),
+      text: box.textContent,
+      button: btn ? btn.textContent : null,
+      buttonMinHeight: btn ? parseInt(getComputedStyle(btn).minHeight, 10) || 0 : 0,
+    };
+  }, card);
+}
+const hidden = (page, id) => page.evaluate((i) => document.getElementById(i).classList.contains("hidden"), id);
+
+test.describe("answers that cannot be saved are said so, in the card", () => {
+  test("pre-test: no mapping → a notice with Try again, and no Start or Skip", async ({ page }) => {
+    await inRoom(page);
+    await page.evaluate(() => {
+      window.ensureOwnMapping = () => Promise.resolve(false);
+      window.renderPreTest();
+    });
+    await expect.poll(() => notice(page, "pretest-card")).not.toBeNull();
+    const n = await notice(page, "pretest-card");
+    expect(n.role, "announced to assistive technology").toBe("alert");
+    expect(n.text).toMatch(/cannot be saved/i);
+    expect(n.button).toMatch(/try again/i);
+    expect(n.buttonMinHeight, "a touch-sized retry").toBeGreaterThanOrEqual(44);
+    expect(await hidden(page, "pretest-start-btn")).toBe(true);
+    expect(await hidden(page, "pretest-skip-btn")).toBe(true);
+
+    /* Try again, once the mapping is there: the notice goes, Start comes back. */
+    await page.evaluate(() => {
+      window.ensureOwnMapping = () => Promise.resolve(true);
+      document.querySelector("#pretest-card .record-blocked button").click();
+    });
+    await expect.poll(() => notice(page, "pretest-card")).toBeNull();
+    await expect.poll(() => hidden(page, "pretest-start-btn")).toBe(false);
+  });
+
+  test("pre-test: a refused start is surfaced, and the question runner is taken away", async ({ page }) => {
+    await inRoom(page);
+    await page.evaluate(() => {
+      window.ensureOwnMapping = () => Promise.resolve(true);
+      window._saveTestStart = () => Promise.resolve(false);
+      window.renderPreTest();
+    });
+    await expect.poll(() => hidden(page, "pretest-start-btn")).toBe(false);
+    await page.evaluate(() => document.getElementById("pretest-start-btn").click());
+    await expect.poll(() => notice(page, "pretest-card")).not.toBeNull();
+    expect((await notice(page, "pretest-card")).role).toBe("alert");
+    expect(await hidden(page, "pretest-body"), "no questions to answer into the void").toBe(true);
+    expect(await page.evaluate(() => document.getElementById("pretest-body").children.length)).toBe(0);
+  });
+
+  test("feedback survey: no mapping → the same notice; Try again restores it", async ({ page }) => {
+    await inRoom(page);
+    await page.evaluate(() => {
+      window.ensureOwnMapping = () => Promise.resolve(false);
+      window.renderSurvey();
+    });
+    await expect.poll(() => notice(page, "survey-card")).not.toBeNull();
+    expect((await notice(page, "survey-card")).role).toBe("alert");
+    expect(await hidden(page, "survey-start-btn")).toBe(true);
+    await page.evaluate(() => {
+      window.ensureOwnMapping = () => Promise.resolve(true);
+      document.querySelector("#survey-card .record-blocked button").click();
+    });
+    await expect.poll(() => notice(page, "survey-card")).toBeNull();
+    await expect.poll(() => hidden(page, "survey-start-btn")).toBe(false);
+  });
+});
+
+test("dashboard: a cancelled rooms read shows one notice asking to sign in again", async ({ page }) => {
+  await page.goto("/");
+  await page.evaluate(() => window.CanamedLoader.ensureAdminApp());
+  await page.waitForFunction(() => typeof window.adminReadLost === "function");
+  const out = await page.evaluate(() => {
+    window.adminReadLost({ code: "PERMISSION_DENIED" });
+    window.adminReadLost({ code: "PERMISSION_DENIED" });   // a second cancel adds nothing
+    const boxes = document.querySelectorAll("#admin-app .admin-read-lost");
+    const box = boxes[0];
+    const btn = box && box.querySelector("button");
+    return {
+      count: boxes.length,
+      first: box && box.parentNode.firstChild === box,
+      role: box && box.getAttribute("role"),
+      text: box && box.textContent,
+      button: btn && btn.textContent,
+      minHeight: btn ? parseInt(getComputedStyle(btn).minHeight, 10) || 0 : 0,
+    };
+  });
+  expect(out.count).toBe(1);
+  expect(out.first, "at the top of the dashboard").toBe(true);
+  expect(out.role).toBe("alert");
+  expect(out.text).toMatch(/password may have been changed/i);
+  expect(out.button).toMatch(/sign in again/i);
+  expect(out.minHeight).toBeGreaterThanOrEqual(44);
+});
