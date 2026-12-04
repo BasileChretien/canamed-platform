@@ -97,6 +97,7 @@ const { chooseDestination, uploadArchive, describeDestination } = require("./lib
 const { pseudonymiseSession, sessionHasConsent, isIncluded, isResearchSession,
         applyWithdrawals, TRANSFORM_VERSION } = require("./lib/pseudonymise");
 const { readSessionLocations } = require("./lib/session-trees");
+const { applyConsentRecords } = require("./lib/consent-record");
 
 const DB_URL = process.env.FIREBASE_DATABASE_URL
   || "https://canamed-69785-default-rtdb.europe-west1.firebasedatabase.app";
@@ -152,6 +153,25 @@ async function main() {
      exists. A parallel code path that had to be remembered is exactly how this
      export came to ignore consent altogether (Annex VI G1). */
   const withdrawals = { records: 0, rowsWithdrawn: 0, unmatched: 0 };
+  /* CONSENT RECORDS FIRST, from their own node (consents/<code>, since shell
+     v208), folded into the pool rows by the one rule the dashboard uses too
+     (lib/consent-record.js): new node first, pool row as fallback, the stricter
+     flag when both exist. Fail CLOSED like the withdrawals below: an unreadable
+     node looks exactly like an empty one, and an empty one falls back to pool
+     rows that a refusal recorded only in the new node would not have reached. */
+  const consents = { records: 0, folded: 0, disagreed: 0, orphaned: 0 };
+  for (const loc of locations) {
+    let recs = {};
+    try {
+      const snap = await db.ref(loc.consentsPath).get();
+      recs = snap.exists() ? (snap.val() || {}) : {};
+    } catch (e) {
+      console.error("FATAL: could not read " + loc.consentsPath + " — " + (e && e.message));
+      console.error("Refusing to export: an unreadable consent node looks exactly like an empty one.");
+      process.exit(4);
+    }
+    loc.data = applyConsentRecords(loc.data, recs, consents);
+  }
   for (const loc of locations) {
     let recs = {};
     try {
@@ -199,6 +219,9 @@ async function main() {
   const notResearchCount = closedCodes.filter(c => !isResearchSession(sessions[c])).length;
   const consentedCodes = closedCodes.filter(c => sessionHasConsent(sessions[c]));
   const noConsentCount = closedCodes.length - consentedCodes.length - notResearchCount;
+  console.log("Consent records:      " + consents.records + " in their own node; " +
+              consents.folded + " read with their pool row, " + consents.disagreed +
+              " of them stricter than the row's own copy; " + consents.orphaned + " with no pool row (ignored)");
   console.log("Withdrawn (Art. 7(3)): " + withdrawals.records + " record(s); " +
               withdrawals.rowsWithdrawn + " pool row(s) marked withdrawn; " +
               withdrawals.unmatched + " record(s) reached no pool row through clientMapping" +
