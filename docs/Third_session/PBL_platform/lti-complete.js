@@ -40,10 +40,10 @@
  *   pending   a grant is held and nothing has been reported yet
  *   reported  the gateway confirmed
  *   failed    the gateway refused, or three attempts did not get through
- * It is absent until a grant, or an outcome kept for the tab (after a reload,
- * "1" alone sets `reported`), is found. It then stays until the participant
- * leaves or switches session (clearLtiGrants() in script.js removes it). An
- * answer that arrives after that writes nothing.
+ * It is absent until a grant or an outcome kept for the tab is found (after a
+ * reload, a kept "1" alone sets `reported`, a kept "0" `failed`). It then
+ * stays until the participant leaves or switches session (clearLtiGrants() in
+ * script.js removes it). An answer that arrives after that writes nothing.
  *
  * Loaded via CanamedLoader.ensureLtiComplete() from ltiReportCompletion() in
  * script.js, and only when a grant or a kept outcome exists: a participant who
@@ -116,9 +116,10 @@ function _ltiIdToken() {
 
 /* One POST. Resolves to { step, report }: step is "reported" | "refused" |
    "retry", or "none" when there is no token to send; report is what
-   lti-status.js words: { http, status } from the gateway, or { kind }
-   ("signin" if the token failed, "network" if the request did, "service" if
-   the answer was not JSON: retried, whatever its HTTP code). Never rejects. */
+   lti-status.js words: { http, status } from the gateway, or { kind }:
+   "signin" if the token failed; "network" if the request, or the reading of
+   its body, was cut off; "service" if the body was not JSON (retried, whatever
+   its HTTP code). Never rejects. */
 function _ltiPost(url, grant) {
   let report = { kind: "signin" };
   return Promise.resolve().then(_ltiIdToken).then((idToken) => {
@@ -131,13 +132,14 @@ function _ltiPost(url, grant) {
       credentials: "omit",
       cache: "no-store",
       referrerPolicy: "no-referrer"
-    }).then((res) => {
-      report = { kind: "service" };            // until the body is read as JSON
-      return res.json().then((answer) => {
-        report = { http: res.status, status: answer && answer.status };
-        return { step: ltiCompletionStep(report.http, report.status), report: report };
-      });
-    });
+    }).then((res) => res.json().then((answer) => {
+      report = { http: res.status, status: answer && answer.status };
+      return { step: ltiCompletionStep(report.http, report.status), report: report };
+    }, (e) => {
+      // The body: cut off while read (network), or not JSON (service).
+      const cut = e && (e.name === "TypeError" || e.name === "AbortError");
+      return { step: "retry", report: { kind: cut ? "network" : "service" } };
+    }));
   }).catch(() => ({ step: "retry", report: report }));
 }
 
@@ -204,7 +206,10 @@ function ltiCompleteRun() {
       return Promise.resolve();
     }
     if (!grant) {                              // refused earlier: say so again
-      if (done === "0") _ltiUi({ type: "past", done: "0" });
+      if (done === "0") {
+        _ltiState("failed");
+        _ltiUi({ type: "past", done: "0" });
+      }
       return Promise.resolve();
     }
     if (done) _ltiDrop(LTI_DONE_PREFIX + code); // this grant is newer than the refusal

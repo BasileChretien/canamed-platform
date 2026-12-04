@@ -332,6 +332,11 @@ function page(o) {
       if (a && a.html) {
         return Promise.resolve({ status: a.http, json: () => Promise.reject(new SyntaxError("<")) });
       }
+      if (a && a.cut) {                    // headers arrived, then the body was cut off
+        const e = a.cut === "abort" ? Object.assign(new Error("aborted"), { name: "AbortError" })
+          : new TypeError("network error");
+        return Promise.resolve({ status: a.http, json: () => Promise.reject(e) });
+      }
       return Promise.resolve({ status: a.http, json: () => Promise.resolve(a.body) });
     },
     MODE: o.mode, auth: { currentUser: o.user },
@@ -657,11 +662,13 @@ test("status: after a reload, a refusal is shown again; a new launch's grant cle
   await p.run();
   assert.deepStrictEqual(kinds(p), ["send", "result:401"]);
 
-  /* Reload: the same tab, "0" kept, no grant. */
+  /* Reload: the same tab, "0" kept, no grant. The page state says failed,
+     as the card says not sent. */
   const reloaded = page({ grant: "", answers: [answer(200, "reported")] });
   reloaded.store[DONE_KEY] = "0";
   await reloaded.run();
   assert.deepStrictEqual(kinds(reloaded), ["past:0"]);
+  assert.strictEqual(reloaded.state(), "failed");
   assert.strictEqual(reloaded.requests.length, 0);
 
   /* The student opens the activity again and joins: keepLtiGrant() stores the
@@ -764,4 +771,19 @@ test("status: every way a Retry's run can end without a result sends \"back\"", 
   await ok.run();
   await ok.retry();
   assert.deepStrictEqual(kinds(ok), ["send", "result:network", "send", "result:200"]);
+});
+
+test("status: a body cut off while it is read is the network; a body that is not JSON is the service", async () => {
+  /* The headers arrived (so the request itself got through), then res.json()
+     rejected. A TypeError or AbortError there is the connection dropping
+     mid-body: "network". A SyntaxError is a page that is not JSON: "service".
+     Both are retried and keep the grant. */
+  for (const [a, kind] of [[{ http: 200, cut: "type" }, "network"], [{ http: 403, cut: "abort" }, "network"],
+    [{ http: 413, html: true }, "service"]]) {
+    const p = page({ answers: [a, a, a] });
+    await p.run();
+    assert.strictEqual(p.requests.length, 3, JSON.stringify(a));
+    assert.strictEqual(p.store[GRANT_KEY], "the-grant", JSON.stringify(a));
+    assert.deepStrictEqual(kinds(p), ["send", "result:" + kind], JSON.stringify(a));
+  }
 });

@@ -67,7 +67,7 @@
 
 import { findRegistration } from "./config.mjs";
 import { b64urlEncode, readCapped, signRS256, verifyHS256 } from "./jose.mjs";
-import { verifyFirebaseIdToken } from "../../proxy/src/firebase-jwt.js";
+import { verifyFirebaseIdToken, VERIFIER_UNAVAILABLE } from "../../proxy/src/firebase-jwt.js";
 
 const SCORE_SCOPE = "https://purl.imsglobal.org/spec/lti-ags/scope/score";
 const ASSERTION_TYPE = "urn:ietf:params:oauth:client-assertion-type:jwt-bearer";
@@ -87,7 +87,12 @@ export function _resetLmsTokenCache() {
   _tokenCache.clear();
 }
 const CID_RE = /^[A-Za-z0-9_-]{1,64}$/;
-const ROOM_RE = /^[A-Za-z0-9_-]{1,40}$/;
+/* A room is what the platform names it, "Room 1" ... (roomNames() in
+ * pure-utils.js; tests pin the two). The rules allow any string of up to 30
+ * characters that is a database key, so that is the shape accepted here:
+ * no control character and none of . $ # [ ] / (nor \, which the emulator
+ * mangles). dbGet percent-encodes each path segment, so a space is safe. */
+export const ROOM_RE = /^[^\u0000-\u001f\u007f.$#[\]/\\]{1,30}$/;
 const UNDASHED_CODE_RE = /^[a-z0-9]{6}$/;
 /* Stages are Welcome (0), one per section, then Wrap-up, where the post-test
  * is. The number of sections is worked out in the browser along several
@@ -306,6 +311,10 @@ async function run(request, cfg, deps, nowMs) {
     const verify = deps.verifyIdToken || ((t) => verifyFirebaseIdToken(t, cfg.completion.projectId, deps));
     uid = (await verify(body.idToken)).uid;
   } catch (e) {
+    /* The token could not be CHECKED (Google's certificates unreachable, no
+     * project id): an outage the browser may retry, keeping its grant. Only
+     * a token that was checked and found invalid is refused. */
+    if (e && e.code === VERIFIER_UNAVAILABLE) throw new Refusal(503, "unavailable", "idToken unverifiable: " + e.message);
     throw new Refusal(401, "refused", "idToken: " + e.message);
   }
   if (typeof uid !== "string" || !CID_RE.test(uid)) throw new Refusal(401, "refused", "unusable uid");

@@ -299,6 +299,22 @@ test.describe("LTI completion report", () => {
     await page.evaluate(() => window.ltiReportCompletion());
     await runReporter(page);
     expect(posts).toHaveLength(1);
+
+    /* After a reload: no grant, the "0" kept for the tab. Entering the room
+       sets the page state to failed, matching the card's "not sent", and
+       sends nothing. */
+    await page.reload();
+    await expect(page.locator("#waiting")).toBeVisible({ timeout: 15_000 });
+    expect((await stateOf(page)).completion).toBeNull();
+    await page.evaluate(() => {
+      window._test_setMyRoom("Room 1");
+      window.ltiReportCompletion();           // as enterRoom() does
+    });
+    await expect.poll(async () => (await stateOf(page)).completion).toBe("failed");
+    const after = await stateOf(page);
+    expect(after.chunkLoaded, "loaded on the kept outcome alone").toBe(true);
+    expect(after.grant).toHaveLength(0);
+    expect(posts).toHaveLength(1);
   });
 
   test("an unavailable LMS is retried three times, the grant is kept, and the next load reports", async ({ page }) => {
