@@ -2066,6 +2066,12 @@ function certIdBasePath(code) {
 function certIdPath(code, clientId) {
   return certIdBasePath(code) + "/" + clientId;
 }
+/* Consent records: owner + facilitators only (tests/consent-record.test.js). */
+function consentBasePath(code) {
+  return (_sessionPrefix(currentOrg) === "sessions/")
+    ? "consents/" + code
+    : "consents/orgs/" + currentOrg + "/" + code;
+}
 /* Where a participant records that they are withdrawing research consent
    (GDPR Art. 7(3)). Same out-of-cascade placement as roomChat/certIds, for a
    different reason: this one must stay writable AFTER the session is closed.
@@ -2079,20 +2085,10 @@ function withdrawalPath(code, uid) {
     : "withdrawals/orgs/" + currentOrg + "/" + code;
   return base + "/" + uid;
 }
-/* GDPR Art. 7(3): withdraw research consent, in the product. Annex VI G12.
- *
- * Writes withdrawals/<code>/<uid>, which the rules allow EVEN ON A CLOSED
- * SESSION — see withdrawalPath() above for why that node sits outside
- * sessions/<code>. Also best-effort flips pool/<cid>/consent/research; that
- * write IS closed-guarded, so its failure is expected and ignored, and the
- * withdrawals node is what scripts/pseudonymise-export.js actually reads.
- *
- * It deletes NOTHING: erasure touches shared room content and the certificate
- * registry, so it belongs to scripts/erase-participant.js, not to a client.
- * `erasure: true` records the ask. The full reasoning is in the DPA's G12 item
- * and in tests/withdrawal.test.js — deliberately not restated here, because
- * this file ships to every visitor in the eager bundle.
- */
+/* GDPR Art. 7(3), Annex VI G12. Writes withdrawals/<code>/<uid> (writable on a
+ * closed session; what the export reads), then lowers `research` in the
+ * consent record and the pool row, best effort. Deletes nothing: erasure is
+ * scripts/erase-participant.js's. Why: tests/withdrawal.test.js. */
 function withdrawResearchConsent(code, uid, opts) {
   opts = opts || {};
   if (!db || !code || !uid) return Promise.reject(new Error("not ready"));
@@ -2108,13 +2104,13 @@ function withdrawResearchConsent(code, uid, opts) {
       if (mine(sanitizeResume(r))) localStorage.setItem(RESUME_KEY, JSON.stringify(low(r)));
     } catch (e) {}
     if (mine(resumeData)) resumeData = low(resumeData);
-    /* Best effort, and its failure is expected on a closed session. Only for
-       the session this page is IN: sPath() addresses that one, not `code`. */
+    // Only the session this page is IN: sPath() addresses that one.
     if (code !== sessionNum) return null;
     if (myConsent) myConsent = off(myConsent);
     if (!clientId) return null;
-    return db.ref(sPath("pool/" + clientId + "/consent/research")).set(false)
-      .catch(() => null);
+    return Promise.all([consentBasePath(code) + "/" + clientId + "/research",
+      sPath("pool/" + clientId + "/consent/research")]
+      .map(p => db.ref(p).set(false).catch(() => null))).then(() => null);
   });
 }
 
@@ -2205,9 +2201,12 @@ function setSessionPurpose(v) {
 function linkId() {
   return sessionPurpose !== "teaching" && typeof stableId === "string" && stableId;
 }
-/* The pool row. A teaching session's has no year, English level or linkage id. */
+/* The pool row (everyone reads it). A teaching session's has no year, English
+   level or linkage id; the consent record only if its node refused it. */
+let consentInPool = false;
 function poolRow(room) {
-  const row = { name: myName, university: myUniversity, at: serverNow(), room: room, consent: myConsent };
+  const row = { name: myName, university: myUniversity, at: serverNow(), room: room };
+  if (consentInPool) row.consent = myConsent;
   return sessionPurpose === "teaching" ? row
     : Object.assign(row, { year: myYear, english: myEnglish, stableId: stableId });
 }
@@ -3718,6 +3717,14 @@ function writeRoster() {
   }
 }
 
+function writeConsentRecord() {
+  if (!myConsent) return Promise.resolve();
+  return db.ref(consentBasePath(sessionNum) + "/" + clientId).set(myConsent).catch(() => {
+    consentInPool = true;
+    return refMyPool.child("consent").set(myConsent).catch(() => {});
+  });
+}
+
 function _joinParticipantWireUp() {
   refPool = db.ref(sPath("pool"));
   refMyPool = refPool.child(clientId);
@@ -3733,6 +3740,7 @@ function _joinParticipantWireUp() {
   // so a stale server-side remove cannot wipe the entry we are about to write
   try { refMyPool.onDisconnect().cancel(); } catch (e) {}
   refMyPool.set(poolRow(resumeRoom));
+  writeConsentRecord();
   // Under the signed-in user's history; a no-op for anonymous joiners (#347).
   pushSessionToHistory(sessionNum);
   // Membership is persistent: no onDisconnect().remove() here, or locking a

@@ -109,6 +109,7 @@ function world(purpose, peopleOverride) {
     sectionSlots: () => [{ position: 1, stage: 1, type: "pbl", sectionId: "s" }],
     LEGACY_SLOT_KEY: { pbl: "moduleA", roleplay: "moduleB", branched: "moduleBranched" },
     _debriefBucket: (d) => ({ total: d.score.total }),
+    effectiveConsent: require("../docs/Third_session/PBL_platform/lib.js").effectiveConsent,
     window: { PRETEST: new Array(20).fill(0), POSTTEST: new Array(20).fill(0),
       SURVEY: [{ id: "q_open" }, { id: "q_likert" }], _certIdByCid: {} },
     download: (text, name, mime) => { downloads.push({ text, name, mime }); },

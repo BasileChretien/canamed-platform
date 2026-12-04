@@ -487,7 +487,12 @@ gainBlock +
    * "research" — see _hasResearchConsent(), which applies the same test row by
    * row so that no builder below can be reached around this one. */
   function _notAResearchSession() {
-    if (typeof sessionPurpose === "string" && sessionPurpose === "research") return false;
+    if (typeof sessionPurpose === "string" && sessionPurpose === "research") {
+      // null: startAdmin() is still loading the consent records.
+      if (typeof window === "undefined" || window._consentByCid !== null) return false;
+      if (typeof toast === "function") toast("Consent records are still loading: try again in a moment.");
+      return true;
+    }
     if (typeof toast === "function") {
       toast((typeof sessionPurpose === "string" && sessionPurpose === "teaching")
         ? "Course activity: this session's data is not exported for research."
@@ -517,7 +522,12 @@ gainBlock +
        the purpose (the binding does not exist) both exclude everyone. */
     if (typeof sessionPurpose !== "string" || sessionPurpose !== "research") return false;
     const p = (typeof pool !== "undefined" && pool) ? pool[cid] : null;
-    return !!(p && p.consent && p.consent.research === true);
+    /* The record at consents/<code>/<cid> first, the pool row's as fallback;
+       both present: research only if both say so (effectiveConsent, lib.js).
+       A pool row is still required, as in scripts/lib/research-inclusion.js. */
+    const recs = (typeof window !== "undefined" && window._consentByCid) || {};
+    const c = p ? effectiveConsent(p.consent, Object.prototype.hasOwnProperty.call(recs, cid) ? recs[cid] : null) : null;
+    return !!(c && c.research === true);
   }
 
   function researchCsvParticipantRows() {

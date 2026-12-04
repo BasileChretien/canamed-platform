@@ -166,7 +166,7 @@ function wireUpSaveSource() {
 /* Everything a page runs, as one program. */
 const PAGE_SOURCE =
   ["saveResume", "autoResume", "_sessionPrefix", "oPath", "sPath", "withdrawalPath",
-    "withdrawResearchConsent"].map((n) => extractFn(SCRIPT, n)).join("\n") +
+    "consentBasePath", "withdrawResearchConsent"].map((n) => extractFn(SCRIPT, n)).join("\n") +
   "\nfunction joinParticipant() {\n" + joinSource() + "\njoins++;\n}\n";
 
 /* A database that records every write. `refuse` is a pattern of paths whose
@@ -322,11 +322,16 @@ test("the pieces of the harness are the ones the page runs", () => {
   assert.match(joinSource(), /myName = readName\(/);
   assert.match(readBackSource(), /localStorage\.getItem\(RESUME_KEY\)/);
   assert.match(extractFn(SCRIPT, "saveResume"), /consent: myConsent/);
-  /* Both pool writes send the record this file follows: each builds its row
-     with poolRow(), and poolRow() puts myConsent in it. */
-  assert.strictEqual(
-    extractFn(SCRIPT, "_joinParticipantWireUp").split("refMyPool.set(poolRow(").length - 1, 2);
-  assert.match(extractFn(SCRIPT, "poolRow"), /consent: myConsent/);
+  /* The join writes the record this file follows to its own node
+     (consents/<code>/<cid>, shell v208) and, only when that node refuses it, into
+     the pool row, which both pool writes build with poolRow(). The node and the
+     fallback are pinned in tests/consent-record.test.js. */
+  const wire = extractFn(SCRIPT, "_joinParticipantWireUp");
+  assert.strictEqual(wire.split("refMyPool.set(poolRow(").length - 1, 2);
+  assert.strictEqual(wire.split("writeConsentRecord();").length - 1, 1);
+  assert.match(extractFn(SCRIPT, "writeConsentRecord"),
+    /db\.ref\(consentBasePath\(sessionNum\) \+ "\/" \+ clientId\)\.set\(myConsent\)/);
+  assert.match(extractFn(SCRIPT, "poolRow"), /if \(consentInPool\) row\.consent = myConsent;/);
   /* The two saves the harness models, and the call that enters a session. */
   assert.match(SCRIPT, /if \(!asAdmin\) saveResume\(roomName\);/,
     "enterRoom() no longer saves the join data; place() models that save");
@@ -438,6 +443,10 @@ test("a saved transcript answer that is not a boolean is not acted on at all", (
 // ============================= 2. a withdrawal reaches only its own session
 
 const MIRROR = /\/pool\//;
+/* Since shell v208 the record has its own node, and a withdrawal made inside
+   the session lowers the flag there too — written FIRST, then the pool row's
+   (tests/consent-record.test.js). */
+const RECORD = /^consents\//;
 
 /* A page that has entered `inSession` (or none) and has not joined, in a
    browser with nothing saved. */
@@ -474,7 +483,7 @@ test("with no session open, the withdrawal record is the only write", async () =
   assert.strictEqual(w.paths().filter((p) => MIRROR.test(p)).length, 0);
 });
 
-test("withdrawing from the session the page is in still switches research off in its pool entry", async () => {
+test("withdrawing from the session the page is in still switches research off in its consent record and pool entry", async () => {
   /* The control for the three tests above: they would all pass if the mirror
      write had simply been deleted. It must still happen for the one session it
      was always meant for. */
@@ -483,6 +492,7 @@ test("withdrawing from the session the page is in still switches research off in
 
   assert.deepStrictEqual(w.writes.map((x) => [x.path, x.value === false ? false : "record"]), [
     ["withdrawals/aaa-111/" + UID, "record"],
+    ["consents/aaa-111/" + CLIENT + "/research", false],
     ["sessions/aaa-111/pool/" + CLIENT + "/consent/research", false]
   ]);
 });
@@ -496,6 +506,7 @@ test("the same holds in an org-scoped deployment", async () => {
   await same.call("aaa-111", UID);
   assert.deepStrictEqual(same.paths(), [
     "withdrawals/orgs/partner/aaa-111/" + UID,
+    "consents/orgs/partner/aaa-111/" + CLIENT + "/research",
     "orgs/partner/sessions/aaa-111/pool/" + CLIENT + "/consent/research"
   ]);
 });
@@ -533,7 +544,14 @@ test("a refused pool write does not fail the withdrawal", async () => {
      write it. */
   const w = lobby({ inSession: "aaa-111", refuse: MIRROR });
   await w.call("aaa-111", UID);
-  assert.strictEqual(w.paths().length, 2);
+  assert.strictEqual(w.paths().length, 3);
+  /* Nor does a refused record flag (rules that predate the node). */
+  const old = lobby({ inSession: "aaa-111", refuse: RECORD });
+  await old.call("aaa-111", UID);
+  assert.strictEqual(old.paths().length, 3);
+  const both = lobby({ inSession: "aaa-111", refuse: /^consents\/|\/pool\// });
+  await both.call("aaa-111", UID);
+  assert.strictEqual(both.paths().length, 3);
 });
 
 test("a refused withdrawal record IS a failure, and nothing is mirrored after it", async () => {
@@ -545,19 +563,23 @@ test("a refused withdrawal record IS a failure, and nothing is mirrored after it
 // ================== 3. a reload after a withdrawal made inside the session
 
 const POOL_FLAG = "sessions/" + HERE + "/pool/" + CLIENT + "/consent/research";
-const IN_SESSION_WRITES = ["withdrawals/" + HERE + "/" + UID, POOL_FLAG];
+const RECORD_FLAG = "consents/" + HERE + "/" + CLIENT + "/research";
+const IN_SESSION_WRITES = ["withdrawals/" + HERE + "/" + UID, RECORD_FLAG, POOL_FLAG];
 
 /* `before`, with the research answer lowered and nothing else changed. */
 const lowered = (before) => Object.assign({}, before,
   { consent: Object.assign({}, before.consent, { research: false }) });
 
-test("why the pool flag matters: the facilitator's research CSV reads it and nothing else", () => {
+test("why the flags matter: the facilitator's research CSV reads them and not withdrawals/", () => {
   /* The premise of parts 3 and 4, held to the source. If the in-browser CSV
      ever consults withdrawals/, the reasoning in the header needs revisiting —
      and under today's rules it cannot: only the participant may read that
-     node. */
+     node. Since shell v208 it reads the consent record (consents/<code>/<cid>)
+     with the pool row's copy as fallback, through effectiveConsent(). */
   const ADMIN = fs.readFileSync(path.join(P, "admin-tools.js"), "utf8");
-  assert.match(extractFn(ADMIN, "_hasResearchConsent"), /p\.consent\.research === true/);
+  const gate = extractFn(ADMIN, "_hasResearchConsent");
+  assert.match(gate, /effectiveConsent\(p\.consent, /);
+  assert.match(gate, /c\.research === true/);
   assert.doesNotMatch(ADMIN, /withdrawals\/|withdrawalPath/);
   const rules = JSON.parse(fs.readFileSync(path.join(P, "database.rules.json"), "utf8")).rules;
   assert.strictEqual(rules.withdrawals.$sessionId.$uid[".read"],

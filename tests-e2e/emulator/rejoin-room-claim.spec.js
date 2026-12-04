@@ -50,6 +50,12 @@
 
 // @ts-check
 const { devices } = require("@playwright/test");
+/* Where the join writes the consent record since shell v208: its own node,
+   out of the session cascade (tests/consent-record.test.js). */
+function consentPathOf(base, cid) {
+  const org = /^orgs\/([^/]+)\/sessions\/(.+)$/.exec(base);
+  return (org ? "consents/orgs/" + org[1] + "/" + org[2] : "consents/" + base.replace(/^sessions\//, "")) + "/" + cid;
+}
 const { test, expect, useEmulator, dbReadAsOwner } = require("./fixtures.js");
 
 const VIEWPORTS = [
@@ -318,6 +324,8 @@ test("the next student on a shared browser: the room the browser holds, and a po
   expect(ben.room).toBe("Room 2");
   const benRow = await dbReadAsOwner(`${base}/pool/${ben.cid}`);
   expect(benRow.name).toBe("Ben");
+  const benConsent = await dbReadAsOwner(consentPathOf(base, ben.cid));
+  expect(benConsent && benConsent.workshop, "fixture: Ben's consent record is at its own node").toBe(true);
 
   await ben.page.locator("#leave-btn").click();
   await expect(ben.page.locator("#splash-code")).toBeVisible({ timeout: 20_000 });
@@ -330,7 +338,8 @@ test("the next student on a shared browser: the room the browser holds, and a po
   /* The DB first: Ben's row is still Ben's, consent record and all. */
   const benRowAfter = await dbReadAsOwner(`${base}/pool/${ben.cid}`);
   expect(benRowAfter && benRowAfter.name, "Ben's row is not rewritten as Zed's").toBe("Ben");
-  expect(benRowAfter.consent, "nor is the consent record Ben's answers are read against").toEqual(benRow.consent);
+  expect(await dbReadAsOwner(consentPathOf(base, ben.cid)),
+    "nor is the consent record Ben's answers are read against").toEqual(benConsent);
   await expect.poll(async () => ((await dbReadAsOwner(`${base}/pool/${zed.cid}`)) || {}).room,
     { message: "Zed has a row of their own, in the room the browser holds", timeout: 15_000 }).toBe("Room 2");
   expect((await dbReadAsOwner(`${base}/pool/${zed.cid}`)).name).toBe("Zed");

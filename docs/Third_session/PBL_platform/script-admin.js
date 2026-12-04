@@ -461,6 +461,7 @@ function checkCallAlerts() {
   document.title = n > 0 ? "(" + n + ") " + baseTitle : baseTitle;
 }
 
+let refConsents = null;
 function startAdmin() {
   // Reset the sticky-presence view (otherwise an admin re-entering the
   // dashboard after switching sessions would see students from the
@@ -481,6 +482,13 @@ function startAdmin() {
   refCertIds = db.ref(certIdBasePath(sessionNum));
   refCertIds.on("value", function (snap) { window._certIdByCid = snap.val() || {}; },
     function () { /* read denied → leave the map empty */ });
+  // Consent records (admin-only read). null = not loaded yet: the research
+  // exports wait (_notAResearchSession). Denied = none: pool rows only.
+  window._consentByCid = null;
+  if (refConsents) refConsents.off();
+  refConsents = db.ref(consentBasePath(sessionNum));
+  refConsents.on("value", function (snap) { window._consentByCid = snap.val() || {}; },
+    function () { window._consentByCid = {}; });
   refTeams = db.ref(sPath("teamsLink"));
   refQuiz = db.ref(sPath("questionnaireLink"));
   refPreQuiz = db.ref(sPath("preQuestionnaireLink"));
@@ -2174,6 +2182,15 @@ function closeSession() {
     .then(result => {
       if (!result || result.cancelled) return null;
       const tree = result.tree;
+      // Consent records live outside the session tree: back into each pool
+      // row, as the archive has always carried them (effectiveConsent, lib.js).
+      const recs = window._consentByCid || {};
+      Object.keys(tree.pool || {}).forEach(cid => {
+        const row = tree.pool[cid];
+        if (row && typeof row === "object" && Object.prototype.hasOwnProperty.call(recs, cid)) {
+          row.consent = effectiveConsent(row.consent, recs[cid]);
+        }
+      });
       // strip the password hash from the archive
       if (tree.adminPasswordHash) delete tree.adminPasswordHash;
       // …and a leftover of the old reset flag: it held the recovery code.

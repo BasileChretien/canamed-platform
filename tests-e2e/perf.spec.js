@@ -934,6 +934,18 @@ const TTI_LIMIT_MS = onCI ? 6000 : 3000;
 //     is the join path, so none of it can be lazy. The explanation is in
 //     tests/room-entries-author-bound.test.js. First-party 325.50 -> 325.59
 //     KB. MARGIN ~0.41 KB.
+//   2026-12-04 (nineteenth entry): CAP UNCHANGED (326). The consent record
+//     leaves the peer-readable pool row for consents/<code>/<cid> (phase 1).
+//     Same method, against its base at v207 (325.63 KB): lib.js +211 B
+//     (effectiveConsent(), the one record-or-pool-row rule the dashboard and
+//     the node scripts share: lib.js is the one file both can load), script.js
+//     -48 B: consentBasePath(), writeConsentRecord() with its pool-row
+//     fallback and the second withdrawal write cost ~250 B, paid for by
+//     cutting withdrawResearchConsent()'s header to what the code does not
+//     say (the reasoning is in tests/withdrawal.test.js and
+//     tests/consent-record.test.js). The dashboard's listener, gate and
+//     archive fold are in the lazy script-admin.js / admin-tools.js.
+//     First-party 325.63 -> 325.79 KB (+163 B). MARGIN ~0.21 KB.
 const FIRST_PARTY_BYTES_LIMIT_KB = 326;
 
 test.describe("Perf budget — splash", () => {
