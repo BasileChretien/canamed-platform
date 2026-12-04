@@ -62,6 +62,10 @@ participant's post-test is finished. The gateway:
 The LMS gets a completion mark, never a test score. Answers are
 `{ ok, status }` with `reported`, `not-complete`, `refused`,
 `lms-unavailable` or `unavailable`; the reason is logged, not returned.
+A sign-in token the gateway could not check for its own reasons (Google's
+signing certificates unreachable or unreadable, no project id) is
+`unavailable`, which the browser retries; only a token checked and found
+invalid is `refused`, which ends the report for that pass.
 In the LMS, set the activity to complete **on receiving a grade**.
 
 A finished participant can call it repeatedly; that repeats the same report

@@ -43,6 +43,19 @@ const CERT_URL =
  * Cache-Control max-age, which is what tells us when rotation is due. */
 const _certCache = { keys: null, expiresAt: 0 };
 
+/* Thrown when the token could NOT BE CHECKED (Google's certificates could not
+ * be fetched or read, or no project id is configured), as opposed to a token
+ * that was checked and found invalid (a plain Error). A caller may answer the
+ * first as a retryable outage; both still mean "not verified". */
+export const VERIFIER_UNAVAILABLE = "verifier-unavailable";
+export class VerifierUnavailable extends Error {
+  constructor(message) {
+    super(message);
+    this.name = "VerifierUnavailable";
+    this.code = VERIFIER_UNAVAILABLE;
+  }
+}
+
 function _b64urlToBytes(s) {
   const pad = "=".repeat((4 - (s.length % 4)) % 4);
   const b64 = (s + pad).replace(/-/g, "+").replace(/_/g, "/");
@@ -101,9 +114,19 @@ async function _fetchCerts(deps) {
   const now = deps.now ? deps.now() : Date.now();
   if (_certCache.keys && now < _certCache.expiresAt) return _certCache.keys;
 
-  const res = await (deps.fetch || fetch)(CERT_URL);
-  if (!res.ok) throw new Error("could not fetch Google signing certificates: HTTP " + res.status);
-  const certs = await res.json();
+  let res, certs;
+  try {
+    res = await (deps.fetch || fetch)(CERT_URL);
+  } catch (e) {
+    throw new VerifierUnavailable("could not fetch Google signing certificates (" + ((e && e.name) || "error") + ")");
+  }
+  if (!res.ok) throw new VerifierUnavailable("could not fetch Google signing certificates: HTTP " + res.status);
+  try {
+    certs = await res.json();
+  } catch (e) {
+    throw new VerifierUnavailable("Google signing certificates are not JSON");
+  }
+  if (!certs || typeof certs !== "object") throw new VerifierUnavailable("Google signing certificates are not an object");
 
   const maxAge = /max-age=(\d+)/.exec(res.headers.get("cache-control") || "");
   // 1 hour if Google stops sending Cache-Control. Never cache forever: a
@@ -133,7 +156,7 @@ export async function verifyFirebaseIdToken(idToken, projectId, deps) {
   const SKEW_S = 300;
 
   if (typeof idToken !== "string" || !idToken) throw new Error("missing ID token");
-  if (typeof projectId !== "string" || !projectId) throw new Error("proxy misconfigured: no project id");
+  if (typeof projectId !== "string" || !projectId) throw new VerifierUnavailable("proxy misconfigured: no project id");
 
   const parts = idToken.split(".");
   if (parts.length !== 3) throw new Error("malformed ID token");
@@ -156,12 +179,19 @@ export async function verifyFirebaseIdToken(idToken, projectId, deps) {
   // current Google key — including a key the attacker made up.
   if (!pem) throw new Error("unknown token signing key");
 
-  const spki = _spkiFromCertDer(_pemBodyToDer(pem));
-  const key = await crypto.subtle.importKey(
-    "spki", spki,
-    { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" },
-    false, ["verify"]
-  );
+  // The kid IS one of Google's, but its certificate cannot be used: that is a
+  // fault on the verifier's side (a broken answer), not a bad token.
+  let key;
+  try {
+    const spki = _spkiFromCertDer(_pemBodyToDer(pem));
+    key = await crypto.subtle.importKey(
+      "spki", spki,
+      { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" },
+      false, ["verify"]
+    );
+  } catch (_e) {
+    throw new VerifierUnavailable("Google signing certificate could not be read");
+  }
   const ok = await crypto.subtle.verify(
     "RSASSA-PKCS1-v1_5",
     key,

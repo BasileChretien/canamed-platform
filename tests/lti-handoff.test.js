@@ -10,6 +10,14 @@
  * hint the user could have typed: it checks type, version, expiry and that
  * the code is the one in ?s=, and returns nothing more than a role, a first
  * name and the opaque grant string. It must never throw.
+ *
+ * `problem` says why a launch that IS present gave nothing usable, so the
+ * join screen can tell the student (lti-status.js): "expired" when the token
+ * is well formed, of the right kind, for this session, and past its expiry;
+ * "unreadable" for anything else. The grant decides when there is one (it is
+ * what a completion mark needs); otherwise the ticket. A ticket that expired
+ * beside a good grant is no problem: a device clock a few minutes fast drops
+ * the 5-minute ticket while the 12-hour grant still works.
  */
 
 const test = require("node:test");
@@ -43,14 +51,15 @@ function grant(over) {
     cid: "client", sub: "user-1", code: "ABC-DEF",
     lineitem: "https://lms.example/li/1", exp: NOW / 1000 + 43200 }, over));
 }
-const NONE = { present: false, hint: null, grant: "" };
-const IGNORED = { present: true, hint: null, grant: "" };
+const NONE = { present: false, hint: null, grant: "", problem: "" };
+const IGNORED = { present: true, hint: null, grant: "", problem: "unreadable" };
+const EXPIRED = { present: true, hint: null, grant: "", problem: "expired" };
 
 test("lti handoff: a good ticket yields the role and name hints", () => {
   const out = readLtiHandoff("#lti=" + ticket({ role: "facilitator", name: "Aiko" }),
     "abc-def", NOW);
   assert.deepStrictEqual(out,
-    { present: true, hint: { role: "facilitator", name: "Aiko" }, grant: "" });
+    { present: true, hint: { role: "facilitator", name: "Aiko" }, grant: "", problem: "" });
 });
 
 test("lti handoff: the code is compared after sanitizeCode on both sides", () => {
@@ -102,7 +111,7 @@ test("lti handoff: a 6-character code matches its dashed form, as on the splash"
   const g = grant({ code: "ABCDEF" });
   const out = readLtiHandoff("#lti=" + ticket({ code: "ABCDEF", name: "Aiko" }) + "&ltig=" + g,
     "ABCDEF", NOW);
-  assert.deepStrictEqual(out, { present: true, hint: { role: "student", name: "Aiko" }, grant: g });
+  assert.deepStrictEqual(out, { present: true, hint: { role: "student", name: "Aiko" }, grant: g, problem: "" });
   assert.ok(readLtiHandoff("#lti=" + ticket({ code: "ABCDEF" }), "abc-def", NOW).hint);
   assert.ok(readLtiHandoff("#lti=" + ticket({ code: "abc-def" }), "ABCDEF", NOW).hint);
   assert.strictEqual(readLtiHandoff("#lti=" + ticket({ code: "ABCDEG" }), "abc-def", NOW).hint, null);
@@ -127,8 +136,6 @@ test("lti handoff: wrong typ, wrong version, expired or mismatched code are igno
     ticket({ typ: undefined }),
     ticket({ v: 2 }),
     ticket({ v: "1" }),
-    ticket({ exp: PAST }),
-    ticket({ exp: NOW / 1000 }),            // not strictly in the future
     ticket({ exp: String(SOON) }),
     ticket({ exp: Infinity }),              // JSON turns it into null
     ticket({ exp: undefined }),
@@ -139,6 +146,10 @@ test("lti handoff: wrong typ, wrong version, expired or mismatched code are igno
   ];
   for (const t of bad) {
     assert.deepStrictEqual(readLtiHandoff("#lti=" + t, "abc-def", NOW), IGNORED);
+  }
+  // Right kind, right session, past its expiry: "expired", not "unreadable".
+  for (const exp of [PAST, NOW / 1000]) {    // the second is not strictly in the future
+    assert.deepStrictEqual(readLtiHandoff("#lti=" + ticket({ exp }), "abc-def", NOW), EXPIRED);
   }
 });
 
@@ -199,7 +210,7 @@ test("lti handoff: a good grant is returned verbatim, whatever the ticket's fate
   // A device clock a few minutes fast drops the 5-minute ticket; the 12-hour
   // grant is judged alone, so completion can still be reported.
   const late = readLtiHandoff("#lti=" + ticket({ exp: PAST }) + "&ltig=" + g, "abc-def", NOW);
-  assert.deepStrictEqual(late, { present: true, hint: null, grant: g });
+  assert.deepStrictEqual(late, { present: true, hint: null, grant: g, problem: "" });
   assert.strictEqual(readLtiHandoff("#ltig=" + g, "abc-def", NOW).grant, g);
 });
 
@@ -216,7 +227,26 @@ test("lti handoff: a grant with the wrong typ, code, version or expiry is not ke
     const out = readLtiHandoff("#lti=" + ticket() + "&ltig=" + g, "abc-def", NOW);
     assert.strictEqual(out.grant, "");
     assert.ok(out.hint, "a bad grant does not cost the ticket its hints");
+    assert.strictEqual(out.problem, g === bad[4] ? "expired" : "unreadable",
+      "a pass that cannot be used is the problem, even beside a good ticket");
   }
+});
+
+test("lti handoff: problem is empty for every launch that can be used as it is", () => {
+  assert.strictEqual(readLtiHandoff("#lti=" + ticket(), "abc-def", NOW).problem, "",
+    "a ticket alone (the course offers no completion mark) is not a problem");
+  assert.strictEqual(readLtiHandoff("#lti=" + ticket() + "&ltig=" + grant(), "abc-def", NOW).problem, "");
+  assert.strictEqual(readLtiHandoff("#ltig=" + grant(), "abc-def", NOW).problem, "");
+  assert.strictEqual(readLtiHandoff("#lti=" + ticket({ exp: PAST }) + "&ltig=" + grant(), "abc-def", NOW).problem, "");
+});
+
+test("lti handoff: both expired is expired; expired beside garbage follows the pass", () => {
+  assert.strictEqual(readLtiHandoff("#lti=" + ticket({ exp: PAST }) + "&ltig=" + grant({ exp: PAST }),
+    "abc-def", NOW).problem, "expired");
+  assert.strictEqual(readLtiHandoff("#lti=" + ticket({ exp: PAST }) + "&ltig=..", "abc-def", NOW).problem,
+    "unreadable");
+  assert.strictEqual(readLtiHandoff("#lti=..&ltig=" + grant({ exp: PAST }), "abc-def", NOW).problem,
+    "expired");
 });
 
 test("lti handoff: a ticket cannot pass as a grant, nor a grant as a ticket", () => {
