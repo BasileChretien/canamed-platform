@@ -2180,7 +2180,7 @@ let started = false, roomCount = 4;
    "research", "teaching" (no consent asked, nothing exported for research),
    or "" when unreadable. */
 let sessionPurpose = "research";
-const TEACHING_NOTICE_VERSION = "TEACH-v2-2026-12";
+const TEACHING_NOTICE_VERSION = "TEACH-v3-2026-12";
 /* false = unreadable after `tries` more attempts. Rules from before the purpose
    refuse the probe too: null (tests/teaching-mode.test.js). */
 function readSessionPurpose(code, tries) {

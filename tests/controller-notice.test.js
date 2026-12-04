@@ -256,3 +256,50 @@ test("the corrected controller statement was issued under a new notice version (
   assert.ok(stamp && Number(stamp[1]) >= 13,
     "consent records are still stamped with a version that named the universities as controllers");
 });
+
+/* ── The TEACHING notice names the controller too ──────────────────────────
+ *
+ * It said only "the organiser of this activity", and the paragraph that names
+ * the controller is hidden in a teaching session: a participant in a course
+ * activity was never told who is responsible for their data (Art. 13(1)(a)).
+ * The notice takes the NAME alone, {controllerName}, since its own sentence
+ * already says "the data controller for this session is". */
+
+const TEACH = "lobby.consent-teaching";
+function renderTeaching(lang, controller) {
+  i18n.setLang(lang);
+  global.CANAMED_SESSION_CONTROLLER = controller;
+  return i18n.t(TEACH);
+}
+
+test("the teaching notice carries the controller placeholder in every language it exists in", () => {
+  for (const lang of ["en", "fr", "ja"]) {
+    assert.match(T[lang][TEACH], /\{controllerName\}/, `${lang}: the teaching notice names no controller`);
+    assert.ok(!/organiser of this activity|organisateur de cette activité|この活動の主催者/.test(T[lang][TEACH]),
+      `${lang}: the teaching notice is back to "the organiser of this activity"`);
+  }
+});
+
+test("a teaching session names its controller: the one typed, or the operator by default", () => {
+  for (const lang of ["en", "fr", "ja"]) {
+    const plain = T[lang]["lobby.privacy.controller-plain"];
+    for (const stored of ["", "   ", plain, "Université de Caen Normandie × Nagoya University"]) {
+      const out = renderTeaching(lang, stored);
+      assert.ok(!out.includes("{controller"), `${lang}: placeholder left in the notice`);
+      assert.ok(out.includes("<strong>" + plain + "</strong>"),
+        `${lang}: a session storing "${stored}" does not name the default controller`);
+    }
+    const named = renderTeaching(lang, "Nagoya University");
+    assert.ok(named.includes("<strong>Nagoya University</strong>"), `${lang}: the named institution is not shown`);
+    assert.ok(!named.includes("Basile Chrétien"), `${lang}: a named institution is shown beside the default`);
+  }
+  i18n.setLang("en");
+});
+
+test("the name typed by a facilitator is escaped in the teaching notice", () => {
+  const out = renderTeaching("en", '<img src=x onerror=alert(1)> & "Co"');
+  assert.ok(!out.includes("<img"), "raw HTML from the controller field reached the notice");
+  assert.match(out, /&lt;img src=x onerror=alert\(1\)&gt; &amp; &quot;Co&quot;/);
+  i18n.setLang("en");
+  global.CANAMED_SESSION_CONTROLLER = "";
+});

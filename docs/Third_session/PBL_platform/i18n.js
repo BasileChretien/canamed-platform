@@ -307,7 +307,7 @@
       "lobby.consent-version-suffix": ".",
       "lobby.consent-required-hint": "Please read the data-use notice and tick the consent box above to take part.",
       "lobby.consent-required-title": "Tick the workshop-consent box above to enable this button.",
-      "lobby.consent-teaching": "<strong>This session is a course activity.</strong> The platform records your first name or nickname, your university, what you type, your choices and your quiz answers. Your name and university are visible to everyone in the session; what you type, your choices and your answers are visible to your group and the facilitators. If the session includes the chat with a simulated patient, what you type there is also sent to that chat's processors: its own notice names them. This data is <strong>not used for research</strong> and is not exported for research. It is stored in the EU (Google Firebase, Belgium), deleted within 30 days of the session closing (within 90 days of its creation if it is never closed), and remains in backups for up to 90 days after that. If you download a certificate, a one-way hash of your name and session is kept in a verification registry for up to 5 years. The data controller is the organiser of this activity: see the <a href=\"privacy.html\" data-i18n-href=\"privacy\" target=\"_blank\" rel=\"noopener\">privacy notice</a>. To exercise your rights (access, correction, deletion, restriction, objection, complaint), contact your facilitator or write to <a href=\"mailto:canamed-ethics@unicaen.fr\">canamed-ethics@unicaen.fr</a>. Notice version TEACH v2 · 2026-12.",
+      "lobby.consent-teaching": "<strong>This session is a course activity.</strong> The platform records your first name or nickname, your university, what you type, your choices and your quiz answers. Your name and university are visible to everyone in the session; what you type, your choices and your answers are visible to your group and the facilitators. If the session includes the chat with a simulated patient, what you type there is also sent to that chat's processors: its own notice names them. This data is <strong>not used for research</strong> and is not exported for research. It is stored in the EU (Google Firebase, Belgium), deleted within 30 days of the session closing (within 90 days of its creation if it is never closed), and remains in backups for up to 90 days after that. If you download a certificate, a one-way hash of your name and session is kept in a verification registry for up to 5 years. The data controller for this session is {controllerName}: see the <a href=\"privacy.html\" data-i18n-href=\"privacy\" target=\"_blank\" rel=\"noopener\">privacy notice</a>. To exercise your rights (access, correction, deletion, restriction, objection, complaint), contact your facilitator or write to <a href=\"mailto:canamed-ethics@unicaen.fr\">canamed-ethics@unicaen.fr</a>. Notice version TEACH v3 · 2026-12.",
       "lobby.session-code-label": "Session code",
       "lobby.session-code-placeholder": "e.g. ABC-DEF",
       "lobby.name-required-hint": "Enter your name.",
@@ -1122,28 +1122,12 @@
     // template contains the placeholder) and gated on lib.js being
     // present so the existing tests/i18n.test.js direct-table reads
     // still pin the raw template form.
-    /* {controller} — WHO IS THE DATA CONTROLLER FOR THIS SESSION (Annex VI L1).
-       The join screen used to state as a fact that Caen and Nagoya are the joint
-       controllers of every session. Any signed-in facilitator can create one
-       (facilitatorGate is inert by default), so a session run by a third
-       institution told its participants the wrong controller at the moment of
-       collection.
-
-       ⚠️ THE WHOLE CLAUSE IS THE UNIT, not the institution name. Substituting
-       only the name produced "Universiteit Leiden, joint controllers under
-       GDPR Art. 26" — nonsense for a single institution, and still wrong about
-       the CaNaMED research team. So `controller-default` holds a whole clause,
-       and `controller-named` is the phrasing used when a session names its
-       own.
-
-       ⚠️ ESCAPED, unlike {cohortPair}. That interpolates trusted config; this
-       interpolates a string a facilitator typed, into a key that reaches the
-       DOM through data-i18n-html — i.e. innerHTML. */
-    if (typeof raw === "string" && raw.indexOf("{controller}") >= 0) {
-      /* Annex VI L1. Substituted WITHOUT applyTemplate on purpose: that
-         helper lives in lib.js and its absence would leave a literal
-         "{controller}" in the sentence naming who is responsible for a
-         participant's data. Reasoning: tests/controller-notice.test.js. */
+    /* {controller} / {controllerName}: who is the data controller for THIS
+       session (Annex VI L1). The research notice takes a whole clause, the
+       teaching notice the name alone. A typed name is ESCAPED: both reach
+       innerHTML. Reasoning: tests/controller-notice.test.js. */
+    if (typeof raw === "string" && raw.indexOf("{controller") >= 0) {
+      /* Substituted WITHOUT applyTemplate on purpose (lib.js may be absent). */
       const dTable = (useLang !== "en" && T[useLang]) ? T[useLang] : T.en;
       const pick = (k) => (Object.prototype.hasOwnProperty.call(dTable, k)
         ? dTable[k] : T.en[k]) || "";
@@ -1169,16 +1153,17 @@
         if (named && LEGACY_CONTROLLER_PLAIN.indexOf(lc) >= 0) named = "";
       }
       let clause;
+      let who;
       if (named) {
-        /* ESCAPED: p1 reaches innerHTML via data-i18n-html and this is a
-           string a facilitator typed. */
-        const safe = named.replace(/&/g, "&amp;").replace(/</g, "&lt;")
+        who = named.replace(/&/g, "&amp;").replace(/</g, "&lt;")
           .replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
-        clause = pick("lobby.privacy.controller-named").split("{name}").join(safe);
+        clause = pick("lobby.privacy.controller-named").split("{name}").join(who);
       } else {
+        who = pick("lobby.privacy.controller-plain");
         clause = pick("lobby.privacy.controller-default");
       }
-      raw = raw.split("{controller}").join(clause);
+      raw = raw.split("{controller}").join(clause)
+        .split("{controllerName}").join("<strong>" + who + "</strong>");
     }
     if (typeof raw === "string" && raw.indexOf("{cohortPair}") >= 0) {
       const tplFn = (typeof root !== "undefined" && root.applyTemplate) ||

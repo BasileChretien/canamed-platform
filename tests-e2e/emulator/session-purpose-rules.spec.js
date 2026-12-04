@@ -145,7 +145,7 @@ const TREES = [
 const researchConsent = () => ({ workshop: true, research: false, transcript: false,
   verification: true, version: "PIS-v12-2026-10", at: Date.now() });
 const teachingConsent = () => ({ purpose: "teaching", workshop: false, research: false,
-  transcript: false, verification: true, version: "TEACH-v2-2026-12", at: Date.now() });
+  transcript: false, verification: true, version: "TEACH-v3-2026-12", at: Date.now() });
 const researchRow = (consent) => ({ name: "Emu Student", university: "Caen", year: 3, english: "B2",
   at: Date.now(), room: null, consent: consent || researchConsent(), stableId: "s".repeat(20) });
 const teachingRow = (consent) => ({ name: "Emu Student", university: "Caen",

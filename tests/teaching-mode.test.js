@@ -837,11 +837,13 @@ test("the notice exists in English, French and Japanese, and follows the partici
   assert.notStrictEqual(i18n._T.ja[NOTICE_KEY], i18n._T.en[NOTICE_KEY], "the Japanese notice is the English one");
   /* The fallback in the page is the English string, word for word. */
   const strip = (s) => s.replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim();
-  assert.strictEqual(strip(fallbackNotice), strip(i18n._T.en[NOTICE_KEY]));
+  /* ...with the session's controller filled in as the default one. */
+  assert.strictEqual(strip(fallbackNotice), strip(i18n._T.en[NOTICE_KEY])
+    .replace("{controllerName}", i18n._T.en["lobby.privacy.controller-plain"]));
 });
 
 test("every copy of the notice declares the version the consent record names", () => {
-  /* "TEACH-v2-2026-12" in the record is shown as "TEACH v2 · 2026-12". If the
+  /* "TEACH-v3-2026-12" in the record is shown as "TEACH v3 · 2026-12". If the
      wording changes materially, both move, and a participant who rejoins is
      left on the lobby to read the new one (tests/consent-records.test.js). */
   const m = /^TEACH-v(\d+)-(\d{4}-\d{2})$/.exec(TEACH_NOTICE);
@@ -871,17 +873,17 @@ test("every copy says what the design asks of it — and does not name a legal b
       /chat with a simulated patient/i, /that chat's processors/i, /its own notice/i,
       /not used for research/i, /not exported for research/i, /\bEU\b/, /backups/i,
       /download a certificate/i, /one-way hash/i, /verification registry/i,
-      /organiser of this activity/i, /rights/i],
+      /data controller for this session is/i, /rights/i],
     fr: [/activité de cours/i, /prénom/i, /université/i, /quiz/i,
       /visibles par toutes les personnes de la séance/i, /visibles par votre groupe et par les encadrant/i,
       /patient simulé/i, /sous-traitants de ce dialogue/i, /sa propre notice/i,
       /pas utilisées pour la recherche/i, /pas exportées/i, /l'UE/, /sauvegardes/i,
       /téléchargez une attestation/i, /empreinte unidirectionnelle/i, /registre de vérification/i,
-      /organisateur de cette activité/i, /droits/i],
+      /responsable de traitement de cette séance est/i, /droits/i],
     ja: [/授業/, /名前/, /大学/, /クイズ/, /参加者全員に表示/, /同じグループの参加者とファシリテーターが閲覧/,
       /模擬患者とのチャット/, /処理委託先/, /チャット内の説明/,
       /研究には使用されず/, /書き出される/, /EU域内/, /バックアップ/,
-      /参加証明書をダウンロード/, /一方向ハッシュ/, /登録簿/, /主催者/, /権利/]
+      /参加証明書をダウンロード/, /一方向ハッシュ/, /登録簿/, /このセッションの個人データの管理者は/, /権利/]
   };
   must["index.html"] = must.en;
   for (const [where, text] of noticeTexts()) {
