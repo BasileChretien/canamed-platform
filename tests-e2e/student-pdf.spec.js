@@ -12,6 +12,7 @@
 
 // @ts-check
 const { test, expect } = require("./fixtures.js");
+const zlib = require("node:zlib");
 
 test.describe("Student PDFs — certificate of attendance", () => {
   test("the wrap-up certificate button + pdf loaders are present", async ({ page }) => {
@@ -467,5 +468,156 @@ test.describe("Student PDFs — always English, clickable links (per-device)", (
     }));
     expect(out.hasCheckbox, "the opt-in verification checkbox is removed").toBe(false);
     expect(out.note, "verification copy is now a paragraph note").toBe("P");
+  });
+});
+
+/* A name in kanji is drawn with the Japanese font, fetched on demand.
+   Reasoning and the unit-level contract: tests/student-pdf-japanese.test.js.
+   These run the real download path (CanamedPdf.certificate -> pdfmake ->
+   browser download) on every device project, and read the PDF itself:
+     - the font file is requested for a kanji name and NOT for a Latin one;
+     - the PDF embeds a subset of the font (FontFile2, ZenKakuGothicNew), and
+       its text maps to the name's characters (the ToUnicode CMap);
+     - no "missing glyph" box (glyph 0) and no fallback note ("[" is only in
+       the note: the certificate's fixed text has none);
+     - offline (the request fails) the PDF is still produced, with the note. */
+const JP_FONT_PATH = "/fonts/ZenKakuGothicNew-Regular.ttf";
+
+/* Decompressed streams of a PDF, as latin1 strings ("endstream" is not a start). */
+function pdfStreams(buf) {
+  const s = buf.toString("latin1"), out = [];
+  for (let i = 0; ;) {
+    const k = s.indexOf("stream", i);
+    if (k < 0) break;
+    if (s.slice(k - 3, k) === "end") { i = k + 6; continue; }
+    let start = k + 6;
+    if (s.charCodeAt(start) === 13) start++;   // CR
+    if (s.charCodeAt(start) === 10) start++;   // LF
+    const end = s.indexOf("endstream", start);
+    if (end < 0) break;
+    const raw = buf.subarray(start, end);
+    try { out.push(zlib.inflateSync(raw).toString("latin1")); }
+    catch (e) { out.push(raw.toString("latin1")); }
+    i = end + 9;
+  }
+  return out;
+}
+
+/* What a PDF tells about its fonts and text. */
+function inspectPdf(buf) {
+  const head = buf.toString("latin1");
+  const streams = pdfStreams(buf);
+  const cmaps = streams.filter((t) => /begincmap/.test(t)).join("\n");
+  let missing = 0, shown = 0;
+  streams.forEach((t) => t.split("\n").forEach((line) => {
+    if (!/\] TJ\s*$/.test(line)) return;
+    (line.match(/<[0-9a-fA-F]+>/g) || []).forEach((hex) => {
+      for (let i = 1; i + 4 < hex.length; i += 4) { shown++; if (hex.slice(i, i + 4) === "0000") missing++; }
+    });
+  }));
+  const maps = (ch) => cmaps.toLowerCase().includes("<" + ch.codePointAt(0).toString(16).padStart(4, "0") + ">");
+  return {
+    isPdf: head.startsWith("%PDF-"),
+    jpFont: /\/BaseFont \/[A-Z]{6}\+ZenKakuGothicNew/.test(head),
+    fontFile2: (head.match(/\/FontFile2/g) || []).length,
+    maps, missing, shown, size: buf.length
+  };
+}
+
+async function downloadCertificate(page, name) {
+  const [download] = await Promise.all([
+    page.waitForEvent("download", { timeout: 60000 }),
+    page.evaluate(async (n) => {
+      await window.CanamedLoader.ensurePdfmake();
+      await window.CanamedLoader.ensureStudentPdf();
+      return window.CanamedPdf.certificate({ name: n, sessionCode: "ABC-DEF", certId: "CNM-AAAAA-BBBBB" });
+    }, name)
+  ]);
+  const file = await download.path();
+  const fs = require("node:fs");
+  return { name: download.suggestedFilename(), pdf: inspectPdf(fs.readFileSync(file)) };
+}
+
+test.describe("Student PDFs — a name in Japanese is printed (per-device)", () => {
+  test.setTimeout(120000);
+  // The service worker is blocked so that every request reaches page.on("request")
+  // and page.route(); with it in control, Chromium answers some of them inside
+  // the worker, out of both. Its policy for this file (network-first, kept for
+  // offline use, not precached) is pinned in tests/student-pdf-japanese.test.js.
+  test.use({ serviceWorkers: "block" });
+
+  test("a kanji name fetches the Japanese font and is drawn with it; a Latin name fetches nothing", async ({ page }) => {
+    const fontRequests = [];
+    page.on("request", (r) => { if (new URL(r.url()).pathname === JP_FONT_PATH) fontRequests.push(r.url()); });
+    await page.goto("/");
+
+    const latin = await downloadCertificate(page, "Akari Tanaka");
+    expect(fontRequests, "a Latin name must not download the Japanese font").toEqual([]);
+    expect(latin.pdf.isPdf).toBe(true);
+    expect(latin.pdf.jpFont).toBe(false);
+    expect(latin.pdf.missing).toBe(0);
+
+    const kanji = await downloadCertificate(page, "田中 明里");
+    expect(fontRequests.length, "the kanji name fetched the font once").toBe(1);
+    expect(kanji.pdf.isPdf).toBe(true);
+    expect(kanji.pdf.jpFont, "a subset of Zen Kaku Gothic New is embedded").toBe(true);
+    expect(kanji.pdf.fontFile2).toBeGreaterThanOrEqual(2);   // Roboto + the Japanese font
+    for (const ch of "田中明里") expect(kanji.pdf.maps(ch), ch + " is in the PDF's text").toBe(true);
+    expect(kanji.pdf.maps("["), "the fallback note is not printed").toBe(false);
+    expect(kanji.pdf.shown).toBeGreaterThan(100);
+    expect(kanji.pdf.missing, "no missing-glyph box").toBe(0);
+    // pdfkit embeds only the glyphs used: the 2.3 MB font does not ride along.
+    expect(kanji.pdf.size).toBeLessThan(400 * 1024);
+
+    // A second Japanese certificate on the same page reuses the font.
+    await downloadCertificate(page, "たなか");
+    expect(fontRequests.length).toBe(1);
+  });
+
+  test("offline, a kanji name still gets its certificate, with the note instead of the name", async ({ page }) => {
+    await page.route("**" + JP_FONT_PATH, (route) => route.abort("internetdisconnected"));
+    await page.goto("/");
+    const out = await downloadCertificate(page, "田中 明里");
+    expect(out.pdf.isPdf).toBe(true);
+    expect(out.pdf.jpFont).toBe(false);
+    expect(out.pdf.maps("["), "the note is printed").toBe(true);
+    expect(out.pdf.maps("田")).toBe(false);
+    expect(out.pdf.missing).toBe(0);
+  });
+
+  test("a Korean name fetches nothing and keeps the note; Japanese beside it is drawn", async ({ page }) => {
+    const fontRequests = [];
+    page.on("request", (r) => { if (new URL(r.url()).pathname === JP_FONT_PATH) fontRequests.push(r.url()); });
+    await page.goto("/");
+    const ko = await downloadCertificate(page, "김민준");
+    expect(fontRequests).toEqual([]);
+    expect(ko.pdf.maps("[")).toBe(true);
+    const mixed = await downloadCertificate(page, "田中 김민준");
+    expect(fontRequests.length).toBe(1);
+    expect(mixed.pdf.jpFont).toBe(true);
+    expect(mixed.pdf.maps("田")).toBe(true);
+    expect(mixed.pdf.maps("["), "the note stays for the script the font lacks").toBe(true);
+    expect(mixed.pdf.missing).toBe(0);
+  });
+
+  test("the booklet draws Japanese answers, headings and the table of contents with the font", async ({ page }) => {
+    await page.goto("/");
+    const [download] = await Promise.all([
+      page.waitForEvent("download", { timeout: 60000 }),
+      page.evaluate(async () => {
+        await window.CanamedLoader.ensurePdfmake();
+        await window.CanamedLoader.ensureStudentPdf();
+        return window.CanamedPdf.booklet({ name: "田中", sessionCode: "S",
+          sections: [{ title: "回答", blocks: [
+            { type: "p", text: "痛みは慢性的です。 see doi.org/10.1007/s40122-018-0097-6" },
+            { type: "ul", items: ["痛み", "red flags: なし"] },
+            { type: "table", header: true, rows: [["国", "Norm"], ["日本", "family first"]] }] }],
+          team: { name: "チーム1", score: 1, wins: ["よくできました"], cohort: [{ label: "チーム1", score: 1, you: true }] } });
+      })
+    ]);
+    const pdf = inspectPdf(require("node:fs").readFileSync(await download.path()));
+    expect(pdf.jpFont).toBe(true);
+    for (const ch of "回答痛慢国日本チよ") expect(pdf.maps(ch), ch).toBe(true);
+    expect(pdf.missing).toBe(0);
   });
 });

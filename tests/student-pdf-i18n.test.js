@@ -8,7 +8,8 @@
  *     pages of "missing glyph" boxes;
  *   - never draw such a box for what a participant typed (a name in kanji, an
  *     answer in Japanese): the run is replaced by a note in words and the rest
- *     of the text is kept;
+ *     of the text is kept. That is the builders WITHOUT the Japanese font
+ *     (not loaded, or offline); with it, see student-pdf-japanese.test.js;
  *   - the certificate carries an extra-curricular / no-academic-credit
  *     disclaimer;
  *   - DOIs and URLs in the booklet are rendered as clickable pdfmake link runs;

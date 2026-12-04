@@ -192,7 +192,7 @@ function downloadCertificatePdf() {
         verifyUrl: id.verifyUrl
       };
       if (window.CanamedPdf && typeof window.CanamedPdf.certificate === "function") {
-        window.CanamedPdf.certificate(data);
+        return window.CanamedPdf.certificate(data);   // resolves once the PDF is handed over
       }
     })
     .catch(() => {
@@ -332,7 +332,7 @@ function downloadStudyBookletPdf() {
     .then(() => loader.ensureStudentPdf())
     .then(() => {
       if (window.CanamedPdf && typeof window.CanamedPdf.booklet === "function") {
-        window.CanamedPdf.booklet(data);
+        return window.CanamedPdf.booklet(data);   // resolves once the PDF is handed over
       }
     })
     .catch(() => {
