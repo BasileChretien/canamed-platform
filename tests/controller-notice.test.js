@@ -324,3 +324,32 @@ test("a status probe of a listed session cannot change the controller the lobby 
   assert.deepStrictEqual(probes.sort(), ["c, true", "sanitizeCode(s.code), true"]);
   assert.ok(calls.length - probes.length >= 3, "the entering paths were not found: " + calls.join(" | "));
 });
+
+/* ── A course activity the project runs itself (PI decision, 2026-12-04) ───
+ *
+ * A teaching session may keep the prefilled controller, so its notice names
+ * Basile Chrétien. The privacy notice used to say that a course activity is
+ * always an institution's, with the institution as controller and its public
+ * task as the basis: the two contradicted each other on the default path. The
+ * notice therefore carries a third case. If the case is removed, or the
+ * teaching notice stops naming the operator by default, this fails. */
+
+test("the privacy notice covers a course activity whose controller is the operator, in each language", () => {
+  const privacy = read(PLATFORM, "privacy.html");
+  const blocks = [...privacy.matchAll(/<p data-legal-basis="teaching-operator">([\s\S]*?)<\/p>/g)].map((m) => m[1]);
+  assert.strictEqual(blocks.length, 3, "expected the case once per language (EN, FR, JA)");
+  for (const b of blocks) {
+    assert.match(b, /Basile Chrétien/, "the case does not say whose sessions it covers");
+    assert.match(b, /6\(1\)\(f\)|第6条第1項\(f\)/, "the case names no legal basis");
+    assert.match(b, /Art\. 21|art\. 21|第21条/, "a legitimate-interest basis must state the right to object");
+    assert.ok(!/6\(1\)\(e\)|第6条第1項\(e\)/.test(b),
+      "the public-task basis belongs to an institution, not to the operator");
+  }
+  /* Section 2 no longer says a course activity is always an institution's. */
+  assert.ok(!/is part of a\s+course an institution organises/.test(privacy));
+  assert.ok(!/fait partie d'un enseignement organisé par un\s+établissement/.test(privacy));
+  assert.ok(!/は、機関が実施する授業の一部です/.test(privacy));
+  /* And the default path it exists for is still the default. */
+  assert.ok(renderTeaching("en", "").includes("<strong>" + T.en["lobby.privacy.controller-plain"] + "</strong>"));
+  i18n.setLang("en");
+});
