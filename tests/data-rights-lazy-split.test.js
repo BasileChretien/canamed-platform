@@ -90,3 +90,14 @@ test("data-rights.js is registered for precache and excluded from the splash bud
   const lazy = PERF.slice(a, PERF.indexOf("])", a));
   assert.match(lazy, /"data-rights\.js"/, "perf.spec.js LAZY_CHUNKS must list it, or a prefetch counts against the budget");
 });
+
+test("the export never uses a native alert(): its errors go to the page's status toast", () => {
+  /* alert() blocks the page, cannot be styled or localised per string, and is
+     announced outside the document. Each error is a toast (role="status")
+     that says its own language (tests/html-lang.test.js). */
+  const code = CHUNK.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
+  /* (deleteMyAccount still asks through a native confirm(): a separate change.) */
+  assert.ok(!/\balert\s*\(/.test(code), "data-rights.js calls a native alert()");
+  assert.strictEqual((code.match(/drSay\("data-rights\.err\./g) || []).length, 3);
+  assert.match(code, /toast\(tFallback\(key, en\), null, "loss", CanamedI18n\.langOf\(key\)\)/);
+});
