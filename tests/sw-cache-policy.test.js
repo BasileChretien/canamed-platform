@@ -80,6 +80,9 @@ const STALE_PRONE = [
   "/privacy-ja.html",
   "/privacy-lang.js",
   "/privacy-redirect.js",
+  // the accessibility statement, English and French (linked from compliance.html)
+  "/accessibility.html",
+  "/accessibility-fr.html",
   // the operator's pre-session gate
   "/healthcheck.html",
   "/healthcheck.js",

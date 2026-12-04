@@ -67,10 +67,8 @@ test("the named clause replaces the WHOLE clause, not the name inside it", () =>
   }
 });
 
-test("with no session controller, every language renders exactly what it did before", () => {
-  /* The default IS the sentence opening that was there, so this change must be
-     invisible on the canonical deployment and on every session predating the
-     field. */
+test("with no session controller, every language renders the default clause", () => {
+  /* A session predating the field names nobody, and gets the default. */
   for (const lang of LANGS) {
     const out = render(lang, "");
     assert.ok(out.startsWith(T[lang]["lobby.privacy.controller-default"]),
@@ -140,21 +138,17 @@ test("the field is on the create form and required", () => {
     "the controller field is missing or not marked required");
 });
 
-test("a session naming the platform's own institutions keeps the joint-controller clause", () => {
-  /* The create form PREFILLS the controller with the platform's institutions,
-     so without this every canonical session would carry a `controller` value
-     and silently lose "joint controllers under GDPR Art. 26 / joint users under
-     APPI Art. 27(5)" — citations the CER dossier relies on. Found by an e2e
-     that asserted the French "responsables conjoints" and got the named clause
-     instead. */
+test("a session naming the platform's operator gets the default clause", () => {
+  /* The create form PREFILLS the controller, so every ordinary session carries
+     a `controller` value. It must render the full default clause, which says
+     who that person is, and not the bare named one. */
   for (const lang of LANGS) {
     const plain = T[lang]["lobby.privacy.controller-plain"] ||
       T.en["lobby.privacy.controller-plain"];
     assert.ok(plain, `${lang}: no controller-plain to compare against`);
     const out = render(lang, plain);
     assert.ok(out.startsWith(T[lang]["lobby.privacy.controller-default"]),
-      `${lang}: naming the platform's own institutions dropped the ` +
-      `joint-controller clause`);
+      `${lang}: the prefilled controller did not render the default clause`);
   }
   i18n.setLang("en");
 });
@@ -173,16 +167,189 @@ test("the comparison is not case- or whitespace-sensitive to the point of useles
 test("the default is recognised whatever language the FACILITATOR typed it in", () => {
   /* The value is written by the facilitator and read by a participant who may
      have chosen another language. Comparing only against the reader's language
-     lost the joint-controller citations for every non-English reader — caught
-     by the French lobby e2e, not by the first version of this file. */
+     lost the default clause for every non-English reader — caught by the
+     French lobby e2e, not by the first version of this file. */
   const forms = LANGS.map((l) => T[l]["lobby.privacy.controller-plain"]).filter(Boolean);
   assert.ok(forms.length >= 3, "not enough plain forms to make this meaningful");
   for (const reader of LANGS) {
     for (const typed of forms) {
       assert.ok(render(reader, typed).startsWith(T[reader]["lobby.privacy.controller-default"]),
-        `reader=${reader} lost the joint-controller clause when the facilitator ` +
+        `reader=${reader} lost the default clause when the facilitator ` +
         `typed "${typed.slice(0, 40)}"`);
     }
   }
+  i18n.setLang("en");
+});
+
+/* ── 2026-12: the default names the operator, not the two universities ─────
+ *
+ * The workshops the project runs are outside the curriculum, so neither
+ * university is their controller; the platform's operator is (privacy.html,
+ * section 1). The join screen went on saying "Caen x Nagoya, joint controllers
+ * under GDPR Art. 26" after the privacy notice stopped saying it. */
+
+test("no language's default clause claims joint controllership or names the universities", () => {
+  const claims = /Art\.?\s*26|art\.\s*26|第\s*26\s*条|제\s*26\s*조|27\(5\)|joint controll|responsables conjoints|gemeinsame Verantwortliche|corresponsables|controladores conjuntos|共同管理者|공동관리자|Caen|Nagoya|名古屋|나고야|卡昂/i;
+  for (const lang of LANGS) {
+    const d = T[lang]["lobby.privacy.controller-default"];
+    assert.ok(!claims.test(d), `${lang}: the default clause still says: ${d}`);
+    assert.match(d, /<strong>Basile Chrétien<\/strong>/,
+      `${lang}: the default clause does not name the controller`);
+  }
+  const html = read(PLATFORM, "index.html");
+  const p1 = /data-i18n-html="lobby\.privacy\.p1">([\s\S]*?)<\/p>/.exec(html);
+  assert.ok(p1, "the notice's first paragraph was not found in index.html");
+  assert.ok(!claims.test(p1[1]),
+    "the page's own text, shown before the strings load, still makes the claim");
+});
+
+test("a session that stored the old prefilled default is not told the universities are its controller", () => {
+  /* Until 2026-12 the create form prefilled the two universities, which were
+     never the controller of these workshops; every session made before then
+     carries that string, and rendering it through the named clause would
+     repeat the false statement under a new wording. Only the prefilled PAIR is
+     recognised: a session made by a facilitator with a saved profile stored
+     that university alone ("Nagoya University") and still renders it as a
+     named controller, because the same string is a legitimate value for an
+     institution running its own course activity. */
+  const old = [
+    "Université de Caen Normandie × Nagoya University",
+    "Université de Caen Normandie × Université de Nagoya",
+    "カーン・ノルマンディー大学 × 名古屋大学",
+  ];
+  for (const reader of LANGS) {
+    for (const typed of old) {
+      const out = render(reader, typed);
+      assert.ok(out.startsWith(T[reader]["lobby.privacy.controller-default"]),
+        `reader=${reader}: a session made before 2026-12 renders "${typed}" as its controller`);
+    }
+  }
+  i18n.setLang("en");
+});
+
+test("the create form prefills the operator, never the facilitator's own university", () => {
+  /* The workshops sit outside the curriculum, so a facilitator employed by
+     Caen or Nagoya must not have their employer proposed as controller. */
+  const src = read(PLATFORM, "script.js");
+  const at = src.indexOf('const c = el("splash-create-controller");');
+  assert.ok(at > 0, "the prefill was not found");
+  const block = src.slice(at, at + 400);
+  assert.match(block, /controller-plain/, "the prefill no longer uses the plain default");
+  assert.ok(!/currentProfile/.test(block),
+    "the prefill reads the facilitator's profile again: a facilitator employed " +
+    "by Caen or Nagoya would name their employer as controller of a workshop " +
+    "it does not run");
+  assert.match(T.en["splash.create.controller-hint"], /own course activity/,
+    "the hint no longer says when to replace the default");
+});
+
+test("the corrected controller statement was issued under a new notice version (PIS v13 or later)", () => {
+  /* Naming a different controller is a material change: a consent record
+     stamped v12 would point at a notice that named the two universities. */
+  const privacy = read(PLATFORM, "privacy.html");
+  assert.match(privacy, /data-controller-statement="operator-2026-12"/,
+    "the controller paragraph this test is about is gone");
+  const declared = [...privacy.matchAll(/PIS v(\d+)\s*(?:·|&middot;)/g)].map((m) => Number(m[1]));
+  assert.ok(declared.length > 0, "privacy.html declares no notice version");
+  for (const v of declared) assert.ok(v >= 13, "privacy.html still declares PIS v" + v);
+  const stamp = /const CONSENT_NOTICE_VERSION = "PIS-v(\d+)-/.exec(read(PLATFORM, "script.js"));
+  assert.ok(stamp && Number(stamp[1]) >= 13,
+    "consent records are still stamped with a version that named the universities as controllers");
+});
+
+/* ── The TEACHING notice names the controller too ──────────────────────────
+ *
+ * It said only "the organiser of this activity", and the paragraph that names
+ * the controller is hidden in a teaching session: a participant in a course
+ * activity was never told who is responsible for their data (Art. 13(1)(a)).
+ * The notice takes the NAME alone, {controllerName}, since its own sentence
+ * already says "the data controller for this session is". */
+
+const TEACH = "lobby.consent-teaching";
+function renderTeaching(lang, controller) {
+  i18n.setLang(lang);
+  global.CANAMED_SESSION_CONTROLLER = controller;
+  return i18n.t(TEACH);
+}
+
+test("the teaching notice carries the controller placeholder in every language it exists in", () => {
+  for (const lang of ["en", "fr", "ja"]) {
+    assert.match(T[lang][TEACH], /\{controllerName\}/, `${lang}: the teaching notice names no controller`);
+    assert.ok(!/organiser of this activity|organisateur de cette activité|この活動の主催者/.test(T[lang][TEACH]),
+      `${lang}: the teaching notice is back to "the organiser of this activity"`);
+  }
+});
+
+test("a teaching session names its controller: the one typed, or the operator by default", () => {
+  for (const lang of ["en", "fr", "ja"]) {
+    const plain = T[lang]["lobby.privacy.controller-plain"];
+    for (const stored of ["", "   ", plain, "Université de Caen Normandie × Nagoya University"]) {
+      const out = renderTeaching(lang, stored);
+      assert.ok(!out.includes("{controller"), `${lang}: placeholder left in the notice`);
+      assert.ok(out.includes("<strong>" + plain + "</strong>"),
+        `${lang}: a session storing "${stored}" does not name the default controller`);
+    }
+    const named = renderTeaching(lang, "Nagoya University");
+    assert.ok(named.includes("<strong>Nagoya University</strong>"), `${lang}: the named institution is not shown`);
+    assert.ok(!named.includes("Basile Chrétien"), `${lang}: a named institution is shown beside the default`);
+  }
+  i18n.setLang("en");
+});
+
+test("the name typed by a facilitator is escaped in the teaching notice", () => {
+  const out = renderTeaching("en", '<img src=x onerror=alert(1)> & "Co"');
+  assert.ok(!out.includes("<img"), "raw HTML from the controller field reached the notice");
+  assert.match(out, /&lt;img src=x onerror=alert\(1\)&gt; &amp; &quot;Co&quot;/);
+  i18n.setLang("en");
+  global.CANAMED_SESSION_CONTROLLER = "";
+});
+
+test("a status probe of a listed session cannot change the controller the lobby names", () => {
+  /* sessionStatus() runs once per session in "my sessions" as well as for the
+     session being entered, and used to write the one global each time: a probe
+     resolving late put another session's controller on the lobby. */
+  const src = read(PLATFORM, "script.js");
+  const at = src.indexOf("function sessionStatus(code, probeOnly)");
+  assert.ok(at > 0, "sessionStatus no longer takes probeOnly");
+  const body = src.slice(at, src.indexOf("\nfunction ", at + 10));
+  const set = body.indexOf("window.CANAMED_SESSION_CONTROLLER =");
+  const guard = body.lastIndexOf("if (!probeOnly)", set);
+  assert.ok(set > 0 && guard > 0 && set - guard < 80,
+    "the controller global is written without the probeOnly guard");
+  assert.strictEqual((body.match(/CANAMED_SESSION_CONTROLLER\s*=/g) || []).length, 1);
+  /* Each caller: the two list probes pass true, the entering paths do not. */
+  const calls = [...src.matchAll(/sessionStatus\(([^()]*(?:\([^()]*\))?[^()]*)\)/g)]
+    .map((m) => m[1]).filter((a) => a !== "code, probeOnly" && a !== "");
+  const probes = calls.filter((a) => /,\s*true$/.test(a));
+  assert.deepStrictEqual(probes.sort(), ["c, true", "sanitizeCode(s.code), true"]);
+  assert.ok(calls.length - probes.length >= 3, "the entering paths were not found: " + calls.join(" | "));
+});
+
+/* ── A course activity the project runs itself (PI decision, 2026-12-04) ───
+ *
+ * A teaching session may keep the prefilled controller, so its notice names
+ * Basile Chrétien. The privacy notice used to say that a course activity is
+ * always an institution's, with the institution as controller and its public
+ * task as the basis: the two contradicted each other on the default path. The
+ * notice therefore carries a third case. If the case is removed, or the
+ * teaching notice stops naming the operator by default, this fails. */
+
+test("the privacy notice covers a course activity whose controller is the operator, in each language", () => {
+  const privacy = read(PLATFORM, "privacy.html");
+  const blocks = [...privacy.matchAll(/<p data-legal-basis="teaching-operator">([\s\S]*?)<\/p>/g)].map((m) => m[1]);
+  assert.strictEqual(blocks.length, 3, "expected the case once per language (EN, FR, JA)");
+  for (const b of blocks) {
+    assert.match(b, /Basile Chrétien/, "the case does not say whose sessions it covers");
+    assert.match(b, /6\(1\)\(f\)|第6条第1項\(f\)/, "the case names no legal basis");
+    assert.match(b, /Art\. 21|art\. 21|第21条/, "a legitimate-interest basis must state the right to object");
+    assert.ok(!/6\(1\)\(e\)|第6条第1項\(e\)/.test(b),
+      "the public-task basis belongs to an institution, not to the operator");
+  }
+  /* Section 2 no longer says a course activity is always an institution's. */
+  assert.ok(!/is part of a\s+course an institution organises/.test(privacy));
+  assert.ok(!/fait partie d'un enseignement organisé par un\s+établissement/.test(privacy));
+  assert.ok(!/は、機関が実施する授業の一部です/.test(privacy));
+  /* And the default path it exists for is still the default. */
+  assert.ok(renderTeaching("en", "").includes("<strong>" + T.en["lobby.privacy.controller-plain"] + "</strong>"));
   i18n.setLang("en");
 });

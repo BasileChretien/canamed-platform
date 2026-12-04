@@ -43,6 +43,14 @@
    * — every key MUST have an English entry. fr/ja are best-effort and
    * fall back to English when missing.
    * ============================================================ */
+  /* The controller prefilled until 2026-12, lower-cased. Reasoning:
+     tests/controller-notice.test.js. */
+  const LEGACY_CONTROLLER_PLAIN = [
+    "université de caen normandie × nagoya university",
+    "université de caen normandie × université de nagoya",
+    "カーン・ノルマンディー大学 × 名古屋大学"
+  ];
+
   const T = {
     en: {
       // language switcher labels (in their own language for clarity)
@@ -194,11 +202,11 @@
       // splash — create-session view (facilitator)
       "splash.create.title": "Create a CANAMED session",
       "splash.create.subtitle": "You will get a short code to share with your students. You become its facilitator (admin) — keep the password you set here to control it later.",
-      "splash.create.controller-label": "Data controller (your institution)",
+      "splash.create.controller-label": "Data controller for this session",
       "splash.create.controller-placeholder": "e.g. Université de Caen Normandie",
-      "splash.create.controller-hint": "Shown to participants as the organisation responsible for their data in this session.",
+      "splash.create.controller-hint": "Shown to participants as responsible for their data. Change it only if your institution runs this session as its own course activity.",
       "splash.create.controller-required": "Name the institution responsible for this session's data — participants are told who it is before they join.",
-      "lobby.privacy.controller-plain": "Université de Caen Normandie × Nagoya University",
+      "lobby.privacy.controller-plain": "Basile Chrétien (CaNaMED project)",
       "splash.create.name-label": "Your name",
       "splash.create.name-placeholder": "e.g. Dr Smith",
       "splash.create.workshop-label": "Workshop label",
@@ -294,12 +302,12 @@
       "lobby.consent-research": "I additionally consent to my contributions — my answers, the questions and examinations I choose and their order, my votes, my scores and my free-text — being recorded and linked to me (identifiably) for the CaNaMED education-research project (analysis and publication). Only the study facilitators see my identity; other participants do not. I understand that I can take part in the workshop without ticking this second box — refusing has no effect on my participation, my grades or my standing at my university.",
       "lobby.consent-transcript": "I additionally consent to the written transcript AND the audio/video recording of the video-conference sessions being kept and analysed for the CaNaMED study. The transcript is produced automatically by the video-conference tool (Microsoft Teams) and carries my name against each of my utterances; the recording of the session is kept as well, not only the transcript. Both are kept for 5 years after publication, with the same restricted access as the rest of the research dataset, and I can ask for them to be deleted at any time. No photograph is taken and I am not required to turn my camera on. I can take part in the workshop without ticking this third box, and without ticking the research box above — refusing has no effect on my participation, my grades or my standing at my university.",
       "lobby.consent-verification": "Your certificate of attendance is independently verifiable. A verification ID and QR code printed on it link — in a separate registry — to a one-way hash of your name and session, so that anyone you give BOTH the ID AND the name to can confirm, on a public CaNaMED page, that they match a genuine CaNaMED certificate. Your name is never published — the page only answers \"valid\" or \"no match\". The registry stores only the hash, for up to 5 years, and you can ask for your entry to be removed at any time (see section 18 of the privacy policy).",
-      "lobby.consent-version": "Notice version PIS v12 · 2026-10. Full ",
+      "lobby.consent-version": "Notice version PIS v13 · 2026-12. Full ",
       "lobby.consent-version-link": "privacy policy",
       "lobby.consent-version-suffix": ".",
       "lobby.consent-required-hint": "Please read the data-use notice and tick the consent box above to take part.",
       "lobby.consent-required-title": "Tick the workshop-consent box above to enable this button.",
-      "lobby.consent-teaching": "<strong>This session is a course activity.</strong> The platform records your first name or nickname, your university, what you type, your choices and your quiz answers. Your name and university are visible to everyone in the session; what you type, your choices and your answers are visible to your group and the facilitators. If the session includes the chat with a simulated patient, what you type there is also sent to that chat's processors: its own notice names them. This data is <strong>not used for research</strong> and is not exported for research. It is stored in the EU (Google Firebase, Belgium), deleted within 30 days of the session closing (within 90 days of its creation if it is never closed), and remains in backups for up to 90 days after that. If you download a certificate, a one-way hash of your name and session is kept in a verification registry for up to 5 years. The data controller is the organiser of this activity: see the <a href=\"privacy.html\" data-i18n-href=\"privacy\" target=\"_blank\" rel=\"noopener\">privacy notice</a>. To exercise your rights (access, correction, deletion, restriction, objection, complaint), contact your facilitator or write to <a href=\"mailto:canamed-ethics@unicaen.fr\">canamed-ethics@unicaen.fr</a>. Notice version TEACH v2 · 2026-12.",
+      "lobby.consent-teaching": "<strong>This session is a course activity.</strong> The platform records your first name or nickname, your university, what you type, your choices and your quiz answers. Your name and university are visible to everyone in the session; what you type, your choices and your answers are visible to your group and the facilitators. If the session includes the chat with a simulated patient, what you type there is also sent to that chat's processors: its own notice names them. This data is <strong>not used for research</strong> and is not exported for research. It is stored in the EU (Google Firebase, Belgium), deleted within 30 days of the session closing (within 90 days of its creation if it is never closed), and remains in backups for up to 90 days after that. If you download a certificate, a one-way hash of your name and session is kept in a verification registry for up to 5 years. The data controller for this session is {controllerName}: see the <a href=\"privacy.html\" data-i18n-href=\"privacy\" target=\"_blank\" rel=\"noopener\">privacy notice</a>. To exercise your rights (access, correction, deletion, restriction, objection, complaint), contact your facilitator or write to <a href=\"mailto:canamed-ethics@unicaen.fr\">canamed-ethics@unicaen.fr</a>. Notice version TEACH v3 · 2026-12.",
       "lobby.session-code-label": "Session code",
       "lobby.session-code-placeholder": "e.g. ABC-DEF",
       "lobby.name-required-hint": "Enter your name.",
@@ -343,7 +351,7 @@
       // legally meaningful emphasis survives translation. Author-controlled
       // content only — safe under CSP.
       "lobby.privacy.summary": "How your data is used (please read before joining)",
-      "lobby.privacy.controller-default": "The CaNaMED research team (<strong>Université de Caen Normandie × Nagoya University</strong>, joint controllers under GDPR Art. 26 / joint users under APPI Art. 27(5))",
+      "lobby.privacy.controller-default": "<strong>Basile Chrétien</strong>, the researcher who runs the CaNaMED project and this platform, and the data controller for this session,",
       "lobby.privacy.controller-named": "<strong>{name}</strong>, the data controller for this session,",
       "lobby.privacy.p1": "{controller} collects your first name or nickname, university, year of study and self-assessed English level. Your name is visible to everyone in your room and appears next to the points you contribute.",
       "lobby.privacy.p2": "The free-text answers you write may disclose health-related, religious or philosophical opinions about clinical scenarios — <strong>special-category data</strong> under GDPR Art. 9 and <strong>要配慮個人情報</strong> under APPI Art. 2(3). The optional second consent box below covers this.",
@@ -996,7 +1004,7 @@
   // v10s cover DISJOINT locale changes: a browser holding main's v10 would
   // never refetch and would miss the picker's strings entirely. The union
   // therefore needs a number neither side has used.
-  const LOCALE_VERSION = "v32";  // lobby.consent-teaching added to fr/ja (teaching sessions)
+  const LOCALE_VERSION = "v33";  // controller-default names the operator, not the two universities
   const _localeLoads = {}; // lang -> Promise<table>; de-dupes concurrent loads
 
   function dispatchLangChange(lang) {
@@ -1114,28 +1122,12 @@
     // template contains the placeholder) and gated on lib.js being
     // present so the existing tests/i18n.test.js direct-table reads
     // still pin the raw template form.
-    /* {controller} — WHO IS THE DATA CONTROLLER FOR THIS SESSION (Annex VI L1).
-       The join screen used to state as a fact that Caen and Nagoya are the joint
-       controllers of every session. Any signed-in facilitator can create one
-       (facilitatorGate is inert by default), so a session run by a third
-       institution told its participants the wrong controller at the moment of
-       collection.
-
-       ⚠️ THE WHOLE CLAUSE IS THE UNIT, not the institution name. Substituting
-       only the name produced "Universiteit Leiden, joint controllers under
-       GDPR Art. 26" — nonsense for a single institution, and still wrong about
-       the CaNaMED research team. So `controller-default` holds the sentence
-       opening exactly as it was, and `controller-named` is the phrasing used
-       when a session names its own.
-
-       ⚠️ ESCAPED, unlike {cohortPair}. That interpolates trusted config; this
-       interpolates a string a facilitator typed, into a key that reaches the
-       DOM through data-i18n-html — i.e. innerHTML. */
-    if (typeof raw === "string" && raw.indexOf("{controller}") >= 0) {
-      /* Annex VI L1. Substituted WITHOUT applyTemplate on purpose: that
-         helper lives in lib.js and its absence would leave a literal
-         "{controller}" in the sentence naming who is responsible for a
-         participant's data. Reasoning: tests/controller-notice.test.js. */
+    /* {controller} / {controllerName}: who is the data controller for THIS
+       session (Annex VI L1). The research notice takes a whole clause, the
+       teaching notice the name alone. A typed name is ESCAPED: both reach
+       innerHTML. Reasoning: tests/controller-notice.test.js. */
+    if (typeof raw === "string" && raw.indexOf("{controller") >= 0) {
+      /* Substituted WITHOUT applyTemplate on purpose (lib.js may be absent). */
       const dTable = (useLang !== "en" && T[useLang]) ? T[useLang] : T.en;
       const pick = (k) => (Object.prototype.hasOwnProperty.call(dTable, k)
         ? dTable[k] : T.en[k]) || "";
@@ -1145,8 +1137,7 @@
         (typeof window !== "undefined" && window && window.CANAMED_SESSION_CONTROLLER) ||
         (typeof global !== "undefined" && global && global.CANAMED_SESSION_CONTROLLER) || "";
       named = (typeof named === "string" ? named : "").trim();
-      /* A session naming the platform's own institutions keeps the
-         joint-controller clause and its Art. 26 / 27(5) citations. */
+      /* The prefilled default, old or new, gets the default clause. */
       /* Every language's plain form, not just the reader's: the value was
          typed by the FACILITATOR, who may have been in another language. */
       if (named) {
@@ -1159,18 +1150,20 @@
             break;
           }
         }
+        if (named && LEGACY_CONTROLLER_PLAIN.indexOf(lc) >= 0) named = "";
       }
       let clause;
+      let who;
       if (named) {
-        /* ESCAPED: p1 reaches innerHTML via data-i18n-html and this is a
-           string a facilitator typed. */
-        const safe = named.replace(/&/g, "&amp;").replace(/</g, "&lt;")
+        who = named.replace(/&/g, "&amp;").replace(/</g, "&lt;")
           .replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
-        clause = pick("lobby.privacy.controller-named").split("{name}").join(safe);
+        clause = pick("lobby.privacy.controller-named").split("{name}").join(who);
       } else {
+        who = pick("lobby.privacy.controller-plain");
         clause = pick("lobby.privacy.controller-default");
       }
-      raw = raw.split("{controller}").join(clause);
+      raw = raw.split("{controller}").join(clause)
+        .split("{controllerName}").join("<strong>" + who + "</strong>");
     }
     if (typeof raw === "string" && raw.indexOf("{cohortPair}") >= 0) {
       const tplFn = (typeof root !== "undefined" && root.applyTemplate) ||

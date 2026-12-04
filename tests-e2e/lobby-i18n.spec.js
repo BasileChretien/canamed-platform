@@ -70,7 +70,7 @@ test.describe("Lobby i18n — the consent surface localizes, the workshop UI doe
     await expect(tab.locator(".privacy-note summary"))
       .toContainText(/Utilisation de vos données/i);
     await expect(tab.locator(".privacy-note p").first())
-      .toContainText(/responsables conjoints/i);
+      .toContainText(/responsable de traitement/i);
     await expect(tab.locator("#consent-version"))
       .toContainText(/Version de la notice/i);
 

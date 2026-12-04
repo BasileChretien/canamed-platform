@@ -2180,7 +2180,7 @@ let started = false, roomCount = 4;
    "research", "teaching" (no consent asked, nothing exported for research),
    or "" when unreadable. */
 let sessionPurpose = "research";
-const TEACHING_NOTICE_VERSION = "TEACH-v2-2026-12";
+const TEACHING_NOTICE_VERSION = "TEACH-v3-2026-12";
 /* false = unreadable after `tries` more attempts. Rules from before the purpose
    refuse the probe too: null (tests/teaching-mode.test.js). */
 function readSessionPurpose(code, tries) {
@@ -3462,7 +3462,7 @@ function readSession(hintId) {
    privacy notice / Participant Information Sheet text changes materially
    so that researchers can identify which version of the notice each
    participant consented to. A bump re-asks on resume (pis-version-lockstep). */
-const CONSENT_NOTICE_VERSION = "PIS-v12-2026-10";
+const CONSENT_NOTICE_VERSION = "PIS-v13-2026-12";
 
 /* ===================== PARTICIPANT: JOIN -> WAITING -> ROOM ===================== */
 function joinParticipant() {
@@ -10296,7 +10296,7 @@ function _wireTakeHomeButton(id, fnName) {
 // resolves: past this, the read is reported unreachable (the 2026-05-30 wedge).
 const SESSION_STATUS_TIMEOUT_MS = 12000;
 
-function sessionStatus(code) {
+function sessionStatus(code, probeOnly) {
   try { dbInit(); } catch (e) {}
   if (!db) return Promise.resolve({ exists: false, closed: false, unreachable: true });
   const read = ensureSignedIn()
@@ -10312,9 +10312,13 @@ function sessionStatus(code) {
          i18n substitutes it into lobby.privacy.p1, escaped; a session with
          none keeps the per-language default. */
       const ctrl = snaps[2].val();
-      window.CANAMED_SESSION_CONTROLLER =
-        (typeof ctrl === "string" && ctrl.trim()) ? ctrl.trim() : "";
-      try { if (typeof applyI18n === "function") applyI18n(); } catch (e) {}
+      /* Not for a "my sessions" probe: a late one would name ANOTHER
+         session's controller on the lobby (tests/controller-notice.test.js). */
+      if (!probeOnly) {
+        window.CANAMED_SESSION_CONTROLLER =
+          (typeof ctrl === "string" && ctrl.trim()) ? ctrl.trim() : "";
+        try { if (typeof applyI18n === "function") applyI18n(); } catch (e) {}
+      }
       return { exists: snaps[0].val() != null, closed: snaps[1].val() != null, purpose: snaps[3] };
     })
     .catch(() => ({ exists: false, closed: false, unreachable: true }));
@@ -10826,7 +10830,7 @@ function renderMySessions() {
         // Probe the canonical (lower-case) key — see closeMySession() — so the
         // status reflects the session that actually exists in the DB rather
         // than an upper-cased path that never does.
-        sessionStatus(sanitizeCode(s.code))
+        sessionStatus(sanitizeCode(s.code), true)
           .then(st => {
             if (st.unreachable) {
               status.textContent = tFallback("splash.my-sessions.status-unknown",
@@ -10961,7 +10965,7 @@ function closeMySession(code, btn, statusEl) {
       // Over only when sessionStatus CONFIRMS it (reachable, and closed or no
       // `created`): an unreachable read must not drop a session merely offline.
       const probe = (typeof sessionStatus === "function")
-        ? sessionStatus(c) : Promise.reject();
+        ? sessionStatus(c, true) : Promise.reject();
       probe.then(st => {
         if (st && !st.unreachable && (st.closed || !st.exists)) {
           if (statusEl) statusEl.textContent = st.closed
@@ -11506,15 +11510,12 @@ function wireSplash() {
       /* PREFILLED, not blank. A blank required field would break every existing
          session-creation path (including ~500 e2e tests) and, worse, would push
          a facilitator to type something hurried into a legal field. The default
-         is the platform's own institutions — exactly what the notice said
-         before this change, so the canonical deployment is unaffected — and a
-         facilitator from anywhere else overwrites it. Profile first when the
-         facilitator has saved one. */
+         is the platform's operator, NOT the facilitator's profile university
+         (tests/controller-notice.test.js). */
       const c = el("splash-create-controller");
       if (c && !c.value) {
-        c.value = (currentProfile && currentProfile.university) ||
-          tFallback("lobby.privacy.controller-plain",
-            "Université de Caen Normandie × Nagoya University");
+        c.value = tFallback("lobby.privacy.controller-plain",
+          "Basile Chrétien (CaNaMED project)");
       }
     });
 
