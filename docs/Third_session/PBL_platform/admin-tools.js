@@ -493,8 +493,14 @@ gainBlock +
       if (c !== null && c !== false) return false;
       if (typeof toast === "function") toast(c === null
         ? "Consent records are still loading: try again in a moment."
-        : "Consent records could not be read, so nothing is exported for research. " +
-          "Reload the page and open the dashboard again with the session password.");
+        : "Consent records could not be read, so nothing is exported for research. " + ({
+          // why: consentRefused(), script-admin.js
+          rights: "Reload the page and open the dashboard again with the session password.",
+          legacy: "This session's records cannot be read from the dashboard: the research export " +
+            "has to be produced by the operator's export script."
+        }[window._consentRefusal] || "Either this account may not read them (reload and open the " +
+          "dashboard again with the session password) or this site's database rules are behind " +
+          "the app (tell the operator)."));
       return true;
     }
     if (typeof toast === "function") {

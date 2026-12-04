@@ -939,15 +939,16 @@ const TTI_LIMIT_MS = onCI ? 6000 : 3000;
 //     Same method, against its base at v207 (325.63 KB): lib.js +184 B
 //     (effectiveConsent(), the one record-or-pool-row rule the dashboard and
 //     the node scripts share: lib.js is the one file both can load), script.js
-//     +13 B: consentBasePath(), writeConsentRecord() with its pool-row
-//     fallback and its one telemetry signal, and a withdrawal that lowers
-//     the pool flag only where the row holds a record, paid for by cutting
+//     +32 B: consentBasePath(), writeConsentRecord() with its pool-row
+//     fallback and its one telemetry signal per session, a withdrawal that
+//     lowers the pool flag only where the row holds a record, and the mark a
+//     password login leaves when it wrote the proof, paid for by cutting
 //     withdrawResearchConsent()'s header to what the code does not say (the
 //     reasoning is in tests/withdrawal.test.js and
-//     tests/consent-record.test.js). The
-//     dashboard's listener, its loading/refused gate and the archive fold are
-//     in the lazy script-admin.js / admin-tools.js. First-party 325.63 ->
-//     325.82 KB (+197 B). MARGIN ~0.18 KB.
+//     tests/consent-record.test.js). The dashboard's listener, its
+//     loading/refused/rules-behind states and the archive fold are in the
+//     lazy script-admin.js / admin-tools.js. First-party 325.63 -> 325.84 KB
+//     (+216 B). MARGIN ~0.16 KB.
 const FIRST_PARTY_BYTES_LIMIT_KB = 326;
 
 test.describe("Perf budget — splash", () => {

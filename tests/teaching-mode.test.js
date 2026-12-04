@@ -318,8 +318,8 @@ function joinPage(purpose, boxes) {
     sessionPurpose: purpose, CONSENT_NOTICE_VERSION: NOTICE, TEACHING_NOTICE_VERSION: TEACH_NOTICE,
     sessionNum: "", myName: null, myUniversity: null, myYear: null, myEnglish: null,
     myConsent: null, stableId: "stable-0123456789abcdef",
-    /* script.js: true only once consents/<code>/<cid> refused the record. */
-    consentInPool: false,
+    /* script.js: the session whose consents/<code>/<cid> refused the record. */
+    consentInPool: "",
     sharedExpectedButBroken: () => false,
     tt: (key, fallback) => fallback,
     /* Shows a string that follows the participant's language (script.js). */
@@ -578,7 +578,7 @@ test("research: the pool row is the one it always was, less the consent record",
     name: "Aiko", university: "Nagoya", at: NOW, room: "Room 2",
     year: 3, english: "C1", stableId: "stable-0123456789abcdef"
   });
-  page.sandbox.consentInPool = true;
+  page.sandbox.consentInPool = page.sandbox.sessionNum;
   assert.deepStrictEqual(page.row("Room 2"), {
     name: "Aiko", university: "Nagoya", at: NOW, room: "Room 2", consent: page.record(),
     year: 3, english: "C1", stableId: "stable-0123456789abcdef"
@@ -589,7 +589,7 @@ test("teaching: no year of study, no English level and no research linkage id ar
   const page = joinPage("teaching").press();
   const row = page.row("Room 2");
   assert.deepStrictEqual(row, { name: "Aiko", university: "Nagoya", at: NOW, room: "Room 2" });
-  page.sandbox.consentInPool = true;
+  page.sandbox.consentInPool = page.sandbox.sessionNum;
   assert.deepStrictEqual(page.row("Room 2"), {
     name: "Aiko", university: "Nagoya", at: NOW, room: "Room 2", consent: page.record()
   });

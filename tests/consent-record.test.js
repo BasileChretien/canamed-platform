@@ -71,7 +71,11 @@
  * the closing archive's silent fallback: a refused read is NOT "no records" —
  * a participant who withdrew after the close has only the new node lowered
  * (the pool flag is closed-guarded), and the pool row's old "yes" would stand.
- * The export script makes the same call (exit 4).
+ * The export script makes the same call (exit 4). A FOURTH state: when the
+ * deployed rules have no consents/ node at all, the refusal is everyone's,
+ * every record fell back to the pool row, and the dashboard reads pool rows as
+ * before this PR (an empty map) and says so once — see "WHY THE COLLECTION
+ * READ WAS REFUSED" below for how the two refusals are told apart.
  */
 
 const test = require("node:test");
@@ -374,22 +378,111 @@ test("the dashboard: a teaching session includes nobody, whatever the node holds
 test("startAdmin(): null while loading, the map once loaded, FALSE when the read is refused", () => {
   const start = extractFn(ADMIN, "startAdmin");
   assert.match(start, /window\._consentByCid = null;\n\s*if \(refConsents\) refConsents\.off\(\);\n\s*refConsents = db\.ref\(consentBasePath\(sessionNum\)\);/);
-  assert.match(start, /refConsents\.on\("value", function \(snap\) \{ window\._consentByCid = snap\.val\(\) \|\| \{\}; \},\n\s*function \(\) \{ window\._consentByCid = false; \}\);/);
+  assert.match(start, /refConsents\.on\("value", function \(snap\) \{ window\._consentByCid = snap\.val\(\) \|\| \{\}; \},\n\s*function \(\) \{ window\._consentByCid = false; consentRefused\(\); \}\);/);
   /* Run the two callbacks: a refusal is not "loaded and empty". */
   const handlers = {};
+  let asked = 0;
   const sb = { window: {}, db: { ref: () => ({ on: (ev, ok, err) => { handlers.ok = ok; handlers.err = err; }, off() {} }) },
-    consentBasePath: (c) => "consents/" + c, sessionNum: "abc-def" };
+    consentBasePath: (c) => "consents/" + c, sessionNum: "abc-def", consentRefused: () => { asked++; } };
   vm.createContext(sb);
   vm.runInContext("var refConsents = null;\n" + start.slice(start.indexOf("window._consentByCid = null;"),
     start.indexOf("refTeams =")) .replace(/^/, "(function(){") + "})();", sb);
   assert.strictEqual(sb.window._consentByCid, null, "loading");
   handlers.ok({ val: () => null });
   assert.deepStrictEqual(plain(sb.window._consentByCid), {}, "loaded, nobody has a record yet");
+  assert.strictEqual(asked, 0);
   handlers.err(Object.assign(new Error("denied"), { code: "PERMISSION_DENIED" }));
   assert.strictEqual(sb.window._consentByCid, false, "refused");
+  assert.strictEqual(asked, 1, "a refusal asks why");
   /* The binding is the lazy chunk's own: eager code may not name it. */
-  assert.match(ADMIN, /\nlet refConsents = null;\nfunction startAdmin\(\) \{/);
+  assert.match(ADMIN, /\nlet refConsents = null;\n/);
   assert.doesNotMatch(SCRIPT, /refConsents/);
+});
+
+/* WHY THE COLLECTION READ WAS REFUSED (consentRefused, script-admin.js).
+ *
+ * Two causes look the same from consents/<code>: this facilitator may not
+ * read the records, or the DEPLOYED rules predate the node (hosting ships
+ * first, the rules deploy is best-effort), so the root `.read: false` refuses
+ * everyone — and then every participant's record fell back to the pool row,
+ * and the pool rows are the whole truth. Blocking in that case would stop a
+ * correctly signed-in facilitator from exporting at all, and tell them to
+ * sign in again, which cannot help.
+ *
+ * The probe: the facilitator's own client id is bound to their account at
+ * join (claimFacilitator()). Under the new rules the owner may read
+ * consents/<code>/<own cid> even when nothing is there (null); under rules
+ * without the node, the root refuses it. So: probe readable → the node exists
+ * and this account lacks the right (blocked: "rights", or "legacy" for a
+ * session whose login wrote no password proof and whose creator this is not);
+ * probe refused for PERMISSION → the rules are behind (fourth state: an empty
+ * map, i.e. pool rows as before this PR, and one toast); id not bound to this
+ * account, or any other error → cannot tell ("unknown": blocked, and the
+ * message names both causes). Verified on the emulator against both rule
+ * sets: tests-e2e/emulator/consent-record-private.spec.js. */
+function probe(o) {
+  const toasts = [], reads = [];
+  const deny = () => Promise.reject(Object.assign(new Error("permission_denied"), { code: "PERMISSION_DENIED" }));
+  const sb = {
+    window: Object.assign({ _consentByCid: false }, o.window || {}),
+    currentUser: o.uid === undefined ? { uid: "uFac" } : (o.uid ? { uid: o.uid } : null),
+    clientId: "cfac", sessionNum: "abc-def", toast: (m) => toasts.push(m),
+    sPath: (p) => "sessions/abc-def/" + p, consentBasePath: (c) => "consents/" + c,
+    db: { ref: (p) => ({ once: () => {
+      reads.push(p);
+      if (p.endsWith("/clientMapping/cfac")) return Promise.resolve({ val: () => (o.bound === undefined ? "uFac" : o.bound) });
+      if (p.endsWith("/creatorUid")) return Promise.resolve({ val: () => o.creator || "uSomeoneElse" });
+      if (p === "consents/abc-def/cfac") return o.probe === "allowed" ? Promise.resolve({ val: () => null })
+        : o.probe === "network" ? Promise.reject(new Error("disconnected")) : deny();
+      throw new Error("unexpected read " + p);
+    } }) }
+  };
+  vm.createContext(sb);
+  vm.runInContext(extractFn(ADMIN, "consentRefused"), sb);
+  return vm.runInContext("consentRefused()", sb).then(() => ({ sb, toasts, reads }));
+}
+
+test("refused, and the probe of our own id is refused too: the rules are behind — pool rows, as before, said once", async () => {
+  const r = await probe({ probe: "refused" });
+  assert.strictEqual(r.sb.window._consentRefusal, "rules");
+  assert.deepStrictEqual(plain(r.sb.window._consentByCid), {}, "pool rows are the whole truth then");
+  assert.strictEqual(r.toasts.length, 1);
+  assert.match(r.toasts[0], /database rules are behind the app: consent is read from the session records/);
+  /* …and the exports run, on pool rows, exactly as before this PR. */
+  const s = dashboard({ cA: { name: "Ann", consent: plain(OLD_YES) } }, r.sb.window._consentByCid);
+  assert.strictEqual(vm.runInContext("_notAResearchSession()", s), false);
+  assert.strictEqual(vm.runInContext('_hasResearchConsent("cA")', s), true);
+});
+
+test("refused, but our own id's record is readable: this account lacks the right — blocked", async () => {
+  const proofed = await probe({ probe: "allowed", window: { _adminProof: true } });
+  assert.strictEqual(proofed.sb.window._consentRefusal, "rights");
+  assert.strictEqual(proofed.sb.window._consentByCid, false, "still blocked");
+  assert.deepStrictEqual(proofed.toasts, []);
+  const creator = await probe({ probe: "allowed", creator: "uFac" });
+  assert.strictEqual(creator.sb.window._consentRefusal, "rights");
+});
+
+test("refused, readable probe, no password proof at login and not the creator: a legacy session — blocked", async () => {
+  const r = await probe({ probe: "allowed" });
+  assert.strictEqual(r.sb.window._consentRefusal, "legacy");
+  assert.strictEqual(r.sb.window._consentByCid, false);
+  /* verifyAdminPassword() marks the proof path; legacyVerify() writes none. */
+  const v = extractFn(SCRIPT, "verifyAdminPassword");
+  assert.match(v, /\.set\(candidate\)\n\s*\.then\(\(\) => \{ window\._adminProof = true; return "ok"; \}\)/);
+  assert.doesNotMatch(v.slice(v.indexOf("const legacyVerify"), v.indexOf("return hashPassword")), /_adminProof/);
+});
+
+test("cannot tell (our id not bound to us, signed out, or a non-permission error): blocked, both causes named", async () => {
+  for (const o of [{ bound: "uSomebody", probe: "refused" }, { bound: null, probe: "refused" },
+    { uid: null, probe: "refused" }, { probe: "network" }]) {
+    const r = await probe(o);
+    assert.strictEqual(r.sb.window._consentRefusal, "unknown", JSON.stringify(o));
+    assert.strictEqual(r.sb.window._consentByCid, false, "a refusal that cannot be explained must stay blocked");
+    assert.deepStrictEqual(r.toasts, []);
+  }
+  const unbound = await probe({ bound: null, probe: "refused" });
+  assert.ok(!unbound.reads.includes("consents/abc-def/cfac"), "an unbound id is not probed: its answer means nothing");
 });
 
 test("the dashboard's research exports wait while the records are still loading", () => {
@@ -400,18 +493,37 @@ test("the dashboard's research exports wait while the records are still loading"
   assert.strictEqual(vm.runInContext("_notAResearchSession()", loaded), false);
 });
 
+function blockedToast(refusal) {
+  const toasts = [];
+  const s = dashboard({ cA: { name: "Ann", consent: plain(OLD_YES) } }, false);
+  s.toast = (m) => toasts.push(m);
+  s.window._consentRefusal = refusal;
+  assert.strictEqual(vm.runInContext("_notAResearchSession()", s), true);
+  assert.strictEqual(vm.runInContext('_hasResearchConsent("cA")', s), false,
+    "and row by row: a refused read includes nobody");
+  return toasts[0];
+}
+
 test("a REFUSED read blocks the research exports: pool rows alone are not enough", () => {
   /* The case: Ann withdrew after the close. Her pool row still says yes (the
      pool flag is closed-guarded), only the node was lowered. A dashboard that
      cannot read the node must not decide on the pool row. */
-  const toasts = [];
-  const s = dashboard({ cA: { name: "Ann", consent: plain(OLD_YES) } }, false);
-  s.toast = (m) => toasts.push(m);
-  assert.strictEqual(vm.runInContext("_notAResearchSession()", s), true);
-  assert.match(toasts[0], /could not be read, so nothing is exported for research/);
-  assert.match(toasts[0], /Reload the page and open the dashboard again with the session password/);
-  assert.strictEqual(vm.runInContext('_hasResearchConsent("cA")', s), false,
-    "and row by row: a refused read includes nobody");
+  for (const why of ["rights", "legacy", "unknown", undefined]) {
+    assert.match(blockedToast(why), /^Consent records could not be read, so nothing is exported for research\. /);
+  }
+});
+
+test("the blocked message says what will help, by cause", () => {
+  assert.match(blockedToast("rights"), /Reload the page and open the dashboard again with the session password\.$/);
+  /* A session from before adminSecrets: signing in again writes no proof the
+     rule accepts, so sending the facilitator back to the login leads nowhere. */
+  const legacy = blockedToast("legacy");
+  assert.match(legacy, /This session's records cannot be read from the dashboard: the research export has to be produced by the operator's export script\.$/);
+  assert.doesNotMatch(legacy, /session password/);
+  const unknown = blockedToast("unknown");
+  assert.match(unknown, /reload and open the dashboard again with the session password/);
+  assert.match(unknown, /database rules are behind the app \(tell the operator\)/);
+  assert.strictEqual(blockedToast(undefined), unknown, "no verdict yet reads as 'cannot tell'");
 });
 
 test("a REFUSED read: the CSV export and the e-mail roster produce nothing, and say why", () => {
@@ -432,40 +544,55 @@ test("a REFUSED read: the CSV export and the e-mail roster produce nothing, and 
 });
 
 /* closeSession(): the archive folds the records into the pool rows, so it
-   waits for them, and a refused read is said out loud before it goes on. */
-function closing(map, confirmAnswer) {
+   waits for them, and a refused read is put to the facilitator first — in the
+   dashboard's own dialog (canamedConfirm) and toast, one dialog at a time:
+   the consent question is answered before closeSession(true) opens its own
+   "End session" confirm. */
+async function closing(map, confirmAnswer) {
   const said = [], refs = [];
   const sb = {
     window: { _consentByCid: map }, sessionNum: "abc-def", el: () => null,
     db: { ref: (p) => { refs.push(p); return { once: () => new Promise(() => {}) }; } },
     sPath: (p) => "sessions/abc-def/" + p,
-    alert: (m) => said.push(["alert", m]),
-    confirm: (m) => { said.push(["confirm", m]); return confirmAnswer; }
+    toast: (m) => said.push(["toast", m]),
+    canamedConfirm: (opts) => { said.push(["dialog", opts]); return Promise.resolve(confirmAnswer); },
+    alert: (m) => said.push(["NATIVE alert", m]), confirm: (m) => { said.push(["NATIVE confirm", m]); return true; }
   };
   vm.createContext(sb);
   vm.runInContext(extractFn(ADMIN, "consentRecordsForArchive") + "\n" +
-    extractFn(ADMIN, "closeSession") + "\ncloseSession();", sb);
-  assert.match(extractFn(ADMIN, "closeSession"), /^function closeSession\(\) \{\n[^]*?\n  if \(!consentRecordsForArchive\(\)\) return;\n  const btn = el\("admin-close-btn"\);/);
-  return { said, refs };
+    extractFn(ADMIN, "closeSession") + "\nvar done = closeSession({ type: 'click' });", sb);
+  await new Promise((r) => setImmediate(r));
+  return { said: plain(said), refs };
 }
 
-test("closing: while the records load, no archive is built; the facilitator is told to wait", () => {
-  const r = closing(null);
+test("closing: the gate runs on a click (an Event is not `true`), and only closeSession(true) skips it", () => {
+  const cs = extractFn(ADMIN, "closeSession");
+  assert.match(cs, /^function closeSession\(checked\) \{\n[^]*?\n  if \(checked !== true\) return void consentRecordsForArchive\(\)\.then\(ok => \{ if \(ok\) closeSession\(true\); \}\);\n  const btn = el\("admin-close-btn"\);/);
+  assert.match(ADMIN, /closeBtn\.addEventListener\("click", closeSession\);/);
+  assert.doesNotMatch(extractFn(ADMIN, "consentRecordsForArchive"), /\balert\(|\bconfirm\(/, "no native prompts");
+});
+
+test("closing: while the records load, no archive is built; the facilitator is told to wait (toast)", async () => {
+  const r = await closing(null);
   assert.deepStrictEqual(r.refs, [], "the close went ahead before the consent records had loaded");
-  assert.strictEqual(r.said[0][0], "alert");
+  assert.deepStrictEqual(r.said.map((x) => x[0]), ["toast"]);
   assert.match(r.said[0][1], /still loading/);
 });
 
-test("closing after a REFUSED read: asked first, stopped on No, and only then built on pool rows", () => {
-  const no = closing(false, false);
-  assert.strictEqual(no.said[0][0], "confirm");
-  assert.match(no.said[0][1], /could not be read: this archive will hold only consent recorded in pool rows/);
+test("closing after a REFUSED read: the in-page dialog first; No stops, Yes goes on to the close", async () => {
+  const no = await closing(false, false);
+  assert.deepStrictEqual(no.said.map((x) => x[0]), ["dialog"]);
+  assert.strictEqual(no.said[0][1].title, "Consent records could not be read");
+  assert.match(no.said[0][1].message, /This archive will hold only consent recorded in pool rows/);
+  assert.strictEqual(no.said[0][1].danger, true);
   assert.deepStrictEqual(no.refs, [], "a No still closed the session");
-  const yes = closing(false, true);
+  const yes = await closing(false, true);
   assert.deepStrictEqual(yes.refs, ["sessions/abc-def/closed"], "a Yes did not go on");
-  const loaded = closing({}, true);
+  const loaded = await closing({}, true);
   assert.deepStrictEqual(loaded.said, [], "a loaded map asks nothing");
   assert.deepStrictEqual(loaded.refs, ["sessions/abc-def/closed"]);
+  const rules = await closing({}, true);
+  assert.deepStrictEqual(rules.refs, ["sessions/abc-def/closed"], "rules behind (an empty map): closes as before");
 });
 
 test("the facilitator's own archive carries the record in the pool row, as it always did", () => {
@@ -493,7 +620,7 @@ function joinPage(o) {
     db: { ref }, sessionNum: "abc-def", clientId: CLIENT, currentOrg: (o && o.org) || "caen-nagoya",
     DEFAULT_ORG: "caen-nagoya", myName: "Aiko", myUniversity: "Nagoya", myYear: 3, myEnglish: "B2",
     stableId: "s0123456789abcdef", sessionPurpose: "research", serverNow: () => 1000,
-    myConsent: plain(YES), consentInPool: false
+    myConsent: plain(YES), consentInPool: ""
   };
   vm.createContext(s);
   vm.runInContext(["_sessionPrefix", "oPath", "sPath", "consentBasePath", "linkId", "poolRow",
@@ -507,7 +634,7 @@ test("the join writes the record to consents/<code>/<cid>, and the pool row carr
   assert.ok(!("consent" in page.run("poolRow(null)")), "the pool row still carries the record");
   await page.run("writeConsentRecord()");
   assert.deepStrictEqual(page.writes, [{ path: "consents/abc-def/" + CLIENT, value: YES }]);
-  assert.strictEqual(page.s.consentInPool, false);
+  assert.strictEqual(page.s.consentInPool, "");
   assert.ok(!("consent" in page.run("poolRow('Room 1')")));
 });
 
@@ -524,7 +651,7 @@ test("refused by the node (rules older than it): into the pool row, as before �
     { path: "consents/abc-def/" + CLIENT, value: YES },
     { path: "sessions/abc-def/pool/" + CLIENT + "/consent", value: YES }
   ]);
-  assert.strictEqual(page.s.consentInPool, true);
+  assert.strictEqual(page.s.consentInPool, "abc-def", "the session whose record went into the pool row");
   /* …and every later pool write (the safety net) keeps carrying it. */
   assert.deepStrictEqual(page.run("poolRow('Room 1')").consent, YES);
 });
@@ -533,8 +660,8 @@ test("the join calls it once, after the pool row; poolRow() adds the record only
   const wire = extractFn(SCRIPT, "_joinParticipantWireUp");
   assert.match(wire, /refMyPool\.set\(poolRow\(resumeRoom\)\);\n\s*writeConsentRecord\(\);/);
   assert.strictEqual(wire.split("writeConsentRecord()").length - 1, 1);
-  assert.match(SCRIPT, /\nlet consentInPool = false;\n/);
-  assert.match(extractFn(SCRIPT, "poolRow"), /if \(consentInPool\) row\.consent = myConsent;/);
+  assert.match(SCRIPT, /\nlet consentInPool = "";[^\n]*\n/);
+  assert.match(extractFn(SCRIPT, "poolRow"), /if \(consentInPool === sessionNum\) row\.consent = myConsent;/);
   assert.doesNotMatch(extractFn(SCRIPT, "poolRow"), /consent: myConsent/);
 });
 
@@ -581,6 +708,16 @@ test("the fallback to the pool row is signalled once per session, with no person
   await page.run("writeConsentRecord()");
   await page.run("writeConsentRecord()");
   assert.deepStrictEqual(signals, [["consent-record-fallback", { code: "PERMISSION_DENIED" }]]);
+  /* Keyed to the SESSION, not the page: the flag names the session whose
+     record went into the pool row, so a second session in the same page gets
+     its own signal — and its pool row is judged afresh. */
+  page.s.sessionNum = "bbb-222";
+  assert.ok(!("consent" in page.run("poolRow(null)")), "session A's fallback leaks into session B's pool row");
+  await page.run("writeConsentRecord()");
+  assert.deepStrictEqual(signals.map((x) => x[0]), ["consent-record-fallback", "consent-record-fallback"]);
+  assert.strictEqual(page.s.consentInPool, "bbb-222");
+  assert.deepStrictEqual(page.run("poolRow(null)").consent, YES);
+  assert.strictEqual(page.writes[page.writes.length - 2].path, "consents/bbb-222/" + CLIENT);
   const ok = joinPage();
   const none = [];
   ok.s.CanamedTelemetry = { record: (k) => none.push(k) };
@@ -591,7 +728,7 @@ test("the fallback to the pool row is signalled once per session, with no person
   broken.s.CanamedTelemetry = { record: () => { throw new Error("buffer full"); } };
   await broken.run("writeConsentRecord()");
   assert.strictEqual(broken.writes.length, 2);
-  assert.strictEqual(broken.s.consentInPool, true);
+  assert.strictEqual(broken.s.consentInPool, "abc-def");
 });
 
 test("the participant's own data export (Art. 15) includes the record from its new node", () => {

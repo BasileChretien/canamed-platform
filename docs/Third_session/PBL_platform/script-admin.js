@@ -462,6 +462,25 @@ function checkCallAlerts() {
 }
 
 let refConsents = null;
+/* The collection read was refused (tests/consent-record.test.js): by rights,
+   or by deployed rules that predate consents/? Our own bound id's record is
+   readable under the new rules, refused under the old. */
+function consentRefused() {
+  const uid = currentUser && currentUser.uid;
+  window._consentRefusal = "unknown";
+  return Promise.all([db.ref(sPath("clientMapping/" + clientId)).once("value"),
+    db.ref(sPath("creatorUid")).once("value")]).then(([m, c]) => {
+    if (!uid || m.val() !== uid) return;
+    return db.ref(consentBasePath(sessionNum) + "/" + clientId).once("value").then(() => {
+      window._consentRefusal = (c.val() !== uid && !window._adminProof) ? "legacy" : "rights";
+    }, e => {
+      if (!/permission/i.test(String(e && (e.code || e.message)))) return;
+      window._consentRefusal = "rules";
+      window._consentByCid = {};
+      toast("This site's database rules are behind the app: consent is read from the session records.");
+    });
+  }).catch(() => {});
+}
 function startAdmin() {
   // Reset the sticky-presence view (otherwise an admin re-entering the
   // dashboard after switching sessions would see students from the
@@ -488,7 +507,7 @@ function startAdmin() {
   if (refConsents) refConsents.off();
   refConsents = db.ref(consentBasePath(sessionNum));
   refConsents.on("value", function (snap) { window._consentByCid = snap.val() || {}; },
-    function () { window._consentByCid = false; });
+    function () { window._consentByCid = false; consentRefused(); });
   refTeams = db.ref(sPath("teamsLink"));
   refQuiz = db.ref(sPath("questionnaireLink"));
   refPreQuiz = db.ref(sPath("preQuestionnaireLink"));
@@ -2138,16 +2157,19 @@ function backToDashboard() {
    = refused): wait for them, and ask before an archive without them. */
 function consentRecordsForArchive() {
   const recs = window._consentByCid;
-  if (recs === null) { alert("Consent records are still loading: try again in a moment."); return false; }
-  return recs !== false || confirm("The consent records could not be read: this archive will hold " +
-    "only consent recorded in pool rows. Reload and sign in again to include them. Continue anyway?");
+  if (recs === null) { toast("Consent records are still loading: try again in a moment."); return Promise.resolve(false); }
+  return recs !== false ? Promise.resolve(true) : canamedConfirm({
+    title: "Consent records could not be read",
+    message: "This archive will hold only consent recorded in pool rows. Continue anyway?",
+    okLabel: "Continue without them", danger: true
+  });
 }
-function closeSession() {
+function closeSession(checked) {
   if (!sessionNum || !db) {
     alert("No session loaded — nothing to close.");
     return;
   }
-  if (!consentRecordsForArchive()) return;
+  if (checked !== true) return void consentRecordsForArchive().then(ok => { if (ok) closeSession(true); });
   const btn = el("admin-close-btn");
   const orig = btn && btn.textContent;
   const resetBtn = (text) => {

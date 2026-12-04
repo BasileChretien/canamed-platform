@@ -339,7 +339,7 @@ test("the pieces of the harness are the ones the page runs", () => {
   assert.strictEqual(wire.split("writeConsentRecord();").length - 1, 1);
   assert.match(extractFn(SCRIPT, "writeConsentRecord"),
     /db\.ref\(consentBasePath\(sessionNum\) \+ "\/" \+ clientId\)\.set\(myConsent\)/);
-  assert.match(extractFn(SCRIPT, "poolRow"), /if \(consentInPool\) row\.consent = myConsent;/);
+  assert.match(extractFn(SCRIPT, "poolRow"), /if \(consentInPool === sessionNum\) row\.consent = myConsent;/);
   /* The two saves the harness models, and the call that enters a session. */
   assert.match(SCRIPT, /if \(!asAdmin\) saveResume\(roomName\);/,
     "enterRoom() no longer saves the join data; place() models that save");

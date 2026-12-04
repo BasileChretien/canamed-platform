@@ -423,3 +423,187 @@ test("the real join: the record goes to its own node, the waiting list and the r
   await ann.ctx.close();
   await ben.ctx.close();
 });
+
+/* ── Deployed rules that predate consents/ ─────────────────────────────────
+   Hosting ships before the rules (firebase-deploy.yml: rules best-effort), so
+   a facilitator can run this client against rules with no consents/ node:
+   the root `.read: false` refuses everyone, every participant's record fell
+   back to the pool row, and the pool rows are the whole truth. The dashboard
+   tells that from "this account may not read them" by probing its OWN bound
+   client id's record (consentRefused(), script-admin.js): readable (null)
+   under the new rules, refused under the old. These tests load the BASE rule
+   set — the emulator's own rules less `consents` — for their duration and
+   put the full set back in `finally`. The suite runs with one worker, so no
+   other test sees the swap. */
+const fsNode = require("node:fs");
+const pathNode = require("node:path");
+const EMU_RULES_FILE = pathNode.join(__dirname, "..", "..", "docs", "Third_session", "PBL_platform", "database.rules.emulator.json");
+async function putRules(text) {
+  const res = await fetch(EMU_DB_REST + "/.settings/rules.json?ns=" + EMU_NS, {
+    method: "PUT", headers: { Authorization: "Bearer owner", "Content-Type": "application/json" }, body: text
+  });
+  if (!res.ok) throw new Error("putRules -> HTTP " + res.status + " " + (await res.text()));
+}
+async function withBaseRules(fn) {
+  const full = fsNode.readFileSync(EMU_RULES_FILE, "utf8");
+  const base = JSON.parse(full);
+  expect(base.rules.consents, "fixture: the loaded rules have the node").toBeTruthy();
+  delete base.rules.consents;
+  await putRules(JSON.stringify(base));
+  try { return await fn(); } finally { await putRules(full); }
+}
+
+for (const [tree, baseOf, , consentsOf] of TREES) {
+  test(`rules: ${tree} — the probe: our own bound id's record is readable under the new rules, refused under the base ones`, async ({ page, browser }) => {
+    test.setTimeout(120_000);
+    const id = uniq("consent-probe-");
+    const base = baseOf(id), recs = consentsOf(id);
+    const creatorUid = await signedInUid(page);
+    expect(await tryWrite(page, `${base}/creatorUid`, creatorUid)).toBe("ALLOWED");
+    const fac = await someone(browser);   // bound, a member, no right to the collection
+    expect(fac.uid).not.toBe(creatorUid);
+    const cF = "cfac" + fac.uid.slice(0, 12).toLowerCase();
+    await joins(fac, base, cF, "Fay");
+
+    /* New rules: the collection is refused, our own (empty) record is not. */
+    expectReadDenied(await tryRead(fac.page, recs), "new rules: the collection");
+    const own = await tryRead(fac.page, `${recs}/${cF}`);
+    expect(own.ok, "new rules: our own bound id's record is readable even when absent").toBe(true);
+    expect(own.val).toBeNull();
+    /* An id bound to somebody else is refused under the new rules too — which
+       is why the client probes only an id it has checked is bound to it. */
+    expectReadDenied(await tryRead(fac.page, `${recs}/cnobodyboundthis`), "new rules: an id not ours");
+
+    await withBaseRules(async () => {
+      expectReadDenied(await tryRead(fac.page, recs), "base rules: the collection");
+      expectReadDenied(await tryRead(fac.page, `${recs}/${cF}`), "base rules: our own id's record");
+      expectDenied(await tryWrite(fac.page, `${recs}/${cF}`, record()), "base rules: the record write");
+      expect(await tryWrite(fac.page, `${base}/pool/${cF}/consent`, record()),
+        "base rules: the pool row takes the record, as before").toBe("ALLOWED");
+    });
+    expect((await tryRead(fac.page, `${recs}/${cF}`)).ok, "the full rules are back").toBe(true);
+    await fac.ctx.close();
+  });
+}
+
+/* The dashboard's export, from a real page, with the file it hands the
+   browser and the toasts it shows observed. admin-tools.js keeps its own
+   download() inside its closure, so the Blob is caught where it becomes a
+   URL, and the anchor's click (the save) is swallowed. admin-tools.js is
+   lazy: loaded first. */
+async function exportFromDashboard(page) {
+  return page.evaluate(async () => {
+    await window.CanamedLoader.ensureAdminTools();
+    const out = { downloads: [], toasts: [] };
+    const blobs = [];
+    URL.createObjectURL = (b) => { blobs.push(b); return "blob:observed"; };
+    URL.revokeObjectURL = () => {};
+    const names = [];
+    HTMLAnchorElement.prototype.click = function () { names.push(this.download); };
+    // @ts-ignore — script.js global, replaced for observation only
+    window.toast = (m) => out.toasts.push(String(m));
+    window.generateResearchExport();
+    for (let i = 0; i < blobs.length; i++) out.downloads.push({ name: names[i], text: await blobs[i].text() });
+    return out;
+  });
+}
+
+async function createThroughForm(page, label, pass) {
+  page.on("dialog", d => { try { d.accept(); } catch (_) {} });
+  await installModalAutoAccept(page);
+  await page.goto("/");
+  await page.locator("#splash-go-create").click();
+  await page.locator("#splash-create-name").fill("Emu Fac");
+  await page.locator("#splash-create-label").fill(label);
+  await page.locator("#splash-create-pass").fill(pass);
+  await page.locator("#splash-create-submit").click();
+  const codeNode = page.locator("#splash-shown-code");
+  await expect(codeNode).toHaveText(/^[A-Z0-9]{3}-[A-Z0-9]{3}$/i, { timeout: 20_000 });
+  return (await codeNode.textContent()).trim();
+}
+
+test("BASE rules (no consents/): the join falls back to the pool row, and the facilitator's export includes the participant", async ({ page, browser }) => {
+  test.setTimeout(180_000);
+  await withBaseRules(async () => {
+    const code = await createThroughForm(page, "consent-base-rules", "emu-pw-long-enough-Base1");
+    await page.locator("#splash-go-admin").click();
+    await expect(page.locator("#admin-app")).toBeVisible({ timeout: 15_000 });
+    // @ts-ignore — script.js bindings
+    const base = await page.evaluate(() => sPath(""));
+
+    const ann = await joinThroughLobby(browser, code, "Ann Basefall", true);
+    await expect.poll(async () => ((await dbReadAsOwner(`${base}/pool/${ann.cid}`)) || {}).consent,
+      { message: "the refused record must fall back to the pool row", timeout: 15_000 }).toBeTruthy();
+    expect((await dbReadAsOwner(`${base}/pool/${ann.cid}`)).consent.research).toBe(true);
+    expect(await ann.page.evaluate(() => {
+      // @ts-ignore — telemetry global
+      return window.CanamedTelemetry.getErrors().filter((e) => e.kind === "consent-record-fallback").length;
+    }), "one fallback signal").toBe(1);
+
+    /* The dashboard knows why the collection was refused. */
+    await expect.poll(() => page.evaluate(() => window._consentRefusal),
+      { message: "the probe says: rules behind", timeout: 15_000 }).toBe("rules");
+    expect(await page.evaluate(() => window._consentByCid)).toEqual({});
+    await expect(page.locator("#prestart-count")).toHaveText(/1/, { timeout: 15_000 });
+    /* The research rows are the people present in a room: start, and wait for
+       Ann's presence to land in hers. */
+    await page.locator("#start-session-btn").click();
+    await expect(ann.page.locator("#app")).toBeVisible({ timeout: 20_000 });
+    await expect.poll(async () => {
+      const rooms = (await dbReadAsOwner(`${base}/rooms`)) || {};
+      return Object.values(rooms).some((r) => r && r.presence && r.presence[ann.cid]);
+    }, { message: "Ann's presence in her room", timeout: 20_000 }).toBe(true);
+    await expect.poll(() => page.evaluate((cid) => {
+      // @ts-ignore — script.js global
+      return Object.values(allRooms || {}).some((r) => r && r.presence && r.presence[cid]);
+    }, ann.cid), { message: "the dashboard sees her there", timeout: 20_000 }).toBe(true);
+
+    const out = await exportFromDashboard(page);
+    expect(out.downloads.length, "one research bundle: " + out.toasts.join(" | ")).toBe(1);
+    expect(out.downloads[0].name).toMatch(/_research_export.json$/);
+    const bundle = JSON.parse(out.downloads[0].text);
+    expect(bundle.participants.map((p) => p.name), "the participant is in it, from the pool row").toContain("Ann Basefall");
+    await ann.ctx.close();
+  });
+});
+
+test("a session from before adminSecrets: a co-facilitator's export is blocked, and told it needs the operator's script", async ({ page, browser }) => {
+  test.setTimeout(180_000);
+  const pass = "emu-pw-long-enough-Legacy1";
+  const code = await createThroughForm(page, "consent-legacy", pass);
+  const lower = code.toLowerCase();
+  const base = "sessions/" + lower;
+  /* Make it a session from before adminSecrets: the verifiable hash sits in
+     adminPasswordHash (where legacyVerify() reads it) and no real hash exists,
+     so a password login can write no proof. Owner writes: no client can. */
+  const real = await dbReadAsOwner(`adminSecrets/${lower}/hash`);
+  expect(real, "fixture: the create form wrote a real hash").toBeTruthy();
+  await seedAsOwner(`${base}/adminPasswordHash`, real);
+  await seedAsOwner(`adminSecrets/${lower}/hash`, null);
+
+  const ann = await joinThroughLobby(browser, code, "Ann Legacy", true);
+  await expect.poll(() => dbReadAsOwner(`consents/${lower}/${ann.cid}`), { timeout: 15_000 }).not.toBeNull();
+
+  const dee = await someone(browser);
+  await installModalAutoAccept(dee.page);
+  await dee.page.goto("/");
+  await dee.page.locator("#splash-code").fill(code);
+  await dee.page.locator("#splash-enter").click();
+  await expect(dee.page.locator("#name-input")).toBeVisible({ timeout: 15_000 });
+  await dee.page.locator("#name-input").fill("Dee Cofac");
+  await dee.page.locator("#admin-toggle").click();
+  await dee.page.locator("#admin-pass-input").fill(pass);
+  await dee.page.locator("#join-admin-btn").click();
+  await expect(dee.page.locator("#admin-app")).toBeVisible({ timeout: 20_000 });
+  expect(await dbReadAsOwner(`adminSecrets/${lower}/proof/${dee.uid}`), "no proof could be written").toBeNull();
+  expect(await dbReadAsOwner(`${base}/creatorUid`)).not.toBe(dee.uid);
+
+  await expect.poll(() => dee.page.evaluate(() => window._consentRefusal),
+    { message: "the probe says: this account may not read them, legacy session", timeout: 15_000 }).toBe("legacy");
+  expect(await dee.page.evaluate(() => window._consentByCid), "still blocked").toBe(false);
+  const out = await exportFromDashboard(dee.page);
+  expect(out.downloads, "a bundle was built on pool rows alone").toEqual([]);
+  expect(out.toasts.join(" | ")).toMatch(/cannot be read from the dashboard: the research export has to be produced by the operator's export script/);
+  await ann.ctx.close();
+  await dee.ctx.close();
+});

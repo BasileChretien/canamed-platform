@@ -2163,7 +2163,7 @@ function verifyAdminPassword(pass) {
   return hashPassword(pass, sessionNum).then(candidate => {
     if (useAdminSecrets() && currentUser && currentUser.uid) {
       return db.ref(adminSecretPath(sessionNum, "proof/" + currentUser.uid)).set(candidate)
-        .then(() => "ok")
+        .then(() => { window._adminProof = true; return "ok"; })
         .catch(() => legacyVerify());   // denied: wrong pw OR pre-adminSecrets session
     }
     return legacyVerify();
@@ -2203,11 +2203,12 @@ function linkId() {
   return sessionPurpose !== "teaching" && typeof stableId === "string" && stableId;
 }
 /* The pool row (everyone reads it). A teaching session's has no year, English
-   level or linkage id; the consent record only if its node refused it. */
-let consentInPool = false;
+   level or linkage id; the consent record only if its node refused it in
+   this session. */
+let consentInPool = "";
 function poolRow(room) {
   const row = { name: myName, university: myUniversity, at: serverNow(), room: room };
-  if (consentInPool) row.consent = myConsent;
+  if (consentInPool === sessionNum) row.consent = myConsent;
   return sessionPurpose === "teaching" ? row
     : Object.assign(row, { year: myYear, english: myEnglish, stableId: stableId });
 }
@@ -3721,8 +3722,8 @@ function writeRoster() {
 function writeConsentRecord() {
   if (!myConsent) return Promise.resolve();
   return db.ref(consentBasePath(sessionNum) + "/" + clientId).set(myConsent).catch(e => {
-    try { consentInPool || CanamedTelemetry.record("consent-record-fallback", { code: String(e && e.code) }); } catch (_) {}
-    consentInPool = true;
+    try { consentInPool === sessionNum || CanamedTelemetry.record("consent-record-fallback", { code: String(e && e.code) }); } catch (_) {}
+    consentInPool = sessionNum;
     return refMyPool.child("consent").set(myConsent).catch(() => {});
   });
 }
