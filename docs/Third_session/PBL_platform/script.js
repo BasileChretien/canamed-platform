@@ -3742,9 +3742,7 @@ function _joinParticipantWireUp() {
 
   refRoomCount.on("value", snap => {
     roomCount = snap.val() || 4;
-    // The leaderboard iterates roomNames(roomCount); a late/changed room count
-    // must refresh it so a new room's score can show live (not only after the
-    // next score write). No-op if the board isn't mounted yet.
+    // a changed room count re-watches the board (tests/participant-reads-narrow.test.js)
     if (lbSubs.length) watchLeaderboard();
     else if (typeof renderLeaderboard === "function") { try { renderLeaderboard(); } catch (_) {} }
   });
@@ -3865,6 +3863,7 @@ function _testRef(which) {
   if (!db || !sessionNum || !myRoom || !clientId) return null;
   return db.ref(sPath("rooms/" + myRoom + "/tests/" + clientId + "/" + which));
 }
+
 
 function _tFmt(key, vars) {
   let s = (typeof window.t === "function") ? window.t(key) : key;
@@ -5765,8 +5764,7 @@ function joinSuperAdmin() {
           });
       });
     })
-    // The proof the rules know a facilitator by, as a password login writes it.
-    .then(() => useAdminSecrets() &&
+    .then(() => useAdminSecrets() && currentUser && currentUser.uid &&
       db.ref(adminSecretPath(sessionNum, "proof/" + currentUser.uid)).set(newHash).catch(() => {}))
     .then(() => {
     joined = true;
@@ -8393,12 +8391,11 @@ function buildDecision(d, srSink) {
 let _lbPrevTotals = null;
 let _lbPrevTogether = null;
 
-/* The board's reads, field by field: `rooms` whole would carry every room's
-   tests and survey (tests/participant-reads-narrow.test.js). */
 function watchLeaderboard() {
   unwatchLeaderboard();
-  allRooms = {};
-  roomNames(roomCount).forEach(r => {
+  const names = roomNames(roomCount).concat(myRoom ? [myRoom] : []).filter((r, i, a) => a.indexOf(r) === i);
+  allRooms = Object.fromEntries(names.map(r => [r, allRooms[r] || {}]));
+  names.forEach(r => {
     ["score", "teamName"].concat(r === myRoom ? ["votes", "stage", "stageAt"] : []).forEach(f => {
       const ref = db.ref(sPath("rooms/" + r + "/" + f));
       let retried = false;
@@ -8423,10 +8420,7 @@ function unwatchLeaderboard() {
 function lbSet(r, f, v) {
   const room = Object.assign({}, allRooms[r]);
   if (v == null) delete room[f]; else room[f] = v;
-  const next = Object.assign({}, allRooms);
-  if (Object.keys(room).length) next[r] = room; else delete next[r];
-  allRooms = next;
-  // one paint per burst, so the first values do not each pulse as a gain
+  allRooms = Object.assign({}, allRooms, { [r]: room });
   if (!lbTimer) lbTimer = setTimeout(() => { lbTimer = 0; renderLeaderboard(); }, 120);
 }
 /* the live leaderboard - a cooperative shared goal first, then a gentle ranking
@@ -8434,11 +8428,7 @@ function lbSet(r, f, v) {
 function renderLeaderboard() {
   const box = el("leaderboard");
   if (!box) return;
-  // Graceful degradation (2026-06-23): the cross-room reads (watchLeaderboard /
-  // refRooms → allRooms) can be empty or lagging — a denied/raced all-rooms read,
-  // or a slow first paint. The student's OWN team total is always known locally
-  // (roomScore), so seed it into the view so the board never shows a false
-  // "No points yet" while this room is actively scoring. Never mutates allRooms.
+  // The own room's live roomScore seeds a lagging view (tests/leaderboard-resilience.test.js).
   const view = Object.assign({}, allRooms);
   if (myRoom && !isRoomAdmin) {
     const own = view[myRoom] ? Object.assign({}, view[myRoom]) : {};

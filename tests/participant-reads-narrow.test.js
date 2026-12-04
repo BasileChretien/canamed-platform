@@ -179,7 +179,8 @@ test("takehome: downloadMyRoomAnswers goes through readTakeawayRoom", () => {
 });
 
 /* Crude brace-matched extraction, as in tests/leaderboard-resilience.test.js. */
-function fnSource(name) {
+function fnSource(name) { return fnSourceIn(SCRIPT, name); }
+function fnSourceIn(SCRIPT, name) {
   const at = SCRIPT.indexOf("function " + name + "(");
   assert.ok(at >= 0, "function " + name + " must exist");
   let depth = 0, started = false;
@@ -191,18 +192,43 @@ function fnSource(name) {
   throw new Error("unterminated " + name);
 }
 
-function leaderboardCtx(myRoom) {
-  const db = fakeDb(TREE);
+function leaderboardCtx(myRoom, opts) {
+  const o = opts || {};
+  const db = o.db || fakeDb(TREE);
   const ctx = vm.createContext({
-    db, roomNames, roomCount: 2, myRoom, sPath: (p) => S + "/" + p, console,
-    renders: 0, timers: [],
+    db, roomNames, roomCount: o.roomCount || 2, myRoom, sPath: (p) => S + "/" + p, console,
+    renders: 0, timers: [], Object,
     setTimeout: (fn) => { ctx.timers.push(fn); return ctx.timers.length; },
   });
   vm.runInContext(
     "var allRooms = {}, lbSubs = [], lbTimer = 0;\n" +
-    "function renderLeaderboard() { renders++; }\n" +
+    (o.render || "function renderLeaderboard() { renders++; }") + "\n" +
     ["watchLeaderboard", "unwatchLeaderboard", "lbSet"].map(fnSource).join("\n"), ctx);
   return { db, ctx };
+}
+
+/* A fake RTDB whose listeners fire only when told to: what a re-subscription
+   looks like over the network, where the new listeners' first values arrive
+   some time after .on(). */
+function asyncDb(tree) {
+  const subs = [];
+  const at = (p) => p.split("/").reduce((n, k) => (n && typeof n === "object" ? n[k] : undefined), tree);
+  return {
+    subs,
+    deliver() {
+      subs.filter((x) => x.live && !x.fired).forEach((x) => {
+        x.fired = true;
+        const v = at(x.p);
+        x.cb({ val: () => (v === undefined ? null : v) });
+      });
+    },
+    ref(p) {
+      return {
+        on(ev, cb) { subs.push({ p, cb, live: true, fired: false }); return cb; },
+        off(ev, cb) { subs.forEach((x) => { if (x.p === p && x.cb === cb) x.live = false; }); },
+      };
+    },
+  };
 }
 
 test("leaderboard: per-room score and teamName, plus the own room's debrief fields", () => {
@@ -238,10 +264,73 @@ test("leaderboard: teardown detaches exactly what it attached", () => {
   assert.strictEqual(vm.runInContext("lbSubs.length", ctx), 0);
 });
 
-test("leaderboard: a value going away removes the field, and an empty room the entry", () => {
+test("leaderboard: a value going away removes the field; the watched room keeps its entry", () => {
   const { ctx } = leaderboardCtx("room1");
   vm.runInContext("allRooms = { room3: { teamName: 'x' } }; lbSet('room3', 'teamName', null)", ctx);
-  assert.deepStrictEqual(JSON.parse(JSON.stringify(vm.runInContext("allRooms", ctx))), {});
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(vm.runInContext("allRooms", ctx))), { room3: {} });
+});
+
+/* Review of #507, point 3: every consumer of allRooms that filters on
+   `allRooms[r] != null` (takehome.js _bookletTeamData) must still list a room
+   of the session that has participants but no points and no team name yet,
+   at 0, as the whole-rooms snapshot did (that room had presence, so it
+   existed). The other consumers (renderLeaderboard, the score toasts' cohort
+   total, renderStudentDebrief) read `allRooms[r] || {}` or the own room, which
+   an empty entry satisfies the same way. */
+test("leaderboard: every watched room has an entry, even with no score and no team name", () => {
+  const tree = { sessions: { ABC123: { rooms: { room1: room(1), room2: { presence: { [PEER]: { name: "Peer" } } } } } } };
+  const { ctx } = leaderboardCtx("room1", { db: fakeDb(tree) });
+  vm.runInContext("watchLeaderboard()", ctx);
+  const all = JSON.parse(JSON.stringify(vm.runInContext("allRooms", ctx)));
+  assert.deepStrictEqual(all.room2, {}, "a room with only presence is listed, empty");
+
+  const book = vm.createContext({ allRooms: all, roomNames, roomCount: 2, myRoom: "room1",
+    roomScore: {}, teamName: "", scoreTotal: (d) => ((d && d.score && d.score.auto) ? 10 : 0),
+    scoreEventMeta: () => null, window: {} });
+  vm.runInContext(fnSourceIn(read("takehome.js"), "_bookletTeamData"), book);
+  const cohort = vm.runInContext("_bookletTeamData().cohort", book);
+  assert.strictEqual(cohort.length, 2, "both rooms of the session are in the booklet's cohort");
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(cohort.find((c) => c.label === "room2"))),
+    { label: "room2", score: 0, you: false });
+});
+
+/* Review of #507, point 1: a facilitator may lower roomCount while students
+   sit in a higher room (or a resume lands in one); the own room is watched
+   anyway, so renderStudentDebrief() finds allRooms[myRoom] at session end. */
+test("leaderboard: the own room is watched even when roomCount no longer names it", () => {
+  const tree = { sessions: { ABC123: { rooms: { room1: room(1), room2: room(2) } } } };
+  const { db, ctx } = leaderboardCtx("room2", { db: fakeDb(tree), roomCount: 1 });
+  vm.runInContext("watchLeaderboard()", ctx);
+  assert.ok(db.reads.includes(S + "/rooms/room2/votes"));
+  const own = JSON.parse(JSON.stringify(vm.runInContext("allRooms.room2", ctx)));
+  assert.deepStrictEqual(own.votes, tree.sessions.ABC123.rooms.room2.votes);
+  assert.strictEqual(own.stage, 2);
+  assert.strictEqual(own.stageAt, 1000);
+});
+
+/* Review of #507, point 5: a roomCount change re-watches. Resetting allRooms
+   first painted every room at 0 until the new listeners delivered, and the
+   returning values then pulsed as gains. The stand-in renderLeaderboard below
+   applies the real board's bump rule (a row pulses when its total went up
+   since the last paint). */
+test("leaderboard: re-watching keeps the previous values, so no row pulses as a gain", () => {
+  const tree = { sessions: { ABC123: { rooms: { room1: room(1), room2: room(2) } } } };
+  const db = asyncDb(tree);
+  const render = "var prev = null, bumped = [];\n" +
+    "function renderLeaderboard() { renders++; const now = {};\n" +
+    "  roomNames(roomCount).forEach(r => { const s = (allRooms[r] || {}).score; now[r] = s && s.auto ? Object.keys(s.auto).length : 0; });\n" +
+    "  if (prev) Object.keys(now).forEach(r => { if (prev[r] != null && now[r] > prev[r]) bumped.push(r); });\n" +
+    "  prev = now; }";
+  const { ctx } = leaderboardCtx("room1", { db, render });
+  vm.runInContext("watchLeaderboard()", ctx);
+  db.deliver();
+  vm.runInContext("renderLeaderboard()", ctx);           // the board as it stands
+  vm.runInContext("watchLeaderboard()", ctx);             // roomCount changed: re-watch
+  vm.runInContext("renderLeaderboard()", ctx);           // a paint before the new values land
+  db.deliver();
+  vm.runInContext("renderLeaderboard()", ctx);
+  assert.deepStrictEqual(Array.from(vm.runInContext("bumped", ctx)), [], "no row pulsed");
+  assert.strictEqual(db.subs.filter((x) => x.live).length, 7, "the first listeners were detached");
 });
 
 test("leaderboard: a refused read is logged, painted and retried once", () => {
@@ -277,4 +366,31 @@ test("no participant-side file reads `rooms` or `rooms/<room>` whole", () => {
     for (const re of WHOLE) if (re.test(src)) hits.push(f + ": " + re);
   }
   assert.deepStrictEqual(hits, []);
+});
+
+/* Review of #507, point 4: roomSlotBuckets() (script.js) falls back to
+   rooms/<r>/<LEGACY_SLOT_KEY[type]> for a slot's revealed/hypotheses state,
+   and for a branched slot that key is `moduleBranched`. readTakeawayRoom()
+   does not read rooms/<r>/moduleBranched, deliberately: NOTHING CAN WRITE IT.
+   The rules declare no `moduleBranched` child under rooms/$roomId and grant no
+   write above it, so every client write there is refused (the only
+   `moduleBranched` the client writes is answers/moduleBranched, which the
+   take-away reads with `answers`; branched-render.js's "moduleBranched" is an
+   answers bucket key, routed to answers/sections/<slot>). The owner-bypass
+   ops scripts write nothing under a room. So the fallback always reads
+   undefined, and leaving the child out changes nothing.
+   Pinned: the day the rules declare a writable rooms/$roomId/moduleBranched,
+   or a client path addresses one, this fails until it joins the read list. */
+test("takehome: rooms/<r>/moduleBranched has no writer, so the take-away need not read it", () => {
+  const RULES = JSON.parse(read("database.rules.json")).rules;
+  const rooms = [RULES.sessions.$sessionId.rooms.$roomId, RULES.orgs.$orgSlug.sessions.$sessionId.rooms.$roomId];
+  const list = vm.runInContext(read("takehome.js").match(/const TAKEAWAY_CHILDREN = (\[[^\]]*\]);/)[1], vm.createContext({}));
+  for (const r of rooms) {
+    if (r.moduleBranched) assert.ok(list.includes("moduleBranched"), "rooms/$roomId/moduleBranched is declared: read it");
+    assert.strictEqual(r[".write"], undefined, "a write grant on the room would cover moduleBranched");
+  }
+  for (const f of PARTICIPANT_FILES.concat([...ADMIN_ONLY])) {
+    assert.doesNotMatch(read(f), /["'`/]moduleBranched\/(?:revealed|hypotheses|phase|triage|roleAssign)|\+\s*["']\/moduleBranched["']/,
+      f + " addresses rooms/<r>/moduleBranched: add it to TAKEAWAY_CHILDREN");
+  }
 });
