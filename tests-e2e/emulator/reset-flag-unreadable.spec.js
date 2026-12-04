@@ -41,6 +41,11 @@
  * a dead listener would give. Seeding is done as the emulator owner; no
  * verdict is settled with the owner token.
  *
+ * SINCE 2026-12 the old node is not even readable by a member who is not a
+ * facilitator (the session read became the facilitators'), so the watcher's
+ * listener is refused outright; the liveness control is a facilitator's
+ * listener instead.
+ *
  * NOT CLOSED HERE, and said so rather than implied: a code that leaked BEFORE
  * this change stays valid while its session is open — the record is still
  * write-once, and a successful reset does not issue a new one.
@@ -200,8 +205,18 @@ for (const tree of ["default", "org"]) {
        "no" above means nothing was written there, not that nobody was
        listening. (And it is why a leftover in that node matters: a member
        reads it.) */
-    await expect.poll(() => codeSeen(stranger.page, oldNode(loc)),
-      "the watcher's listener is live: it delivers what the owner seeded in the old node").toBe(K);
+    /* Since 2026-12 a member who is not a facilitator cannot read the old node
+       at all: the session read is the facilitators', and `_superadminReset`
+       has no read of its own (tests/session-read-scope.test.js). So the
+       watcher's listener was REFUSED at step 1 and has delivered nothing; the
+       control moves to a reader who may: the creator, as a member, is handed
+       the seeded code by the same kind of listener. */
+    expect(await stranger.page.evaluate((p) => window.__seen[p], oldNode(loc)),
+      "a member who is not a facilitator is refused the old node outright").toEqual(["LISTEN-DENIED"]);
+    expect(await tryWrite(creator.page, loc.path + "/members/" + creator.uid, { at: Date.now() })).toBe("ALLOWED");
+    await watch(creator.page, oldNode(loc));
+    await expect.poll(() => codeSeen(creator.page, oldNode(loc)),
+      "the path is live: a facilitator's listener delivers what the owner seeded in the old node").toBe(K);
     await step("10. an old-style flag naming the stranger sits in the old node: the stranger overwrites the hash", stranger, loc.adminSecretPath + "/hash", HASH_2);
     await step("10. anyone may DELETE what is left in the old node", stranger, oldNode(loc), null);
 
@@ -302,7 +317,9 @@ test("the real client: a facilitator resets a forgotten password, and a member w
      carried a code. BEFORE this change it received the session's recovery code. */
   expect(await codeSeen(watcher.page, oldNode(loc)), "the watcher was handed the recovery code").toBeNull();
   const delivered = await watcher.page.evaluate((p) => window.__seen[p], oldNode(loc));
-  expect(delivered.every((v) => v === null), "every value the watcher received was null: " + JSON.stringify(delivered)).toBe(true);
+  /* Since 2026-12 the listen itself is refused (no member read on the old
+     node: tests/session-read-scope.test.js), so it delivered no value at all. */
+  expect(delivered, "the watcher's listen on the old node is refused and delivers nothing").toEqual(["LISTEN-DENIED"]);
 
   await watcher.ctx.close();
   await fac.ctx.close();
