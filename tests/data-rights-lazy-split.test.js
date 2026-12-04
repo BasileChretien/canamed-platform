@@ -99,5 +99,10 @@ test("the export never uses a native alert(): its errors go to the page's status
   /* (deleteMyAccount still asks through a native confirm(): a separate change.) */
   assert.ok(!/\balert\s*\(/.test(code), "data-rights.js calls a native alert()");
   assert.strictEqual((code.match(/drSay\("data-rights\.err\./g) || []).length, 3);
-  assert.match(code, /toast\(tFallback\(key, en\), null, "loss", CanamedI18n\.langOf\(key\)\)/);
+  /* 8000 ms, not the 3600 ms of a one-line toast: the alert() this replaces
+     stayed until dismissed. And the same (default) look as the failure toast
+     of the loader in script.js, which shows this very message. */
+  assert.match(code, /toast\(tFallback\(key, en\), "", "", CanamedI18n\.langOf\(key\), 8000\)/);
+  assert.match(SCRIPT, /"", "", CanamedI18n\.langOf\("data-rights\.err\.export-failed"\), 8000\);/);
+  assert.match(SCRIPT, /ms \|\| \(sub \? 8000 : 3600\)/);
 });

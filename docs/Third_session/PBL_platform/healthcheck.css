@@ -6,8 +6,7 @@
 
 body {
   background: var(--bg, #faf7f1);
-  /* --ink and --hc-soft flip with the theme; the fixed neutrals do not. */
-  --hc-soft: var(--n-600, #5a6772);
+  /* --ink, --muted and --line* follow the theme; the fixed neutrals do not. */
   color: var(--ink, #1f262d);
   font-family: var(--font-sans, system-ui, -apple-system, "Segoe UI",
     Roboto, sans-serif);
@@ -69,7 +68,7 @@ body {
   list-style: none;
   padding: 0;
   margin: 16px 0 24px;
-  border: 1px solid var(--n-200, #e0d9cb);
+  border: 1px solid var(--line-strong, #e0d9cb);
   border-radius: 10px;
   background: var(--card, #ffffff);
 }
@@ -80,7 +79,7 @@ body {
   justify-content: space-between;
   gap: 16px;
   padding: 14px 18px;
-  border-bottom: 1px solid var(--n-200, #ece6da);
+  border-bottom: 1px solid var(--line, #ece6da);
 }
 
 .hc-row:last-child {
@@ -102,7 +101,7 @@ body {
 
 .hc-detail {
   font-size: 13px;
-  color: var(--hc-soft);
+  color: var(--muted, #4d5b6a);
   line-height: 1.45;
 }
 
@@ -134,8 +133,8 @@ body {
 
 .hc-pill-pending {
   background: var(--n-100, #f1ece0);
-  color: var(--hc-soft);
-  border-color: var(--n-200, #e0d9cb);
+  color: var(--muted, #4d5b6a);
+  border-color: var(--line-strong, #e0d9cb);
 }
 
 .hc-pill-pass {
@@ -193,23 +192,21 @@ body {
 
 .hc-copy-status {
   font-size: 13px;
-  color: var(--hc-soft);
+  color: var(--muted, #4d5b6a);
 }
 
 .hc-foot {
   font-size: 12px;
-  color: var(--hc-soft);
+  color: var(--muted, #4d5b6a);
   margin: 8px 0 0;
 }
 
 /* Dark: by the chosen theme, or by the system when no light theme is chosen
    (the same two selectors tokens.css uses). */
-html[data-theme="dark"] body { --hc-soft: var(--muted, #b3ab99); }
 html[data-theme="dark"] .hc-pill-pass { background: #1a3a25; color: #9fe0b0; border-color: #2e5c3e; }
 html[data-theme="dark"] .hc-pill-fail { background: #3a1a1a; color: #f0a8a8; border-color: #5c2e2e; }
 html[data-theme="dark"] .hc-pill-warn { background: #3a2e16; color: #f0d590; border-color: #5c4a2a; }
 @media (prefers-color-scheme: dark) {
-  html:not([data-theme="light"]):not([data-theme="high-contrast"]) body { --hc-soft: var(--muted, #b3ab99); }
   html:not([data-theme="light"]):not([data-theme="high-contrast"]) .hc-pill-pass { background: #1a3a25; color: #9fe0b0; border-color: #2e5c3e; }
   html:not([data-theme="light"]):not([data-theme="high-contrast"]) .hc-pill-fail { background: #3a1a1a; color: #f0a8a8; border-color: #5c2e2e; }
   html:not([data-theme="light"]):not([data-theme="high-contrast"]) .hc-pill-warn { background: #3a2e16; color: #f0d590; border-color: #5c4a2a; }

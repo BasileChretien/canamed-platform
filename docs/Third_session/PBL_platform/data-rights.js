@@ -50,10 +50,10 @@
  * If the platform is in MODE === "local" (no Firebase), the function
  * walks the LocalDB the same way — useful for E2E + demos.
  */
-/* A toast, not alert(): a native dialog blocks the page and is announced
-   outside the document. role="status"; the string says its own language. */
+/* A toast, not alert(). 8 s: an alert stayed until dismissed, and these are
+   read in a second language. Same look as the loader's own failure toast. */
 function drSay(key, en) {
-  toast(tFallback(key, en), null, "loss", CanamedI18n.langOf(key));
+  toast(tFallback(key, en), "", "", CanamedI18n.langOf(key), 8000);
 }
 
 function downloadMyData() {
