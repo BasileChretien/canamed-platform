@@ -272,7 +272,10 @@ test.describe("LTI completion report", () => {
     await expect.poll(async () => (await stateOf(page)).completion).toBe("failed");
     const s = await stateOf(page);
     expect(s.grant).toHaveLength(0);
-    expect(s.done).toHaveLength(0);
+    /* Kept as "0" (refused), not "1" (reported), so a reload can tell the
+       student again (lti-arrival-status.spec.js). */
+    expect(s.done).toEqual([DONE_PREFIX + code]);
+    expect(await page.evaluate((k) => sessionStorage.getItem(k), DONE_PREFIX + code)).toBe("0");
     await page.evaluate(() => window.ltiReportCompletion());
     await runReporter(page);
     expect(posts).toHaveLength(1);

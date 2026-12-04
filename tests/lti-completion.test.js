@@ -247,11 +247,18 @@ function fnSource(name) {
   return SCRIPT.slice(start, end + 2);
 }
 
-test("script.js asks for a report only with a grant, and at the three moments it can be due", () => {
+test("script.js asks for a report only with a grant or a past outcome, and at the three moments it can be due", () => {
   const hook = fnSource("ltiReportCompletion");
-  assert.match(hook, /sessionStorage\.getItem\(ltiGrantKey\(sessionNum\)\)\) return;/,
-    "no grant for this session: nothing is loaded, nothing is marked");
-  assert.match(hook, /dataset\.ltiCompletion = "pending"/);
+  /* A grant marks the report pending. Without one, only a past outcome kept
+     for this tab (canamed_lti_done:<code>, "1" reported / "0" refused) loads
+     the chunk, so a reload still shows the student how it ended. Neither:
+     nothing is loaded, nothing is marked: a participant who did not come from
+     an LMS never fetches it. */
+  assert.match(hook,
+    /if \(sessionStorage\.getItem\(ltiGrantKey\(sessionNum\)\)\) document\.body\.dataset\.ltiCompletion = "pending";\s*else if \(!sessionStorage\.getItem\("canamed_lti_done:" \+ sessionNum\)\) return;/,
+    "no grant and no past outcome for this session: nothing is loaded, nothing is marked");
+  assert.match(CHUNK, /const LTI_DONE_PREFIX = "canamed_lti_done:";/,
+    "script.js reads the outcome under the key the reporter writes");
   assert.match(hook, /myRoom && l && l\.ensureLtiComplete/,
     "an older cached loader without the method must not throw");
   assert.match(hook, /^\s*try \{[\s\S]*\} catch \(e\) \{\}\s*\}\s*$/m, "it must never throw into its caller");
@@ -301,9 +308,12 @@ function page(o) {
   const requests = [];
   const waits = [];
   const logged = [];
+  const events = [];                       // what lti-status.js is told
   const log = (...a) => { logged.push(a); };
   const sandbox = {
-    window: { CANAMED_LTI_GATEWAY: o.gateway, _test_ltiIdToken: o.hook },
+    window: { CANAMED_LTI_GATEWAY: o.gateway, _test_ltiIdToken: o.hook,
+      CanamedLoader: { ensureLtiStatus: () => Promise.resolve() },
+      CanamedLtiStatus: { show: (ev) => { events.push(ev); } } },
     document: { body: { dataset: {} } },
     sessionStorage: {
       getItem: (k) => (k in store ? store[k] : null),
@@ -332,13 +342,16 @@ function page(o) {
   vm.createContext(sandbox);
   vm.runInContext(CHUNK, sandbox);
   return {
-    sandbox, store, requests, waits, logged,
-    run: () => sandbox.ltiCompleteRun(),
+    sandbox, store, requests, waits, logged, events,
+    run: () => sandbox.ltiCompleteRun().then(flush),
+    retry: () => sandbox.ltiCompleteRetry().then(flush),
     state: () => sandbox.document.body.dataset.ltiCompletion
   };
 }
 
 const answer = (http, status) => ({ http, body: { ok: http === 200, status } });
+/* _ltiUi() hands each event over after the status chunk's loader resolves. */
+const flush = () => new Promise((resolve) => setImmediate(resolve));
 
 test("a finished post-test is reported once, with the contract's body", async () => {
   const p = page();
@@ -401,14 +414,16 @@ test("already reported from this tab: a new grant for the session is dropped uns
   assert.strictEqual(p.state(), "reported");
 });
 
-test("a refusal drops the grant and is not retried", async () => {
+test("a refusal drops the grant, is kept as \"0\" for the tab, and is not retried", async () => {
   for (const http of [400, 401, 403, 413]) {
     const p = page({ answers: [answer(http, "refused")] });
     await p.run();
     assert.strictEqual(p.requests.length, 1, "HTTP " + http);
     assert.ok(!(GRANT_KEY in p.store), "HTTP " + http);
-    assert.ok(!(DONE_KEY in p.store));
+    assert.strictEqual(p.store[DONE_KEY], "0", "HTTP " + http + ": the refusal is remembered, not a report");
     assert.strictEqual(p.state(), "failed");
+    await p.run();
+    assert.strictEqual(p.requests.length, 1, "HTTP " + http + ": nothing is sent without a grant");
   }
 });
 
@@ -554,4 +569,137 @@ test("LOCAL mode sends only through the e2e token hook", async () => {
   const shared = page({ mode: "shared", user: null, hook: () => "e2e-token" });
   await shared.run();
   assert.strictEqual(shared.requests.length, 0);
+});
+
+/* ------------------------------------------------- 5. what the student is told
+ * lti-complete.js tells lti-status.js when a report starts and how it ended;
+ * lti-status.js words it (tests/lti-status.test.js). One "send" per run, one
+ * result per run: the automatic attempts in between are not shown one by one,
+ * so the status does not flicker "not sent" between two tries. */
+
+const kinds = (p) => p.events.map((e) => e.type + (e.kind ? ":" + e.kind : "") +
+  (e.http ? ":" + e.http : "") + (e.done ? ":" + e.done : ""));
+
+test("status: a report is announced as sending, then as its answer", async () => {
+  const p = page();
+  await p.run();
+  assert.deepStrictEqual(kinds(p), ["send", "result:200"]);
+  assert.strictEqual(p.events[1].status, "reported");
+});
+
+test("status: three failed attempts give ONE result, the last answer", async () => {
+  const p = page({ answers: [answer(503, "unavailable"), "network", answer(502, "lms-unavailable")] });
+  await p.run();
+  assert.strictEqual(p.requests.length, 3);
+  assert.deepStrictEqual(kinds(p), ["send", "result:502"]);
+  assert.strictEqual(p.events[1].status, "lms-unavailable");
+});
+
+test("status: a network failure, a failed token and a missing token are told apart", async () => {
+  const net = page({ answers: ["network", "network", "network"] });
+  await net.run();
+  assert.deepStrictEqual(kinds(net), ["send", "result:network"]);
+
+  const html = page({ answers: ["html", "html", "html"] });
+  await html.run();
+  assert.deepStrictEqual(kinds(html), ["send", "result:502"], "a proxy's HTML page is the service, not the network");
+  assert.strictEqual(html.events[1].status, undefined);
+
+  const broken = page({ user: { getIdToken: () => Promise.reject(new Error("auth/internal-error")) } });
+  await broken.run();
+  assert.deepStrictEqual(kinds(broken), ["send", "result:signin"]);
+  assert.strictEqual(broken.requests.length, 0);
+
+  /* No user at all: nothing to retry automatically, but a Retry may work once
+     the sign-in is back, so the run is not settled. */
+  const none = page({ user: null });
+  await none.run();
+  assert.deepStrictEqual(kinds(none), ["send", "result:signin"]);
+  none.sandbox.auth.currentUser = { getIdToken: async () => "late-token" };
+  await none.retry();
+  assert.strictEqual(none.requests.length, 1);
+  assert.strictEqual(none.state(), "reported");
+});
+
+test("status: the gateway switched off is said once the post-test is finished, not before", async () => {
+  const off = page({ gateway: null });
+  await off.run();
+  assert.deepStrictEqual(kinds(off), ["result:off"]);
+  assert.strictEqual(off.requests.length, 0);
+  assert.strictEqual(off.store[GRANT_KEY], "the-grant", "the grant is kept");
+
+  const early = page({ gateway: null, post: { startedAt: 1 } });
+  await early.run();
+  assert.deepStrictEqual(kinds(early), []);
+});
+
+test("status: nothing is said before the post-test is finished, nor outside a room", async () => {
+  for (const o of [{ post: null }, { post: { startedAt: 1, skipped: true } }, { room: null }, { grant: "" }]) {
+    const p = page(o);
+    await p.run();
+    assert.deepStrictEqual(kinds(p), [], JSON.stringify(o));
+  }
+});
+
+test("status: after a reload, a report is shown as sent and never sent again", async () => {
+  /* The tab reported, then reloaded: the grant is gone, "1" is kept. */
+  const p = page({ grant: "", done: true });
+  await p.run();
+  assert.strictEqual(p.requests.length, 0);
+  assert.deepStrictEqual(kinds(p), ["past:1"]);
+  assert.strictEqual(p.state(), "reported");
+});
+
+test("status: after a reload, a refusal is shown again; a new launch's grant clears it", async () => {
+  const p = page({ answers: [answer(401, "refused"), answer(200, "reported")] });
+  await p.run();
+  assert.deepStrictEqual(kinds(p), ["send", "result:401"]);
+
+  /* Reload: the same tab, "0" kept, no grant. */
+  const reloaded = page({ grant: "", answers: [answer(200, "reported")] });
+  reloaded.store[DONE_KEY] = "0";
+  await reloaded.run();
+  assert.deepStrictEqual(kinds(reloaded), ["past:0"]);
+  assert.strictEqual(reloaded.requests.length, 0);
+
+  /* The student opens the activity again and joins: keepLtiGrant() stores the
+     new grant. It is newer than the refusal, so it is used. */
+  reloaded.store[GRANT_KEY] = "new-grant";
+  await reloaded.run();
+  assert.strictEqual(reloaded.requests.length, 1);
+  assert.strictEqual(JSON.parse(reloaded.requests[0].init.body).grant, "new-grant");
+  assert.strictEqual(reloaded.store[DONE_KEY], "1");
+  assert.deepStrictEqual(kinds(reloaded), ["past:0", "send", "result:200"]);
+});
+
+test("status: Retry gives the same load a fresh set of attempts; a refusal is not retried", async () => {
+  const a = answer(409, "not-complete");
+  const p = page({ answers: [a, a, a, answer(200, "reported")] });
+  await p.run();
+  assert.strictEqual(p.requests.length, 3);
+  await p.run();                           // a redraw: the budget is spent
+  assert.strictEqual(p.requests.length, 3);
+  await p.retry();                         // the student's Retry
+  assert.strictEqual(p.requests.length, 4);
+  assert.strictEqual(p.state(), "reported");
+  assert.deepStrictEqual(kinds(p), ["send", "result:409", "send", "result:200"]);
+  await p.retry();                         // and once sent, never again
+  assert.strictEqual(p.requests.length, 4);
+
+  const refused = page({ answers: [answer(403, "refused"), answer(200, "reported")] });
+  await refused.run();
+  await refused.retry();
+  assert.strictEqual(refused.requests.length, 1, "the grant is gone: a Retry has nothing to send");
+});
+
+test("status: the chunk tolerates a page without the status chunk or its loader", async () => {
+  const p = page();
+  delete p.sandbox.window.CanamedLoader;
+  await p.run();
+  assert.strictEqual(p.state(), "reported");
+  const q = page();
+  q.sandbox.window.CanamedLoader = { ensureLtiStatus: () => Promise.reject(new Error("offline")) };
+  await assert.doesNotReject(q.run());
+  assert.strictEqual(q.state(), "reported");
+  assert.deepStrictEqual(q.logged, []);
 });

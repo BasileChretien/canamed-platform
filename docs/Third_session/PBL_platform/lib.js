@@ -794,7 +794,9 @@
   // LMS launch fragment: #lti=<ticket>[&ltig=<grant>], two JWTs nothing here
   // can verify, so every field is an untrusted HINT. One is read only when its
   // type, version and expiry are right and its code is the ?s= one (canonical
-  // form). Returns { present, hint: { role, name } | null, grant }; never throws.
+  // form). Returns { present, hint: { role, name } | null, grant, problem }:
+  // problem is "expired" | "unreadable" when the pass (else the ticket) is
+  // unusable, "" otherwise. Never throws.
   const LTI_FRAGMENT_MAX = 16384;
   const LTI_TOKEN_MAX = 4096;
   const LTI_NAME_MAX = 40;
@@ -833,16 +835,16 @@
     return out.trim();
   }
 
+  // The payload, or the reason it is unusable: "expired" | "unreadable".
   function ltiPayloadFor(token, typ, code, nowMs) {
     const p = ltiPayload(token);
-    if (!p || p.typ !== typ || p.v !== 1) return null;
-    if (typeof p.exp !== "number" || !isFinite(p.exp) || p.exp * 1000 <= nowMs) return null;
-    if (typeof p.code !== "string" || ltiCanonCode(p.code) !== code) return null;
-    return p;
+    if (!p || p.typ !== typ || p.v !== 1 || typeof p.exp !== "number" || !isFinite(p.exp) ||
+      typeof p.code !== "string" || ltiCanonCode(p.code) !== code) return "unreadable";
+    return p.exp * 1000 <= nowMs ? "expired" : p;
   }
 
   function readLtiHandoff(fragment, linkCode, nowMs) {
-    const out = { present: false, hint: null, grant: "" };
+    const out = { present: false, hint: null, grant: "", problem: "" };
     try {
       if (typeof fragment !== "string") return out;
       const parts = fragment.replace(/^#/, "").split("&");
@@ -853,19 +855,22 @@
         if ((key === "lti" || key === "ltig") && !(key in found)) found[key] = part.slice(eq + 1);
       });
       out.present = ("lti" in found) || ("ltig" in found);
-      if (!out.present || fragment.length > LTI_FRAGMENT_MAX) return out;
+      if (!out.present) return out;
+      out.problem = "unreadable";
       const code = (typeof linkCode === "string") ? ltiCanonCode(linkCode) : "";
-      if (!code) return out;
+      if (!code || fragment.length > LTI_FRAGMENT_MAX) return out;
       const now = (typeof nowMs === "number" && isFinite(nowMs)) ? nowMs : serverNow();
       const t = ltiPayloadFor(found.lti, "lti-launch", code, now);
-      if (t) {
+      const g = ltiPayloadFor(found.ltig, "lti-grant", code, now);
+      if (typeof t === "object") {
         out.hint = {
           role: t.role === "facilitator" ? "facilitator" : "student",
           name: ltiCleanName(t.name)
         };
       }
-      if (ltiPayloadFor(found.ltig, "lti-grant", code, now)) out.grant = found.ltig;
-    } catch (e) { out.hint = null; out.grant = ""; }
+      if (typeof g === "object") out.grant = found.ltig;
+      out.problem = ("ltig" in found) ? (out.grant ? "" : g) : (out.hint ? "" : t);
+    } catch (e) { out.hint = null; out.grant = ""; out.problem = "unreadable"; }
     return out;
   }
 

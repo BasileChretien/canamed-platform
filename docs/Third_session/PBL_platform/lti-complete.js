@@ -10,7 +10,14 @@
  *
  * Answers are JSON { ok, status }; ltiCompletionStep() in lib.js says what each
  * one means. In short: `reported` ends it; `refused` drops the grant; anything
- * else is tried again, three attempts in all, and then left for the next load.
+ * else is tried again, three attempts in all, and then left for the next load
+ * (or for the participant's Retry, ltiCompleteRetry()).
+ *
+ * What the participant sees is lti-status.js: this file tells it when a report
+ * starts and how it ended (_ltiUi). How it ended is also kept for the tab, so
+ * a reload shows it without sending again: canamed_lti_done:<code> is "1"
+ * once reported, "0" once refused (a newer grant, from a new launch, clears
+ * the "0").
  * Those three attempts are all a page load gets for a session: once they are
  * spent, or the report is in, later triggers in the same load send nothing
  * (the score panel is redrawn, and its completion saved again, on every
@@ -83,6 +90,16 @@ function _ltiState(state) {
   try { document.body.dataset.ltiCompletion = state; } catch (e) { /* no body */ }
 }
 
+/* Tell lti-status.js (loaded on demand); never throws, never waits. */
+function _ltiUi(ev) {
+  try {
+    const l = window.CanamedLoader;
+    if (l && l.ensureLtiStatus) {
+      l.ensureLtiStatus().then(() => window.CanamedLtiStatus.show(ev)).catch(() => {});
+    }
+  } catch (e) { /* no loader: nothing to show */ }
+}
+
 /* The participant's own ID token, or null when there is no real Firebase user.
    LOCAL mode has none, so nothing is sent there; the e2e spec supplies one
    through window._test_ltiIdToken, which nothing in the product sets. */
@@ -94,11 +111,15 @@ function _ltiIdToken() {
   return (typeof hook === "function") ? hook() : null;
 }
 
-/* One POST. Resolves to "reported" | "refused" | "retry", or "none" when
-   there is no token to send. Never rejects. */
+/* One POST. Resolves to { step, report }: step is "reported" | "refused" |
+   "retry", or "none" when there is no token to send; report is what
+   lti-status.js words: { http, status } from the gateway, or { kind }
+   ("signin" if the token failed, "network" if the request did). Never rejects. */
 function _ltiPost(url, grant) {
+  let report = { kind: "signin" };
   return Promise.resolve().then(_ltiIdToken).then((idToken) => {
-    if (typeof idToken !== "string" || !idToken) return "none";
+    if (typeof idToken !== "string" || !idToken) return { step: "none", report: report };
+    report = { kind: "network" };
     return fetch(url + "/complete", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -106,10 +127,14 @@ function _ltiPost(url, grant) {
       credentials: "omit",
       cache: "no-store",
       referrerPolicy: "no-referrer"
-    }).then((res) => res.json().then(
-      (answer) => ltiCompletionStep(res.status, answer && answer.status),
-      () => "retry"));
-  }).catch(() => "retry");
+    }).then((res) => {
+      report = { http: res.status };
+      return res.json();
+    }).then((answer) => {
+      report.status = answer && answer.status;
+      return { step: ltiCompletionStep(report.http, report.status), report: report };
+    });
+  }).catch(() => ({ step: "retry", report: report }));
 }
 
 /* The report for `code` is over for this page load: say so, and remember it. */
@@ -119,25 +144,34 @@ function _ltiSettle(code, state) {
 }
 
 function _ltiAttempt(url, code, key, grant, i) {
-  return _ltiPost(url, grant).then((step) => {
+  return _ltiPost(url, grant).then((r) => {
+    const step = r.step;
+    const result = Object.assign({ type: "result" }, r.report);
     // The participant left or switched session while the request was out:
     // clearLtiGrants() has already forgotten the grant and the state, and
     // nothing about the session they left is written back.
     if (sessionNum !== code) return;
-    if (step === "none") return;
+    if (step === "none") {                     // not settled: Retry may mint one
+      _ltiUi(result);
+      return;
+    }
     if (step === "reported") {
       _ltiSet(LTI_DONE_PREFIX + code, "1");
       _ltiDrop(key);
       _ltiSettle(code, "reported");
+      _ltiUi(result);
       return;
     }
     if (step === "refused") {
       _ltiDrop(key);
+      _ltiSet(LTI_DONE_PREFIX + code, "0");
       _ltiSettle(code, "failed");
+      _ltiUi(result);
       return;
     }
     if (i + 1 >= LTI_ATTEMPTS) {
       _ltiSettle(code, "failed");              // the grant stays for the next load
+      _ltiUi(result);
       return;
     }
     return new Promise((resolve) => setTimeout(resolve, _ltiRetryMs(i))).then(() => {
@@ -156,24 +190,40 @@ function ltiCompleteRun() {
     const code = sessionNum;
     const key = ltiGrantKey(code);
     const grant = key ? _ltiGet(key) : null;
+    const done = _ltiGet(LTI_DONE_PREFIX + code);
     const url = _ltiGatewayUrl();
-    if (!grant || !url || !myRoom) return Promise.resolve();
-    if (_ltiSettled[code]) {                   // this load's attempts are spent
-      _ltiState(_ltiSettled[code]);            // (the caller had marked it pending)
+    if (!myRoom) return Promise.resolve();
+    if (done === "1") {                        // already reported from this tab
+      if (grant) _ltiDrop(key);
+      _ltiSettle(code, "reported");
+      _ltiUi({ type: "past", done: "1" });
       return Promise.resolve();
     }
-    if (_ltiGet(LTI_DONE_PREFIX + code)) {     // already reported from this tab
-      _ltiDrop(key);
-      _ltiSettle(code, "reported");
+    if (!grant) {                              // refused earlier: say so again
+      if (done === "0") _ltiUi({ type: "past", done: "0" });
+      return Promise.resolve();
+    }
+    if (done) _ltiDrop(LTI_DONE_PREFIX + code); // this grant is newer than the refusal
+    if (_ltiSettled[code]) {                   // this load's attempts are spent
+      _ltiState(_ltiSettled[code]);            // (the caller had marked it pending)
       return Promise.resolve();
     }
     _ltiBusy = true;
     return Promise.resolve().then(() => _loadTestStatus("post")).then((rec) => {
       if (!rec || typeof rec.completedAt !== "number") return;
+      if (!url) return _ltiUi({ type: "result", kind: "off" });
+      _ltiUi({ type: "send" });
       return _ltiAttempt(url, code, key, grant, 0);
     }).catch(() => {}).then(() => { _ltiBusy = false; });
   } catch (e) {
     _ltiBusy = false;
     return Promise.resolve();
   }
+}
+
+/* The participant's Retry (lti-status.js): a fresh budget of attempts for
+   this session in this load. Never rejects. */
+function ltiCompleteRetry() {
+  try { delete _ltiSettled[sessionNum]; } catch (e) { /* nothing settled */ }
+  return ltiCompleteRun();
 }
