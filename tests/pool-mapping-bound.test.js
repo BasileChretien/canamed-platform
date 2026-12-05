@@ -88,5 +88,7 @@ test("the client claims the mapping before it writes the pool row", () => {
   const wire = body.indexOf("_joinParticipantWireUp()");
   assert.ok(claim > 0 && wire > claim, "claimClientMapping() must run before _joinParticipantWireUp()");
   const wireAt = SCRIPT.indexOf("function _joinParticipantWireUp(");
-  assert.match(SCRIPT.slice(wireAt, wireAt + 2000), /refMyPool\.set\(poolRow\(/, "the pool row is written in _joinParticipantWireUp()");
+  assert.match(SCRIPT.slice(wireAt, wireAt + 2000), /writeOwnPoolRow\(resumeRoom\)/, "the pool row is written from _joinParticipantWireUp()");
+  const w = SCRIPT.indexOf("function writeOwnPoolRow(");
+  assert.match(SCRIPT.slice(w, w + 800), /refMyPool\.set\(poolRow\(room\)\)/, "…by writeOwnPoolRow(), which checks the binding when refused");
 });

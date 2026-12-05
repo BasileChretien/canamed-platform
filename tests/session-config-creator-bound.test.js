@@ -218,7 +218,9 @@ const OPEN = {
     "names nobody: any signed-in visitor can remove what is there. Nothing reads this node any more " +
     "and no client writes it, so that is a leftover from before the move",
   "/poll/$cid": UNCLAIMED_CLIENT_ID,
-  "/pool/$clientId": UNCLAIMED_CLIENT_ID,
+  /* "/pool/$clientId" left this list in 2026-12: the row is writable only
+     under its writer's own mapping, and the mapping only while the cid has no
+     row (tests/pool-mapping-bound.test.js). */
   "/rooms/$roomId/presence/$clientId": UNCLAIMED_CLIENT_ID,
   "/rooms/$roomId/typing/$clientId": UNCLAIMED_CLIENT_ID,
   "/rooms/$roomId/votes/$voteId/ballots/$clientId": UNCLAIMED_CLIENT_ID,
