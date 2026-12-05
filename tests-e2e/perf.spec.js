@@ -999,11 +999,11 @@ const TTI_LIMIT_MS = onCI ? 6000 : 3000;
 //     super-admin reset writes its proof. The notices' styles and the
 //     dashboard's read-lost notice are in the lazy room.css / admin.css /
 //     script-admin.js. Measured as deployed (the build), main at v211 after
-//     #509: ~155.55 -> 156.84 KB (+1.29 KB, code and strings in script.js;
-//     the review rounds added the presence/stage/event watches, the "taken"
-//     notice, per-read catches in the export, the checked waiting-list write
-//     tied to its join, and the fresh id for an unbound legacy row).
-//     MARGIN ~2.16 KB.
+//     #509: ~155.55 -> 156.89 KB (+1.34 KB, code and strings in script.js;
+//     the review rounds added the presence/stage watches, the "taken" and
+//     "rowed" notices, per-read catches in the export, the checked
+//     waiting-list write tied to its join, and the join-only fresh id for an
+//     unbound legacy row). MARGIN ~2.11 KB.
 const FIRST_PARTY_BYTES_LIMIT_KB = 159;
 
 test.describe("Perf budget — splash", () => {
