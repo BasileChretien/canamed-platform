@@ -1,0 +1,135 @@
+/* tests/lock-unbound-client-ids.test.js
+ *
+ * scripts/ops/lock-unbound-client-ids.js — review of #508, round 3, finding 8.
+ * A client id with records (tests, survey, answers) but no clientMapping and
+ * no pool row, in an open session, could be claimed by any member under the
+ * #508 rules and its records read. The rules cannot tell it from a new id, so
+ * this script locks such ids in the data, before the rules deploy. The rules
+ * side (the locked value refuses the claim and every owner read) is in
+ * tests-e2e/emulator/session-read-scope.spec.js.
+ */
+
+"use strict";
+
+const test = require("node:test");
+const assert = require("node:assert");
+
+const { planLocks, answerCids, run, parseArgs } = require("../scripts/ops/lock-unbound-client-ids");
+const { LOCKED_CLIENT_MAPPING, isLockedMapping } = require("../scripts/lib/locked-mapping");
+const { resolveIdentity } = require("../scripts/lib/erasure");
+const inclusion = require("../scripts/lib/research-inclusion");
+
+test("the reserved value is longer than any Firebase uid (128 characters at most)", () => {
+  assert.ok(LOCKED_CLIENT_MAPPING.length > 128, String(LOCKED_CLIENT_MAPPING.length));
+  assert.ok(isLockedMapping(LOCKED_CLIENT_MAPPING));
+  assert.ok(!isLockedMapping("uid123"));
+});
+
+test("planLocks: every id with records or a pool row and no mapping", () => {
+  const s = {
+    clientMapping: { cMapped: "u1" },
+    poolKeys: ["cPooled"],
+    rooms: {
+      "Room 1": {
+        testKeys: ["cMapped", "cTestOnly", "cPooled"],
+        surveyKeys: ["cSurveyOnly"],
+        answers: {
+          sections: { 1: { e1: { cid: "cAnswer", text: "t" }, e2: { cid: "cMapped" } } },
+          moduleA: { e3: { cid: "cLegacyA" } },
+          moduleBranched: { e4: { cid: "cBranched" } },
+        },
+      },
+      "Room 2": { testKeys: [], surveyKeys: ["cTestOnly"], answers: null },
+    },
+  };
+  assert.deepStrictEqual(planLocks(s), ["cAnswer", "cBranched", "cLegacyA", "cPooled", "cSurveyOnly", "cTestOnly"]);
+});
+
+/* Review of #508, final head: a pool row blocks a claim only while it is
+   there. An unmapped cid WITH a row was skipped, so once the row went (Leave,
+   or the facilitator's Remove) any member could claim it and read its test
+   and survey. It is locked now, with or without records. */
+test("planLocks: an unmapped id is locked even when it still has a pool row", () => {
+  assert.deepStrictEqual(planLocks({ clientMapping: { a: "u" }, poolKeys: ["a", "b", "rowOnly"],
+    rooms: { r: { testKeys: ["a", "b"], surveyKeys: [], answers: {} } } }), ["b", "rowOnly"]);
+});
+
+test("planLocks: the retired end-poll's keys count as records", () => {
+  assert.deepStrictEqual(planLocks({ clientMapping: {}, poolKeys: [],
+    rooms: { r: { testKeys: [], surveyKeys: [], pollKeys: ["X"], answers: null } } }), ["X"]);
+});
+
+test("planLocks: nothing to lock when every id is bound", () => {
+  assert.deepStrictEqual(planLocks({ clientMapping: { a: "u", b: "v" }, poolKeys: ["b"],
+    rooms: { r: { testKeys: ["a", "b"], surveyKeys: [], pollKeys: ["a"], answers: {} } } }), []);
+});
+
+test("answerCids reads the slot buckets and the three legacy buckets", () => {
+  assert.deepStrictEqual([...answerCids({ sections: { 2: { x: { cid: "a" } } }, moduleB: { y: { cid: "b" } } })].sort(), ["a", "b"]);
+});
+
+/* A fake database: open/closed sessions in both trees, REST-shaped reads. */
+function fakeIo(tree) {
+  const at = (p) => decodeURIComponent(p).split("/").reduce((n, k) => (n && typeof n === "object" ? n[k] : undefined), tree);
+  return {
+    shallow: async (p) => { const v = at(p); return v && typeof v === "object" ? Object.fromEntries(Object.keys(v).map((k) => [k, true])) : (v === undefined ? null : v); },
+    value: async (p) => { const v = at(p); return v === undefined ? null : v; },
+  };
+}
+
+const TREE = {
+  sessions: {
+    open1: { clientMapping: { cA: "uA" }, pool: { cA: {}, cRow: {} },
+      rooms: { "Room 1": { tests: { cA: {}, cX: {} }, survey: { cY: {} }, poll: { cP: {} } } } },
+    shut1: { closed: { at: 1 }, rooms: { "Room 1": { tests: { cZ: {} } } } },
+  },
+  orgs: { org1: { sessions: { open2: { rooms: { "Room 1": { answers: { sections: { 1: { e: { cid: "cW" } } } } } } } } } },
+};
+const LOCS = [
+  { key: "open1", path: "sessions/open1", orgSlug: null },
+  { key: "shut1", path: "sessions/shut1", orgSlug: null },
+  { key: "orgs/org1/open2", path: "orgs/org1/sessions/open2", orgSlug: "org1" },
+];
+
+test("dry run: counts what it would lock, in both trees, skips closed sessions, writes nothing", async () => {
+  const locks = [];
+  const lines = [];
+  const out = await run({ apply: false }, {
+    locations: async () => LOCS, io: fakeIo(TREE),
+    lock: async (loc, cid) => { locks.push(loc.key + ":" + cid); return true; }, log: (l) => lines.push(l),
+  });
+  assert.deepStrictEqual(out, { open: 2, closed: 1, toLock: 5, locked: 0, already: 0 });
+  assert.deepStrictEqual(locks, []);
+  assert.ok(lines.some((l) => /dry run: nothing written/.test(l)));
+  assert.ok(!lines.some((l) => /open1|open2/.test(l)), "no session code is printed without --list");
+});
+
+test("--apply: one lock per unbound id; an id bound meanwhile is left alone", async () => {
+  const locks = [];
+  const out = await run({ apply: true }, {
+    locations: async () => LOCS, io: fakeIo(TREE),
+    lock: async (loc, cid) => { locks.push(loc.key + ":" + cid); return cid !== "cY"; }, log: () => {},
+  });
+  assert.deepStrictEqual(locks.sort(), ["open1:cP", "open1:cRow", "open1:cX", "open1:cY", "orgs/org1/open2:cW"]);
+  assert.strictEqual(out.locked, 4);
+  assert.strictEqual(out.already, 1);
+});
+
+test("arguments: --apply and --list only", () => {
+  assert.deepStrictEqual(parseArgs(["--apply"]), { apply: true, list: false, bad: null });
+  assert.strictEqual(parseArgs(["--force"]).bad, "--force");
+});
+
+test("erasure: a locked id is nobody's, and two locked ids are not one person", () => {
+  const session = { clientMapping: { c1: LOCKED_CLIENT_MAPPING, c2: LOCKED_CLIENT_MAPPING, c3: "uReal" } };
+  const id = resolveIdentity(session, { clientId: "c1" });
+  assert.strictEqual(id.uid, null);
+  assert.deepStrictEqual(id.clientIds, ["c1"], "c2 is not swept in as the same person");
+});
+
+test("research inclusion: a locked id is not bound to an account", () => {
+  const sess = { purpose: "research", pool: { c1: { consent: { research: true } } }, clientMapping: { c1: LOCKED_CLIENT_MAPPING } };
+  const fn = inclusion.sessionHasConsent;
+  assert.strictEqual(typeof fn, "function");
+  assert.strictEqual(fn(sess), false);
+});

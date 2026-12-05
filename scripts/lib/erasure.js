@@ -32,6 +32,8 @@
 
 "use strict";
 
+const { isLockedMapping } = require("./locked-mapping");
+
 /* Session-level nodes keyed directly by one of the three identifiers. */
 const BY_CLIENT_ID = ["pool", "poll", "clientMapping"];
 const BY_UID = ["members", "roomOf"];
@@ -80,6 +82,9 @@ function resolveIdentity(session, seed) {
   let uid = seed.uid || null;
   if (!uid && seed.clientId) uid = clientMapping[seed.clientId] || null;
   if (!uid && seed.stableId) uid = stableMapping[seed.stableId] || null;
+  /* A locked client id (scripts/ops/lock-unbound-client-ids.js) is nobody's:
+     its reserved value is not an account, and two locked ids are not one person. */
+  if (isLockedMapping(uid)) uid = null;
 
   const clientIds = new Set();
   const stableIds = new Set();

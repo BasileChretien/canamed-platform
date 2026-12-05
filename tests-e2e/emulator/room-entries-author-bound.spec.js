@@ -392,7 +392,7 @@ for (const [tree, baseOf, secretsOf] of TREES) {
     for (const u of [ana, ben]) await u.ctx.close();
   });
 
-  test(`rules: ${tree} — a participant places themselves in a room, and nobody else's row is theirs to move (rules unchanged; pinned)`, async ({ page, browser }) => {
+  test(`rules: ${tree} — a participant places themselves in a room, and nobody else's row is theirs to move (pinned)`, async ({ page, browser }) => {
     test.setTimeout(120_000);
     const id = uniq("place-");
     const base = baseOf(id);
@@ -429,19 +429,28 @@ for (const [tree, baseOf, secretsOf] of TREES) {
     expect(await tryWrite(page, `${base}/pool/cana/room`, "Room 1"),
       "the facilitator places a participant").toBe("ALLOWED");
 
-    /* WHAT IS STILL OPEN, pinned. A row whose client id was never bound — a
-       join whose binding did not land; claimClientMapping() logs that and
-       carries on — belongs to nobody the rules can name, so anybody may move
-       or delete it. Refusing such a row in the rules alone would refuse the
-       join the client still makes, and re-make (the "re-assert my row" safety
-       net in _joinParticipantWireUp()); and it is a row that can never claim a
-       room. If these now deny, the binding has become a condition of the row:
-       update them, do not delete them. */
-    expect(await tryWrite(ana.page, `${base}/pool/cunbound`, row("Unbound")),
-      "a row under a client id nobody bound: accepted, as the degraded join needs").toBe("ALLOWED");
-    expect(await tryWrite(ben.page, `${base}/pool/cunbound/room`, "Room 9"),
-      "…and movable by anybody — the residual").toBe("ALLOWED");
-    expect((await dbReadAsOwner(`${base}/pool/cunbound`)).room).toBe("Room 9");
+    /* WHAT WAS OPEN, and is closed since 2026-12 (the binding has become a
+       condition of the row, as this comment asked to be told). A row whose
+       client id was never bound (a join whose binding did not land) used to
+       be accepted and movable by anybody. Now a pool row is writable only
+       under its writer's own mapping, and a mapping only while the cid has
+       no row (tests/pool-mapping-bound.test.js), because an unbound row's cid
+       was claimable by any member, who could then read that participant's
+       test and survey. The degraded join no longer writes a row: the client
+       checks its binding and says so on the waiting screen (#507,
+       writeOwnPoolRow, tests/record-mapping-guard.test.js) instead of
+       re-asserting a refused row. */
+    expectDenied(await tryWrite(ana.page, `${base}/pool/cunbound`, row("Unbound")),
+      "a row under a client id nobody bound");
+    /* A legacy unbound row (an older shell wrote it), seeded as the owner: no
+       participant moves it; the facilitator still places it. */
+    await fetch(`http://127.0.0.1:9000/${base}/pool/cunbound.json?ns=canamed-sim-default-rtdb`, {
+      method: "PUT", headers: { Authorization: "Bearer owner", "Content-Type": "application/json" },
+      body: JSON.stringify(row("Unbound"))
+    });
+    expectDenied(await tryWrite(ben.page, `${base}/pool/cunbound/room`, "Room 9"), "a legacy unbound row moved by a participant");
+    expect(await tryWrite(page, `${base}/pool/cunbound/room`, "Room 1"), "…and placed by the facilitator").toBe("ALLOWED");
+    expect((await dbReadAsOwner(`${base}/pool/cunbound`)).room).toBe("Room 1");
 
     for (const u of [ana, ben]) await u.ctx.close();
   });

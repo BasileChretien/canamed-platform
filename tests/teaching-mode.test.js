@@ -1013,8 +1013,11 @@ test("rules: a signed-in visitor who is not a member can read the purpose — an
      field any signed-in visitor holding a session code can read, and must be
      looked at before it is added. */
   for (const [label, tree] of TREES) {
-    assert.strictEqual(tree[".read"], "auth != null && data.child('members').hasChild(auth.uid)",
-      label + ": the session itself must stay readable by its members only");
+    /* Since 2026-12 the session read is its facilitators' (members who are
+       the creator or hold the password proof); members read the children the
+       client reads, child by child (tests/session-read-scope.test.js). */
+    assert.match(tree[".read"], /^auth != null && data\.child\('members'\)\.hasChild\(auth\.uid\) && \(/,
+      label + ": the session itself must stay readable by members only (now: its facilitators)");
     assert.strictEqual(tree.purpose[".read"], "auth != null", label);
     const open = Object.keys(tree).filter((k) => tree[k] && tree[k][".read"] === "auth != null").sort();
     assert.deepStrictEqual(open, [

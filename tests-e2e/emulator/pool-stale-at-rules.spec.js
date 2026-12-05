@@ -78,6 +78,11 @@ test("rules: a room can be assigned to a participant whose join is >2 min stale"
   const cid = "c_" + Math.floor(Math.random() * 1e9);
   const staleAt = Date.now() - 3 * 60 * 1000; // 3 minutes ago — well outside the 2-min window
 
+  // The participant's tab binds its client id first, as the join does
+  // (claimClientMapping before the pool row; since 2026-12 a pool row is
+  // writable only under its writer's mapping, and a mapping only while the
+  // cid has no row: tests/pool-mapping-bound.test.js).
+  expect(await tryWrite(page, `sessions/${code}/clientMapping/${cid}`, uid)).toBe("ALLOWED");
   // Seed a pool entry whose `at` is 3 min old (admin REST, rules bypassed —
   // the client rules would refuse this exact write, which is the point).
   const seed = await adminPut(page, `sessions/${code}/pool/${cid}`, {
@@ -99,12 +104,15 @@ test("rules: a room can be assigned to a participant whose join is >2 min stale"
 
 test("rules: a NEW pool entry with a stale `at` is still rejected (freshness preserved)", async ({ page }) => {
   await page.goto("/");
-  await waitForUid(page);
+  const uid = await waitForUid(page);
 
   const code = "fresh-" + Date.now().toString(36) + Math.floor(Math.random() * 1e4);
   const cid = "c_" + Math.floor(Math.random() * 1e9);
   const staleAt = Date.now() - 3 * 60 * 1000;
 
+  // The tab's client id is bound first, as the join does, so the refusal
+  // below is the freshness window and not the missing binding.
+  expect(await tryWrite(page, `sessions/${code}/clientMapping/${cid}`, uid)).toBe("ALLOWED");
   // A brand-new join carrying a backdated `at` (data.at is null, so it can't
   // match newData.at) must still hit the freshness window → DENIED.
   const join = await tryWrite(page, `sessions/${code}/pool/${cid}`, {

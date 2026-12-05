@@ -601,26 +601,28 @@ test("rules: R2-09 /orgs pre-join carve-outs match the /sessions ones", () => {
 });
 
 test("rules: R2-09 sensitive subtrees fall under the narrowed parent read", () => {
-  // pool, rooms, audit, _adminPresence, _superadminReset MUST NOT declare
-  // their own .read — they inherit the narrowed session-level .read so
-  // only members can read them. A future edit accidentally granting a
-  // broad .read here would re-open the crawl vulnerability R2-09 fixes.
-  const session = rules.rules.sessions["$sessionId"];
-  const sensitive = ["pool", "rooms", "_adminPresence", "_superadminReset"];
-  for (const field of sensitive) {
-    const node = session[field];
-    if (!node) continue; // /sessions doesn't carry audit at top level — that's only on /orgs
-    assert.strictEqual(node[".read"], undefined,
-      "/sessions/$sessionId/" + field + " must NOT declare its own .read; " +
-      "the narrowed parent rule should gate it instead. Got: " + JSON.stringify(node[".read"]));
-  }
-  const orgSession = rules.rules.orgs["$orgSlug"].sessions["$sessionId"];
-  for (const field of sensitive.concat(["audit"])) {
-    const node = orgSession[field];
-    if (!node) continue;
-    assert.strictEqual(node[".read"], undefined,
-      "/orgs/$orgSlug/sessions/$sessionId/" + field + " must NOT declare its own .read. " +
-      "Got: " + JSON.stringify(node[".read"]));
+  // None of these may carry a BROAD .read (the crawl R2-09 fixed). Since
+  // 2026-12 the session read is the facilitators', so `pool` and
+  // `_adminPresence`, which participants read, carry the MEMBER read of their
+  // own; `rooms` and `_superadminReset` (and the org `audit`) carry none at all
+  // (tests/session-read-scope.test.js holds the full decision table).
+  const trees = [
+    ["/sessions/$sessionId", rules.rules.sessions["$sessionId"], "root.child('sessions').child($sessionId)"],
+    ["/orgs/$orgSlug/sessions/$sessionId", rules.rules.orgs["$orgSlug"].sessions["$sessionId"],
+      "root.child('orgs').child($orgSlug).child('sessions').child($sessionId)"]
+  ];
+  for (const [label, session, S] of trees) {
+    const member = "auth != null && " + S + ".child('members').hasChild(auth.uid)";
+    for (const field of ["pool", "_adminPresence"]) {
+      assert.strictEqual(session[field][".read"], member,
+        label + "/" + field + " must be readable by members only. Got: " + JSON.stringify(session[field][".read"]));
+    }
+    for (const field of ["rooms", "_superadminReset", "audit"]) {
+      const node = session[field];
+      if (!node) continue;
+      assert.strictEqual(node[".read"], undefined,
+        label + "/" + field + " must NOT declare its own .read. Got: " + JSON.stringify(node[".read"]));
+    }
   }
 });
 
