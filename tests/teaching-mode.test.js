@@ -614,9 +614,13 @@ test("teaching: no year of study, no English level and no research linkage id ar
 
 test("both pool writes build their row with poolRow(), so neither can write the fields back", () => {
   const wire = extractFn(SCRIPT, "_joinParticipantWireUp");
-  assert.strictEqual(wire.split("refMyPool.set(poolRow(").length - 1, 2);
-  assert.strictEqual(wire.split("refMyPool.set(").length - 1, 2, "a third pool write has appeared");
-  assert.doesNotMatch(wire, /year:|english:|stableId:/);
+  // since #507 both go through writeOwnPoolRow() (tests/record-mapping-guard.test.js)
+  const write = extractFn(SCRIPT, "writeOwnPoolRow");
+  assert.strictEqual(wire.split("refMyPool.set(").length - 1, 0, "the wire-up writes the row only through writeOwnPoolRow()");
+  assert.strictEqual(wire.split("writeOwnPoolRow(").length - 1, 2);
+  assert.strictEqual(write.split("refMyPool.set(poolRow(").length - 1, 2);
+  assert.strictEqual(write.split("refMyPool.set(").length - 1, 2, "a third pool write has appeared");
+  assert.doesNotMatch(wire + write, /year:|english:|stableId:/);
 });
 
 test("the rules let a teaching session's row go without year and English level, and only a teaching session's", () => {

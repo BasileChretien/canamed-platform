@@ -118,3 +118,54 @@ test("the notice is announced and offers a retry; without a retry it is cleared"
   assert.match(body, /"Try again"/);
   assert.match(body, /if \(!card \|\| !retry\) return;/);
 });
+
+/* Review of #508, round 2, finding 6: a pool row is writable only under this
+   tab's own clientMapping. A refused row write used to be re-asserted by the
+   pool listener's safety net, and every refusal reverts the row locally and
+   fires that listener again: a write loop. writeOwnPoolRow() checks the
+   binding once (ensureOwnMapping), retries the row if the binding lands, and
+   otherwise stops and says so on the waiting screen; the listener re-asserts
+   only when no write is in flight or refused. */
+function poolSandbox({ firstSetFails = true, mapping = "missing" } = {}) {
+  const calls = { sets: 0, blocked: [] };
+  const sandbox = {
+    refMyPool: { set: () => { calls.sets++; return calls.sets === 1 && firstSetFails ? Promise.reject(new Error("denied")) : Promise.resolve(); } },
+    poolRow: (room) => ({ room }),
+    el: (id) => ({ id }),
+    ensureOwnMapping: () => Promise.resolve(mapping),
+    recordBlocked: (card, retry, why) => calls.blocked.push({ card: card && card.id, retry: typeof retry, why }),
+  };
+  vm.createContext(sandbox);
+  vm.runInContext("var poolRowState = '';\n" + fnSource("writeOwnPoolRow"), sandbox);
+  return { sandbox, calls };
+}
+
+test("pool row: written at once when the binding is there", async () => {
+  const { sandbox, calls } = poolSandbox({ firstSetFails: false });
+  await vm.runInContext("writeOwnPoolRow(null)", sandbox);
+  assert.strictEqual(calls.sets, 1);
+  assert.strictEqual(vm.runInContext("poolRowState", sandbox), "");
+  assert.deepStrictEqual(calls.blocked, [{ card: "waiting", retry: "undefined", why: undefined }], "any notice is cleared");
+});
+
+test("pool row: refused, then the binding lands: written on the second try", async () => {
+  const { sandbox, calls } = poolSandbox({ mapping: "ok" });
+  await vm.runInContext("writeOwnPoolRow('Room 1')", sandbox);
+  assert.strictEqual(calls.sets, 2);
+  assert.strictEqual(vm.runInContext("poolRowState", sandbox), "");
+});
+
+test("pool row: refused and no binding: stops, and the waiting screen says so", async () => {
+  for (const [mapping, why] of [["missing", ""], ["taken", "taken"]]) {
+    const { sandbox, calls } = poolSandbox({ mapping });
+    await vm.runInContext("writeOwnPoolRow(null)", sandbox);
+    assert.strictEqual(calls.sets, 1, "no second write without a binding");
+    assert.strictEqual(vm.runInContext("poolRowState", sandbox), "refused");
+    assert.deepStrictEqual(calls.blocked, [{ card: "waiting", retry: "function", why }]);
+  }
+});
+
+test("pool row: the listener's safety net does not re-assert while a write is in flight or refused", () => {
+  assert.match(SCRIPT, /if \(!mine && joined\) \{[\s\S]{0,120}if \(!poolRowState\) writeOwnPoolRow\(myRoom \|\| null\);/);
+  assert.doesNotMatch(SCRIPT, /refMyPool\.set\(poolRow\(myRoom \|\| null\)\)/);
+});
