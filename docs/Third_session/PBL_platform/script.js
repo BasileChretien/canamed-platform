@@ -3750,7 +3750,7 @@ function _joinParticipantWireUp() {
   // cancel any onDisconnect left over from a prior connection before re-asserting,
   // so a stale server-side remove cannot wipe the entry we are about to write
   try { refMyPool.onDisconnect().cancel(); } catch (e) {}
-  refMyPool.set(poolRow(resumeRoom));
+  writeOwnPoolRow(resumeRoom);
   writeConsentRecord();
   // Under the signed-in user's history; a no-op for anonymous joiners (#347).
   pushSessionToHistory(sessionNum);
@@ -3779,12 +3779,30 @@ function _joinParticipantWireUp() {
     // leftover server-side removal so it cannot wipe us again.
     if (!mine && joined) {
       try { refMyPool.onDisconnect().cancel(); } catch (e) {}
-      refMyPool.set(poolRow(myRoom || null));
+      if (!poolRowState) writeOwnPoolRow(myRoom || null);
       return;
     }
     if (mine && mine.room && !myRoom) enterRoom(mine.room, false);
     else maybeSelfAssign();
   });
+}
+
+/* The waiting-list row is writable only under this tab's own clientMapping
+   (#508). A refused write is not re-asserted from the pool listener (each
+   refusal reverts the row and would fire it again); the waiting screen says
+   so instead (tests/record-mapping-guard.test.js). */
+let poolRowState = "";   // "" | "writing" | "refused"
+function writeOwnPoolRow(room) {
+  poolRowState = "writing";
+  const waiting = el("waiting");
+  return refMyPool.set(poolRow(room)).then(() => { poolRowState = ""; recordBlocked(waiting); }, () =>
+    ensureOwnMapping(3).then(st => st === "ok"
+      ? refMyPool.set(poolRow(room)).then(() => { poolRowState = ""; recordBlocked(waiting); })
+      : Promise.reject(st))
+      .catch(st => {
+        poolRowState = "refused";
+        recordBlocked(waiting, () => writeOwnPoolRow(room), st === "taken" ? st : "");
+      }));
 }
 
 function updateWaitingStatus() {
