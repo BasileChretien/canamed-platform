@@ -3683,8 +3683,9 @@ function _joinParticipantAfterAuth() {
   // user may have hit "Leave" while we were waiting for auth
   if (!joined) return;
   // R2-09: claim membership BEFORE setting up the listeners below, so the
-  // session-level .read predicate (data.child('members').hasChild(auth.uid))
-  // is satisfied by the time the .on("value") handlers fire. We chain
+  // member reads of the children they listen on (pool, started, roomCount,
+  // the links; the session-level read itself is the facilitators', since
+  // #508) are satisfied by the time the .on("value") handlers fire. We chain
   // through claimMembership() because the listener installs would race the
   // members write otherwise and the server would PERMISSION_DENY them.
   // R3 FINDING-01: also bind clientId->uid before the pool write so the
@@ -3882,26 +3883,41 @@ function _testRef(which) {
   return db.ref(sPath("rooms/" + myRoom + "/tests/" + clientId + "/" + which));
 }
 
+/* "ok", "missing" (claimed again, up to `tries` times) or "taken" (another
+   account holds this tab's id: no retry can help). The rules let a
+   participant read their own test and survey only once clientMapping/<cid>
+   is theirs (tests/record-mapping-guard.test.js). */
 function ensureOwnMapping(tries) {
-  if (MODE !== "shared" || !db || !currentUser || !currentUser.uid || !sessionNum || !clientId) return Promise.resolve(true);
-  return db.ref(sPath("clientMapping/" + clientId)).once("value").then(s => s.val() === currentUser.uid, () => false)
-    .then(ok => ok || tries <= 0 ? ok : claimClientMapping()
+  if (MODE !== "shared" || !db || !currentUser || !currentUser.uid || !sessionNum || !clientId) return Promise.resolve("ok");
+  return db.ref(sPath("clientMapping/" + clientId)).once("value")
+    .then(s => s.val() == null ? "missing" : s.val() === currentUser.uid ? "ok" : "taken", () => "missing")
+    .then(st => st !== "missing" || tries <= 0 ? st : claimClientMapping()
       .then(() => new Promise(r => setTimeout(r, 600))).then(() => ensureOwnMapping(tries - 1)));
 }
-function recordBlocked(card, retry) {
+/* In-card notice that answers cannot be saved; no retry clears it. "taken":
+   reloading with a fresh tab id is the only way out, so that is the button. */
+function recordBlocked(card, retry, why) {
   let box = card && card.querySelector(".record-blocked");
   if (box) box.remove();
   if (!card || !retry) return;
+  const taken = why === "taken";
   box = document.createElement("div");
   box.className = "record-blocked";
   box.setAttribute("role", "alert");
   const p = document.createElement("p");
-  p.textContent = "Your answers cannot be saved right now. Check your connection, then try again.";
+  p.textContent = taken
+    ? "This page is linked to another sign-in, so your answers cannot be saved here. Reload the page and join the session again."
+    : "Your answers cannot be saved right now. Check your connection, then try again.";
   const b = document.createElement("button");
   b.type = "button";
   b.className = "teams-btn record-retry";
-  b.textContent = "Try again";
-  b.addEventListener("click", () => { box.remove(); retry(); });
+  b.textContent = taken ? "Reload and join again" : "Try again";
+  b.addEventListener("click", () => {
+    box.remove();
+    if (!taken) return retry();
+    try { sessionStorage.removeItem("canamed_client"); } catch (_) {}
+    location.reload();
+  });
   box.append(p, b);
   card.appendChild(box);
 }
@@ -4136,14 +4152,14 @@ function _renderTestCard(which) {
   }
   card.classList.remove("hidden");
   const again = () => _renderTestCard(which);
-  const blocked = () => {
+  const blocked = why => {
     [el(startBtnId), el(skipBtnId), el(bodyId)].forEach(n => n && n.classList.add("hidden"));
     const b = el(bodyId); if (b) b.innerHTML = "";
-    recordBlocked(card, again);
+    recordBlocked(card, again, why);
   };
 
   // Pull persisted state once and show the right view.
-  ensureOwnMapping(3).then(ok => ok ? _loadTestStatus(which) : Promise.reject(blocked())).then(rec => {
+  ensureOwnMapping(3).then(st => st === "ok" ? _loadTestStatus(which) : Promise.reject(blocked(st))).then(rec => {
     recordBlocked(card);
     const startBtn = el(startBtnId);
     const skipBtn = el(skipBtnId);
@@ -4439,11 +4455,11 @@ function renderSurvey() {
   // Post-test gate dropped 2026-06-16 (PI request): the questionnaire now always
   // shows for students at wrap-up, independent of the post-test.
   card.classList.remove("hidden");
-  const blocked = () => {
+  const blocked = why => {
     ["survey-start-btn", "survey-skip-btn", "survey-body"].forEach(id => { const n = el(id); if (n) n.classList.add("hidden"); });
-    recordBlocked(card, renderSurvey);
+    recordBlocked(card, renderSurvey, why);
   };
-  ensureOwnMapping(3).then(ok => ok ? _loadSurveyStatus() : Promise.reject(blocked())).then(rec => {
+  ensureOwnMapping(3).then(st => st === "ok" ? _loadSurveyStatus() : Promise.reject(blocked(st))).then(rec => {
     recordBlocked(card);
     const startBtn = el("survey-start-btn");
     const skipBtn = el("survey-skip-btn");
@@ -8448,9 +8464,10 @@ let _lbPrevTogether = null;
 function watchLeaderboard() {
   unwatchLeaderboard();
   const names = roomNames(roomCount).concat(myRoom ? [myRoom] : []).filter((r, i, a) => a.indexOf(r) === i);
-  allRooms = Object.fromEntries(names.map(r => [r, allRooms[r] || {}]));
+  // a room has an entry once something in it exists (presence counts), as in a whole-rooms read
+  allRooms = Object.fromEntries(names.filter(r => allRooms[r]).map(r => [r, allRooms[r]]));
   names.forEach(r => {
-    ["score", "teamName"].concat(r === myRoom ? ["votes", "stage", "stageAt"] : []).forEach(f => {
+    ["score", "teamName", "presence"].concat(r === myRoom ? ["votes", "stage", "stageAt"] : []).forEach(f => {
       const ref = db.ref(sPath("rooms/" + r + "/" + f));
       let retried = false;
       const cb = snap => lbSet(r, f, snap.val());
@@ -8474,7 +8491,9 @@ function unwatchLeaderboard() {
 function lbSet(r, f, v) {
   const room = Object.assign({}, allRooms[r]);
   if (v == null) delete room[f]; else room[f] = v;
-  allRooms = Object.assign({}, allRooms, { [r]: room });
+  const next = Object.assign({}, allRooms, { [r]: room });
+  if (!Object.keys(room).length) delete next[r];
+  allRooms = next;
   if (!lbTimer) lbTimer = setTimeout(() => { lbTimer = 0; renderLeaderboard(); }, 120);
 }
 /* the live leaderboard - a cooperative shared goal first, then a gentle ranking

@@ -202,12 +202,20 @@ function downloadMyData() {
    before, so the walk above is unchanged. */
 const OWN_ROOM_CHILDREN = ["presence/$cid", "typing/$cid", "answers", "votes",
   "tests/$cid", "score/manual", "callForHelp"];
+/* Every room a session can have: the rules cap roomCount at 20
+   (sessions/$sessionId/roomCount .validate). Walking them all, not today's
+   roomCount, keeps entries left in a room above a lowered count in the export.
+   A refused read exports as nothing rather than failing the whole export. */
+const MAX_ROOMS = 20;
 function readOwnRoomData() {
-  const names = roomNames(roomCount).concat(myRoom ? [myRoom] : [])
+  const names = roomNames(MAX_ROOMS).concat(myRoom ? [myRoom] : [])
     .filter((r, i, a) => a.indexOf(r) === i);
   return Promise.all(names.map(room => Promise.all(OWN_ROOM_CHILDREN.map(c =>
     db.ref(sPath("rooms/" + room + "/" + c.replace("$cid", clientId))).once("value")
-      .then(snap => [c, snap.val()])))
+      .then(snap => [c, snap.val()], e => {
+        try { console.warn("my-data read refused:", room, c, e && e.code); } catch (_) {}
+        return [c, null];
+      })))
     .then(pairs => {
       const r = {};
       pairs.forEach(([c, v]) => {

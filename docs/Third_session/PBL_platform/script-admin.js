@@ -474,11 +474,11 @@ function adminReadLost(err) {
   box.setAttribute("role", "alert");
   const p = document.createElement("p");
   p.textContent = tFallback("admin.read-lost",
-    "This dashboard has stopped updating: the session password may have been changed. Reload the page and enter the current password to continue.");
+    "This dashboard has lost access to the session data and has stopped updating. Reload the page and enter the session password again.");
   const b = document.createElement("button");
   b.type = "button";
   b.className = "teams-btn";
-  b.textContent = tFallback("admin.read-lost-btn", "Reload and sign in again");
+  b.textContent = tFallback("admin.read-lost-btn", "Reload");
   b.addEventListener("click", () => location.reload());
   box.append(p, b);
   app.insertBefore(box, app.firstChild);

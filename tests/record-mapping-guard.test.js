@@ -58,33 +58,46 @@ function guard({ mode = "shared", mapped = null, bindOnClaim = null, uid = "u1" 
   };
   vm.createContext(sandbox);
   vm.runInContext(fnSource("ensureOwnMapping"), sandbox);
-  return vm.runInContext("ensureOwnMapping(3)", sandbox).then((ok) => ({ ok, claims, reads }));
+  return vm.runInContext("ensureOwnMapping(3)", sandbox).then((st) => ({ ok: st, claims, reads }));
 }
 
 test("a mapping already this account's: true, nothing claimed", async () => {
-  assert.deepStrictEqual(await guard({ mapped: "u1" }), { ok: true, claims: 0, reads: 1 });
+  assert.deepStrictEqual(await guard({ mapped: "u1" }), { ok: "ok", claims: 0, reads: 1 });
 });
 
 test("a missing mapping is claimed again, and true once the claim lands", async () => {
-  assert.deepStrictEqual(await guard({ bindOnClaim: 2 }), { ok: true, claims: 2, reads: 3 });
+  assert.deepStrictEqual(await guard({ bindOnClaim: 2 }), { ok: "ok", claims: 2, reads: 3 });
 });
 
-test("a mapping that never lands: false after three more claims (bounded)", async () => {
-  assert.deepStrictEqual(await guard({}), { ok: false, claims: 3, reads: 4 });
+test("a mapping that never lands: \"missing\" after three more claims (bounded)", async () => {
+  assert.deepStrictEqual(await guard({}), { ok: "missing", claims: 3, reads: 4 });
 });
 
-test("a mapping held by another account is not ours: false", async () => {
-  assert.strictEqual((await guard({ mapped: "someone-else" })).ok, false);
+/* Review round 2, finding 4: a mapping held by ANOTHER account is not a
+   connection problem and no claim can change it (the binding is write-once).
+   No retry loop; the card says to reload and join again, and its button
+   drops the tab's id so the rejoin binds a fresh one. */
+test("a mapping held by another account: \"taken\" at once, nothing claimed", async () => {
+  assert.deepStrictEqual(await guard({ mapped: "someone-else" }), { ok: "taken", claims: 0, reads: 1 });
+});
+
+test("the \"taken\" notice says to reload and rejoin, and its button starts a fresh tab id", () => {
+  const body = fnSource("recordBlocked");
+  assert.match(body, /const taken = why === "taken";/);
+  assert.match(body, /Reload the page and join the session again\./);
+  assert.match(body, /"Reload and join again"/);
+  assert.match(body, /sessionStorage\.removeItem\("canamed_client"\)[\s\S]{0,40}location\.reload\(\)/);
+  assert.match(body, /if \(!taken\) return retry\(\);/, "the connection case keeps its retry");
 });
 
 test("LOCAL mode (no rules): true without a read", async () => {
-  assert.deepStrictEqual(await guard({ mode: "local" }), { ok: true, claims: 0, reads: 0 });
+  assert.deepStrictEqual(await guard({ mode: "local" }), { ok: "ok", claims: 0, reads: 0 });
 });
 
 test("the test card and the survey card check the mapping before offering Start/Skip", () => {
   for (const name of ["_renderTestCard", "renderSurvey"]) {
     const body = fnSource(name);
-    assert.match(body, /ensureOwnMapping\(3\)\.then\(ok => ok \? _load(Test|Survey)Status\([^)]*\) : Promise\.reject\(blocked\(\)\)\)/,
+    assert.match(body, /ensureOwnMapping\(3\)\.then\(st => st === "ok" \? _load(Test|Survey)Status\([^)]*\) : Promise\.reject\(blocked\(st\)\)\)/,
       name + " must check the mapping first and block when it is not there");
     assert.match(body, /recordBlocked\(card\);/, name + " clears the notice once the record is reachable");
   }
