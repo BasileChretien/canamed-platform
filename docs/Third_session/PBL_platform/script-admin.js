@@ -740,11 +740,14 @@ function adminRemoveStudent(cid) {
   if (typeof confirm === "function" && !confirm(
     "Remove " + nm + " from the waiting list? They'll have to rejoin if they come back."
   )) return;
-  // Best-effort: clear from Firebase if their entry still exists, AND
-  // wipe the local sticky record so the admin's view stops showing them.
-  if (refPool) refPool.child(cid).remove().catch(e => console.error("admin remove failed", e));
-  delete adminSeenPool[cid];
-  renderPrestart();
+  // Drop the local sticky record only once the database has removed the row;
+  // a refused delete is said, not hidden (tests/admin-remove-student.test.js).
+  const forget = () => { delete adminSeenPool[cid]; renderPrestart(); };
+  if (!refPool) return forget();
+  refPool.child(cid).remove().then(forget, e => {
+    console.error("admin remove failed", e);
+    toast("Could not remove " + nm + " from the waiting list: the database refused it. Reload the dashboard and try again.");
+  });
 }
 
 /* Periodically re-render the prestart list so age-based status

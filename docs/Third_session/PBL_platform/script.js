@@ -2678,7 +2678,7 @@ let refPool = null, refMyPool = null, refStarted = null, refRoomCount = null,
 let refStage = null, refRevealed = null, refPresence = null, refTyping = null,
     refAnswers = { moduleA: null, moduleB: null, moduleBranched: null }, refCallForHelp = null, refRooms = null,
     refHypotheses = null,
-    refScore = null, refTeamName = null, lbSubs = [], lbTimer = 0, refVotes = null,
+    refScore = null, refTeamName = null, lbSubs = [], lbTimer = 0, lbSeen = new Set(), refVotes = null,
     refObservers = null, refAnswerReplies = null, refPoll = null, refCertIds = null,
     refRoleChoices = null,
     refReplayRound = null, refRoleAssign = null,
@@ -3608,6 +3608,14 @@ function claimClientMapping(fresh) {
     return Promise.resolve();
   }
   const again = () => (fresh ? claimClientMapping(fresh - 1) : undefined);
+  /* A participant's claim refused because this id already has a waiting-list
+     row and no binding (an older shell's join whose binding failed): that id
+     can never be bound, so take a fresh one and go on with the join. */
+  const freshIfRowed = () => db.ref(sPath("pool/" + clientId)).once("value").then(s => {
+    if (s.val() == null) return;
+    clientId = mintClientId();
+    return claimClientMapping(1);
+  }, () => {});
   try {
     // Read first: a doomed write is logged by the SDK as PERMISSION_DENIED
     // before our .catch sees it. The binding is write-once.
@@ -3620,6 +3628,7 @@ function claimClientMapping(fresh) {
       }
       return ref.set(currentUser.uid).catch(e => {
         const code = e && e.code;
+        if (code === "PERMISSION_DENIED" && !fresh) return freshIfRowed();
         if (code === "PERMISSION_DENIED") return again(); // raced another writer, or closed
         try { console.warn("claimClientMapping failed:", code); } catch (_) {}
       });
@@ -3683,9 +3692,9 @@ function _joinParticipantAfterAuth() {
   // user may have hit "Leave" while we were waiting for auth
   if (!joined) return;
   // R2-09: claim membership BEFORE setting up the listeners below, so the
-  // member reads of the children they listen on (pool, started, roomCount,
-  // the links; the session-level read itself is the facilitators', since
-  // #508) are satisfied by the time the .on("value") handlers fire. We chain
+  // member reads of what they listen on (pool, started, roomCount, the links:
+  // whether the rules grant them on the session or child by child) are
+  // satisfied by the time the .on("value") handlers fire. We chain
   // through claimMembership() because the listener installs would race the
   // members write otherwise and the server would PERMISSION_DENY them.
   // R3 FINDING-01: also bind clientId->uid before the pool write so the
@@ -3750,6 +3759,7 @@ function _joinParticipantWireUp() {
   // cancel any onDisconnect left over from a prior connection before re-asserting,
   // so a stale server-side remove cannot wipe the entry we are about to write
   try { refMyPool.onDisconnect().cancel(); } catch (e) {}
+  resetPoolRowState();
   writeOwnPoolRow(resumeRoom);
   writeConsentRecord();
   // Under the signed-in user's history; a no-op for anonymous joiners (#347).
@@ -3787,21 +3797,28 @@ function _joinParticipantWireUp() {
   });
 }
 
-/* The waiting-list row is writable only under this tab's own clientMapping
-   (#508). A refused write is not re-asserted from the pool listener (each
-   refusal reverts the row and would fire it again); the waiting screen says
-   so instead (tests/record-mapping-guard.test.js). */
+/* The waiting-list row may be refused when the rules bind it to this tab's
+   clientMapping. A refused write is not re-asserted from the pool listener
+   (each refusal reverts the row and would fire it again); the screen on view
+   says so instead. The state belongs to one join: a promise from before
+   Leave or a rejoin cannot mark the next one (tests/record-mapping-guard.test.js). */
 let poolRowState = "";   // "" | "writing" | "refused"
+let poolJoin = 0;
+function resetPoolRowState() { poolJoin++; poolRowState = ""; }
+function screenOnView() {
+  const app = el("app");
+  return app && !app.classList.contains("hidden") ? app : el("waiting");
+}
 function writeOwnPoolRow(room) {
+  const j = poolJoin, mine = () => j === poolJoin;
   poolRowState = "writing";
-  const waiting = el("waiting");
-  return refMyPool.set(poolRow(room)).then(() => { poolRowState = ""; recordBlocked(waiting); }, () =>
-    ensureOwnMapping(3).then(st => st === "ok"
-      ? refMyPool.set(poolRow(room)).then(() => { poolRowState = ""; recordBlocked(waiting); })
-      : Promise.reject(st))
+  const done = () => { if (mine()) { poolRowState = ""; recordBlocked(screenOnView()); } };
+  return refMyPool.set(poolRow(room)).then(done, () =>
+    ensureOwnMapping(3).then(st => st === "ok" ? refMyPool.set(poolRow(room)).then(done) : Promise.reject(st))
       .catch(st => {
+        if (!mine()) return;
         poolRowState = "refused";
-        recordBlocked(waiting, () => writeOwnPoolRow(room), st === "taken" ? st : "");
+        recordBlocked(screenOnView(), () => writeOwnPoolRow(room), st === "taken" ? st : "", true);
       }));
 }
 
@@ -3914,7 +3931,7 @@ function ensureOwnMapping(tries) {
 }
 /* In-card notice that answers cannot be saved; no retry clears it. "taken":
    reloading with a fresh tab id is the only way out, so that is the button. */
-function recordBlocked(card, retry, why) {
+function recordBlocked(card, retry, why, atTop) {
   let box = card && card.querySelector(".record-blocked");
   if (box) box.remove();
   if (!card || !retry) return;
@@ -3937,7 +3954,7 @@ function recordBlocked(card, retry, why) {
     location.reload();
   });
   box.append(p, b);
-  card.appendChild(box);
+  if (atTop) card.insertBefore(box, card.firstChild); else card.appendChild(box);
 }
 
 function _tFmt(key, vars) {
@@ -8482,11 +8499,14 @@ let _lbPrevTogether = null;
 function watchLeaderboard() {
   unwatchLeaderboard();
   const names = roomNames(roomCount).concat(myRoom ? [myRoom] : []).filter((r, i, a) => a.indexOf(r) === i);
-  // a room has an entry once something in it exists (presence counts), as in a whole-rooms read
+  // a room has an entry once something in it existed during the watch
+  // (tests/participant-reads-narrow.test.js); kept after its members leave
   allRooms = Object.fromEntries(names.filter(r => allRooms[r]).map(r => [r, allRooms[r]]));
+  lbSeen = new Set(Object.keys(allRooms));
   names.forEach(r => {
-    ["score", "teamName", "presence"].concat(r === myRoom ? ["votes", "stage", "stageAt"] : []).forEach(f => {
-      const ref = db.ref(sPath("rooms/" + r + "/" + f));
+    ["score", "teamName", "presence", "stage", "events"].concat(r === myRoom ? ["votes", "stageAt"] : []).forEach(f => {
+      const base = db.ref(sPath("rooms/" + r + "/" + f));
+      const ref = f === "events" && base.limitToLast ? base.limitToLast(1) : base;
       let retried = false;
       const cb = snap => lbSet(r, f, snap.val());
       const onErr = err => {
@@ -8508,9 +8528,9 @@ function unwatchLeaderboard() {
 }
 function lbSet(r, f, v) {
   const room = Object.assign({}, allRooms[r]);
-  if (v == null) delete room[f]; else room[f] = v;
+  if (v == null) delete room[f]; else { room[f] = v; lbSeen.add(r); }
   const next = Object.assign({}, allRooms, { [r]: room });
-  if (!Object.keys(room).length) delete next[r];
+  if (!Object.keys(room).length && !lbSeen.has(r)) delete next[r];
   allRooms = next;
   if (!lbTimer) lbTimer = setTimeout(() => { lbTimer = 0; renderLeaderboard(); }, 120);
 }
@@ -10162,6 +10182,7 @@ function leaveAndReload() {
     // id into the next student. The next page load will mint a fresh one.
     localStorage.removeItem(STABLE_ID_KEY);
     if (refMyPool) refMyPool.remove();
+    resetPoolRowState();
     // remove our own presence/typing FIRST, then drop the listeners
     if (refPresence) refPresence.child(clientId).remove();
     if (refTyping) refTyping.child(clientId).remove();

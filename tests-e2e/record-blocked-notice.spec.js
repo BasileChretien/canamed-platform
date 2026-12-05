@@ -132,7 +132,7 @@ test.describe("answers that cannot be saved are said so, in the card", () => {
   });
 });
 
-test("dashboard: a cancelled rooms read shows one notice asking to sign in again", async ({ page }) => {
+test("dashboard: a cancelled rooms read shows one notice asking to reload", async ({ page }) => {
   await page.goto("/");
   await page.evaluate(() => window.CanamedLoader.ensureAdminApp());
   await page.waitForFunction(() => typeof window.adminReadLost === "function");
@@ -157,4 +157,57 @@ test("dashboard: a cancelled rooms read shows one notice asking to sign in again
   expect(out.text).toMatch(/lost access to the session data/i);
   expect(out.button).toMatch(/reload/i);
   expect(out.minHeight).toBeGreaterThanOrEqual(44);
+});
+
+/* Review round 3, finding 1: the waiting-list row can be refused while the
+   participant is already in a room (the pool listener's safety net re-writes
+   a row that went missing). The notice must be on the screen in view, the
+   room, not on the hidden waiting screen. LOCAL mode never refuses, so the
+   refusal is stood in for by making LocalRef.set reject for pool paths. */
+test("in a room: a refused waiting-list write shows a visible notice in the room", async ({ page }) => {
+  page.on("dialog", (d) => { try { d.accept(); } catch (_) {} });
+  await page.goto("/");
+  await page.locator("#splash-go-create").dispatchEvent("click");
+  await page.locator("#splash-create-name").fill("E2E Fac");
+  await page.locator("#splash-create-label").fill("pool notice");
+  await page.locator("#splash-create-pass").fill("e2e-pool-pw-long");
+  await page.locator("#splash-create-submit").dispatchEvent("click");
+  const codeNode = page.locator("#splash-shown-code");
+  await expect(codeNode).toHaveText(/^[A-Z0-9]{3}-[A-Z0-9]{3}$/i, { timeout: 15_000 });
+  const code = (await codeNode.textContent()).trim().toLowerCase();
+
+  await page.goto("/?s=" + encodeURIComponent(code));
+  await expect(page.locator("#name-input")).toBeVisible({ timeout: 15_000 });
+  await page.locator("#name-input").fill("Aiko");
+  await page.locator("#uni-input").selectOption("Caen");
+  await page.locator("#consent-workshop").evaluate((box) => {
+    box.checked = true;
+    box.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  await page.locator("#join-btn").dispatchEvent("click");
+  await expect(page.locator("#waiting")).toBeVisible({ timeout: 15_000 });
+
+  await page.evaluate(() => window.CanamedLoader.ensureRoomStyles());
+  await page.evaluate(() => {
+    window._test_setMyRoom("Room 1");
+    ["splash", "lobby", "waiting", "admin-app", "session-ended"].forEach((id) => {
+      const e = document.getElementById(id);
+      if (e) e.classList.add("hidden");
+    });
+    document.getElementById("app").classList.remove("hidden");
+    document.body.classList.remove("locked");
+    const set = window.LocalRef.prototype.set;
+    window.LocalRef.prototype.set = function (v) {
+      return /\/pool\//.test(this._path) ? Promise.reject(Object.assign(new Error("denied"), { code: "PERMISSION_DENIED" })) : set.call(this, v);
+    };
+    window.ensureOwnMapping = () => Promise.resolve("missing");
+    window.writeOwnPoolRow(null);
+  });
+  const box = page.locator("#app > .record-blocked");
+  await expect(box).toBeVisible({ timeout: 10_000 });
+  await expect(box).toHaveAttribute("role", "alert");
+  await expect(page.locator("#waiting .record-blocked")).toHaveCount(0);
+  const btn = box.locator("button");
+  await expect(btn).toBeVisible();
+  expect(parseInt(await btn.evaluate((b) => getComputedStyle(b).minHeight), 10) || 0).toBeGreaterThanOrEqual(44);
 });

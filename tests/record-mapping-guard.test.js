@@ -126,17 +126,18 @@ test("the notice is announced and offers a retry; without a retry it is cleared"
    binding once (ensureOwnMapping), retries the row if the binding lands, and
    otherwise stops and says so on the waiting screen; the listener re-asserts
    only when no write is in flight or refused. */
-function poolSandbox({ firstSetFails = true, mapping = "missing" } = {}) {
+function poolSandbox({ firstSetFails = true, mapping = "missing", inRoom = false } = {}) {
   const calls = { sets: 0, blocked: [] };
   const sandbox = {
     refMyPool: { set: () => { calls.sets++; return calls.sets === 1 && firstSetFails ? Promise.reject(new Error("denied")) : Promise.resolve(); } },
     poolRow: (room) => ({ room }),
-    el: (id) => ({ id }),
+    el: (id) => ({ id, classList: { contains: (c) => c === "hidden" && id === "app" && !inRoom } }),
     ensureOwnMapping: () => Promise.resolve(mapping),
-    recordBlocked: (card, retry, why) => calls.blocked.push({ card: card && card.id, retry: typeof retry, why }),
+    recordBlocked: (card, retry, why, atTop) => calls.blocked.push({ card: card && card.id, retry: typeof retry, why, atTop }),
   };
   vm.createContext(sandbox);
-  vm.runInContext("var poolRowState = '';\n" + fnSource("writeOwnPoolRow"), sandbox);
+  vm.runInContext("var poolRowState = '', poolJoin = 0;\n" +
+    ["resetPoolRowState", "screenOnView", "writeOwnPoolRow"].map(fnSource).join("\n"), sandbox);
   return { sandbox, calls };
 }
 
@@ -145,7 +146,7 @@ test("pool row: written at once when the binding is there", async () => {
   await vm.runInContext("writeOwnPoolRow(null)", sandbox);
   assert.strictEqual(calls.sets, 1);
   assert.strictEqual(vm.runInContext("poolRowState", sandbox), "");
-  assert.deepStrictEqual(calls.blocked, [{ card: "waiting", retry: "undefined", why: undefined }], "any notice is cleared");
+  assert.deepStrictEqual(calls.blocked, [{ card: "waiting", retry: "undefined", why: undefined, atTop: undefined }], "any notice is cleared");
 });
 
 test("pool row: refused, then the binding lands: written on the second try", async () => {
@@ -155,14 +156,93 @@ test("pool row: refused, then the binding lands: written on the second try", asy
   assert.strictEqual(vm.runInContext("poolRowState", sandbox), "");
 });
 
-test("pool row: refused and no binding: stops, and the waiting screen says so", async () => {
+test("pool row: refused and no binding: stops, and the screen on view says so, at its top", async () => {
   for (const [mapping, why] of [["missing", ""], ["taken", "taken"]]) {
     const { sandbox, calls } = poolSandbox({ mapping });
     await vm.runInContext("writeOwnPoolRow(null)", sandbox);
     assert.strictEqual(calls.sets, 1, "no second write without a binding");
     assert.strictEqual(vm.runInContext("poolRowState", sandbox), "refused");
-    assert.deepStrictEqual(calls.blocked, [{ card: "waiting", retry: "function", why }]);
+    assert.deepStrictEqual(calls.blocked, [{ card: "waiting", retry: "function", why, atTop: true }]);
   }
+});
+
+/* Review round 3, finding 1: in a room the waiting screen is hidden, so the
+   notice goes to the room (#app). */
+test("pool row: refused while in a room: the notice is put in the room", async () => {
+  const { sandbox, calls } = poolSandbox({ inRoom: true });
+  await vm.runInContext("writeOwnPoolRow(null)", sandbox);
+  assert.deepStrictEqual(calls.blocked, [{ card: "app", retry: "function", why: "", atTop: true }]);
+});
+
+/* Review round 3, finding 2: the state belongs to one join. A write from
+   before Leave or a rejoin that is refused late must not mark the next join. */
+test("pool row: a stale write from an earlier join cannot mark the next one refused", async () => {
+  let rejectFirst;
+  const calls = { blocked: [] };
+  const sandbox = {
+    refMyPool: { set: (() => { let n = 0; return () => (++n === 1 ? new Promise((_, rej) => { rejectFirst = rej; }) : Promise.resolve()); })() },
+    poolRow: (room) => ({ room }),
+    el: (id) => ({ id, classList: { contains: () => true } }),
+    ensureOwnMapping: () => Promise.resolve("missing"),
+    recordBlocked: (card, retry) => calls.blocked.push(typeof retry),
+  };
+  vm.createContext(sandbox);
+  vm.runInContext("var poolRowState = '', poolJoin = 0;\n" +
+    ["resetPoolRowState", "screenOnView", "writeOwnPoolRow"].map(fnSource).join("\n"), sandbox);
+  vm.runInContext("resetPoolRowState()", sandbox);
+  const stale = vm.runInContext("writeOwnPoolRow(null)", sandbox);    // join 1, pending
+  vm.runInContext("resetPoolRowState()", sandbox);                     // Leave / rejoin
+  await vm.runInContext("writeOwnPoolRow(null)", sandbox);             // join 2 succeeds
+  assert.strictEqual(vm.runInContext("poolRowState", sandbox), "");
+  rejectFirst(new Error("denied"));                                    // join 1 refused, late
+  await stale;
+  assert.strictEqual(vm.runInContext("poolRowState", sandbox), "", "the new join is not marked refused");
+  assert.deepStrictEqual(calls.blocked, ["undefined"], "only join 2's clear; no notice from the stale write");
+});
+
+test("pool row: the state is reset on each join and on Leave", () => {
+  const wire = fnSource("_joinParticipantWireUp");
+  assert.match(wire, /resetPoolRowState\(\);\s*writeOwnPoolRow\(resumeRoom\);/);
+  assert.match(SCRIPT, /if \(refMyPool\) refMyPool\.remove\(\);\s*resetPoolRowState\(\);/);
+});
+
+/* Review round 3, finding 6: a participant whose tab id already has a
+   waiting-list row but no binding (an older shell's join whose binding failed)
+   can never bind that id; the claim takes a fresh id and the join goes on. */
+test("claim: refused because the id already has an unbound row: a fresh id is taken and bound", async () => {
+  const sets = [];
+  let minted = 0;
+  const sandbox = {
+    db: { ref: (p) => ({
+      once: () => Promise.resolve({ val: () => (p.includes("/pool/cLEGACY") ? { name: "Aiko" } : null),
+        exists: () => p.includes("/pool/cLEGACY") }),
+      set: (v) => { sets.push(p); return p.includes("clientMapping/cLEGACY") ? Promise.reject(Object.assign(new Error("d"), { code: "PERMISSION_DENIED" })) : Promise.resolve(); },
+    }) },
+    currentUser: { uid: "u1" }, sessionNum: "abc123", clientId: "cLEGACY",
+    sPath: (p) => "sessions/abc123/" + p,
+    mintClientId: () => "cFRESH" + (++minted),
+    console: { warn() {} },
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(fnSource("claimClientMapping"), sandbox);
+  await vm.runInContext("claimClientMapping()", sandbox);
+  assert.strictEqual(vm.runInContext("clientId", sandbox), "cFRESH1");
+  assert.deepStrictEqual(sets, ["sessions/abc123/clientMapping/cLEGACY", "sessions/abc123/clientMapping/cFRESH1"]);
+});
+
+test("claim: refused with no row for the id: the id is kept (closed session, a race)", async () => {
+  const sandbox = {
+    db: { ref: (p) => ({
+      once: () => Promise.resolve({ val: () => null, exists: () => false }),
+      set: () => Promise.reject(Object.assign(new Error("d"), { code: "PERMISSION_DENIED" })),
+    }) },
+    currentUser: { uid: "u1" }, sessionNum: "abc123", clientId: "cKEEP",
+    sPath: (p) => "sessions/abc123/" + p, mintClientId: () => "cNEW", console: { warn() {} },
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(fnSource("claimClientMapping"), sandbox);
+  await vm.runInContext("claimClientMapping()", sandbox);
+  assert.strictEqual(vm.runInContext("clientId", sandbox), "cKEEP");
 });
 
 test("pool row: the listener's safety net does not re-assert while a write is in flight or refused", () => {
