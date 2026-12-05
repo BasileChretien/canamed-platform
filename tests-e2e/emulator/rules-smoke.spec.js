@@ -992,8 +992,9 @@ test("rules: admin-write nodes + pool/room are creator/proof-bound (Phase 4a)", 
   expect(await tryWrite(page, `sessions/${code}/rooms/r1/stage`, 2)).toBe("ALLOWED");
 
   // B CAN self-assign its OWN room (owns cidB via clientMapping).
-  expect(await tryWrite(tabB, `sessions/${code}/pool/cidB`, entry("Bee"))).toBe("ALLOWED");
+  // Binding first, then the row, as the join does (tests/pool-mapping-bound.test.js).
   expect(await tryWrite(tabB, `sessions/${code}/clientMapping/cidB`, uidB)).toBe("ALLOWED");
+  expect(await tryWrite(tabB, `sessions/${code}/pool/cidB`, entry("Bee"))).toBe("ALLOWED");
   expect(await tryWrite(tabB, `sessions/${code}/pool/cidB/room`, "Room 3")).toBe("ALLOWED");
 
   // After a valid password proof-write, B is a legitimate facilitator and CAN
