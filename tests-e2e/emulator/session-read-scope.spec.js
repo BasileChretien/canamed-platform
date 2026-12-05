@@ -373,3 +373,116 @@ for (const [tree, baseOf, secretsOf] of TREES) {
     for (const p of [owner, mate]) await p.ctx.close();
   });
 }
+
+const { LOCKED_CLIENT_MAPPING } = require("../../scripts/lib/locked-mapping.js");
+
+/* Review of #508, round 3, finding 7: the facilitator's "Remove from the
+   waiting list" deletes a pool row. Delete-only, and safe only because the
+   row's mapping stays: the removed cid cannot then be claimed by somebody
+   else. Finding 8: the reserved value scripts/ops/lock-unbound-client-ids.js
+   writes into clientMapping/<cid> counts as "exists" (no claim) and equals no
+   uid (no owner read), while facilitators keep reading through the session
+   grant. */
+for (const [tree, baseOf, secretsOf] of TREES) {
+  test(`rules: ${tree} — a facilitator may delete a pool row, not write one; a locked client id is nobody's`, async ({ page, browser }) => {
+    test.setTimeout(180_000);
+    const id = uniq("remove-");
+    const base = baseOf(id);
+    const secrets = secretsOf(id);
+    const R1 = `${base}/rooms/Room 1`;
+
+    const creatorUid = await signedInUid(page);
+    expect(await tryWrite(page, `${base}/creatorUid`, creatorUid)).toBe("ALLOWED");
+    expect(await tryWrite(page, `${base}/adminPasswordHash`, HEX_A)).toBe("ALLOWED");
+    expect(await tryWrite(page, `${secrets}/hash`, HEX_C)).toBe("ALLOWED");
+    expect(await join(page, base, creatorUid)).toBe("ALLOWED");
+    const owner = await someone(browser);
+    const mate = await someone(browser);
+    expect(new Set([creatorUid, owner.uid, mate.uid]).size).toBe(3);
+    for (const p of [owner, mate]) expect(await join(p.page, base, p.uid)).toBe("ALLOWED");
+    const ownerCid = await claimRoom(owner.page, base, "Room 1", owner.uid);
+    const mateCid = await claimRoom(mate.page, base, "Room 1", mate.uid);
+    const row = (name) => ({ name, university: "Caen", year: 4, english: "B2", at: Date.now() });
+
+    /* ── finding 7: delete-only for facilitators ─────────────────────────── */
+    expect(await tryWrite(mate.page, `${base}/pool/${ownerCid}`, null), "a member deletes another's row").not.toBe("ALLOWED");
+    expect(await tryWrite(page, `${base}/pool/${ownerCid}`, Object.assign(row("Edited"), { room: "Room 1" })),
+      "a facilitator edits a row").not.toBe("ALLOWED");
+    expect(await tryWrite(page, `${base}/pool/cfacmade${Date.now().toString(36)}`, row("Invented")),
+      "a facilitator creates a row").not.toBe("ALLOWED");
+    expect(await tryWrite(page, `${base}/pool/${ownerCid}`, null), "the facilitator removes a participant").toBe("ALLOWED");
+    expect(await dbReadAsOwner(`${base}/pool/${ownerCid}`)).toBeNull();
+    expect(await dbReadAsOwner(`${base}/clientMapping/${ownerCid}`), "the removed row's mapping stays").toBe(owner.uid);
+    expect(await tryWrite(mate.page, `${base}/clientMapping/${ownerCid}`, mate.uid),
+      "…so nobody can claim the removed cid").not.toBe("ALLOWED");
+    expect(await tryWrite(mate.page, `${base}/pool/${ownerCid}`, row("Taken over")),
+      "…nor write a row under it").not.toBe("ALLOWED");
+    expect(await tryWrite(owner.page, `${base}/pool/${ownerCid}`, row("Emu Member")),
+      "the owner can come back under it").toBe("ALLOWED");
+    expect(await tryWrite(mate.page, `${base}/pool/${mateCid}`, null), "a participant still removes their own row (Leave)").toBe("ALLOWED");
+
+    /* ── finding 8: a locked client id ───────────────────────────────────── */
+    const locked = "clockedlegacy" + Date.now().toString(36);
+    await ownerPut(`${base}/clientMapping/${locked}`, LOCKED_CLIENT_MAPPING);
+    await ownerPut(`${R1}/survey/${locked}`, { startedAt: Date.now(), responses: { q1: { v: 2, at: Date.now() } } });
+    await ownerPut(`${R1}/tests/${locked}/pre`, { startedAt: Date.now(), score: 40 });
+    expect(await tryWrite(mate.page, `${base}/clientMapping/${locked}`, mate.uid), "a locked id cannot be claimed").not.toBe("ALLOWED");
+    expect(await tryWrite(mate.page, `${base}/pool/${locked}`, row("Locked")), "nor given a row").not.toBe("ALLOWED");
+    for (const p of [mate.page, owner.page]) {
+      expectDenied(await tryRead(p, `${R1}/survey/${locked}`), "nobody is the owner of a locked id (survey)");
+      expectDenied(await tryRead(p, `${R1}/tests/${locked}`), "nobody is the owner of a locked id (tests)");
+    }
+    expect((await tryRead(page, `${R1}/survey/${locked}`)).verdict, "the facilitator still reads it").toBe("ALLOWED");
+    expect(await dbReadAsOwner(`${base}/clientMapping/${locked}`)).toBe(LOCKED_CLIENT_MAPPING);
+
+    for (const p of [owner, mate]) await p.ctx.close();
+  });
+}
+
+/* Review of #508, round 3, finding 6 (client side in #507): a participant
+   whose tab id already has a waiting-list row with no binding (an older
+   shell's join whose binding failed) can never bind that id now. The real
+   join takes a fresh id and goes on: same browser tab, same name, joined. */
+test("the real client: a tab whose id has an unbound legacy row joins under a fresh id", async ({ page, browser }) => {
+  test.setTimeout(180_000);
+  page.on("dialog", (d) => { try { d.accept(); } catch (_) {} });
+  await page.goto("/");
+  await page.locator("#splash-go-create").click();
+  await page.locator("#splash-create-name").fill("Emu Fac");
+  await page.locator("#splash-create-label").fill("legacy-row");
+  await page.locator("#splash-create-pass").fill("emu-pw-long-enough");
+  await page.locator("#splash-create-submit").click();
+  const codeNode = page.locator("#splash-shown-code");
+  await expect(codeNode).toHaveText(/^[A-Z0-9]{3}-[A-Z0-9]{3}$/i, { timeout: 20_000 });
+  const code = (await codeNode.textContent()).trim();
+  const base = "sessions/" + code.toLowerCase();
+
+  const legacy = "clegacytab" + Date.now().toString(36);
+  await ownerPut(`${base}/pool/${legacy}`, { name: "Aiko Legacy", university: "Caen", year: 4, english: "B2", at: Date.now() });
+
+  const ctx = await browser.newContext();
+  const tab = await ctx.newPage();
+  await useEmulator(tab);
+  await tab.addInitScript((cid) => { try { sessionStorage.setItem("canamed_client", cid); } catch (_) {} }, legacy);
+  tab.on("dialog", (d) => { try { d.accept(); } catch (_) {} });
+  await tab.goto("/");
+  await tab.locator("#splash-code").fill(code);
+  await tab.locator("#splash-enter").click();
+  await expect(tab.locator("#name-input")).toBeVisible({ timeout: 15_000 });
+  await tab.locator("#name-input").fill("Aiko Legacy");
+  const uni = await tab.locator("#uni-input option:not([disabled])").first().getAttribute("value");
+  await tab.locator("#uni-input").selectOption(uni);
+  await tab.locator("#consent-workshop").check();
+  await expect(tab.locator("#join-btn")).toBeEnabled({ timeout: 10_000 });
+  await tab.locator("#join-btn").click();
+  await expect(tab.locator("#waiting")).toBeVisible({ timeout: 15_000 });
+
+  const uid = await tab.evaluate(() => firebase.auth().currentUser.uid);
+  const cid = await tab.evaluate(() => sessionStorage.getItem("canamed_client"));
+  expect(cid, "the tab took a fresh id").not.toBe(legacy);
+  await expect.poll(() => dbReadAsOwner(`${base}/clientMapping/${cid}`), "the fresh id is bound to the participant").toBe(uid);
+  await expect.poll(async () => ((await dbReadAsOwner(`${base}/pool/${cid}`)) || {}).name, "and has the waiting-list row").toBe("Aiko Legacy");
+  expect(await dbReadAsOwner(`${base}/clientMapping/${legacy}`), "the legacy id stays unbound").toBeNull();
+  await expect(tab.locator("#waiting .record-blocked"), "no refusal notice").toHaveCount(0);
+  await ctx.close();
+});

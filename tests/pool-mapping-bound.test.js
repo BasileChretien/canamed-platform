@@ -68,10 +68,19 @@ for (const [name, t, S] of TREES) {
     assert.strictEqual(t.clientMapping.$clientId[".validate"], "newData.isString() && newData.val() == auth.uid");
   });
 
-  test(name + ": a pool row is writable only under the writer's own mapping", () => {
+  /* Round 3, finding 7: the facilitator's "Remove from the waiting list"
+     (adminRemoveStudent) needs a DELETE of the row. Delete-only: a
+     facilitator cannot create or edit a row, and a deleted row's mapping
+     stays (nothing here touches clientMapping), so the cid cannot be claimed
+     afterwards by anyone else. */
+  test(name + ": a pool row is written only under the writer's own mapping; a facilitator may only delete it", () => {
     const w = t.pool.$clientId[".write"];
-    assert.strictEqual(w, "auth != null && !" + S + ".child('closed').exists() && " +
-      S + ".child('clientMapping').child($clientId).val() == auth.uid");
+    const A = name === "sessions" ? "root.child('adminSecrets').child($sessionId)"
+      : "root.child('adminSecrets').child('orgs').child($orgSlug).child($sessionId)";
+    const fac = "(" + S + ".child('adminPasswordHash').exists() && (" + S + ".child('creatorUid').val() == auth.uid || " +
+      A + ".child('hash').exists() && " + A + ".child('proof').child(auth.uid).val() == " + A + ".child('hash').val()))";
+    assert.strictEqual(w, "auth != null && !" + S + ".child('closed').exists() && (" +
+      S + ".child('clientMapping').child($clientId).val() == auth.uid || (!newData.exists() && " + fac + "))");
   });
 
   test(name + ": room placement keeps its own rule (owner or facilitator)", () => {
