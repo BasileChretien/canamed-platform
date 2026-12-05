@@ -962,8 +962,10 @@ test("rules: admin-write nodes + pool/room are creator/proof-bound (Phase 4a)", 
   // entry, so a room reassignment is decided by the room .write rule (not the
   // pool-entry .validate, which requires name/university/…).
   const entry = (name) => ({ name, university: "U", year: 2, english: "B2", at: Date.now() });
-  expect(await tryWrite(page, `sessions/${code}/pool/cidV`, entry("Victim"))).toBe("ALLOWED");
+  // Binding first, then the row, as the join does (a pool row is writable
+  // only under its writer's mapping: tests/pool-mapping-bound.test.js).
   expect(await tryWrite(page, `sessions/${code}/clientMapping/cidV`, uidA)).toBe("ALLOWED");
+  expect(await tryWrite(page, `sessions/${code}/pool/cidV`, entry("Victim"))).toBe("ALLOWED");
 
   // B (non-owner, non-admin) cannot reassign the victim's room…
   expect(String(await tryWrite(tabB, `sessions/${code}/pool/cidV/room`, "Room 9"))).toMatch(/denied/i);
