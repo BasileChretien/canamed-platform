@@ -205,17 +205,20 @@ const OWN_ROOM_CHILDREN = ["presence/$cid", "typing/$cid", "answers", "votes",
 /* Every room a session can have: the rules cap roomCount at 20
    (sessions/$sessionId/roomCount .validate). Walking them all, not today's
    roomCount, keeps entries left in a room above a lowered count in the export.
-   A refused read exports as nothing rather than failing the whole export. */
+   In those rooms only what is keyed by this client id is read: the name-matched
+   attributions (score/manual, callForHelp) are left to the session's rooms.
+   A refused read exports as nothing rather than failing the whole export, and
+   the refusals are logged once, as a count. */
 const MAX_ROOMS = 20;
+const NAME_MATCHED = ["score/manual", "callForHelp"];
 function readOwnRoomData() {
-  const names = roomNames(MAX_ROOMS).concat(myRoom ? [myRoom] : [])
-    .filter((r, i, a) => a.indexOf(r) === i);
-  return Promise.all(names.map(room => Promise.all(OWN_ROOM_CHILDREN.map(c =>
+  const inSession = roomNames(roomCount).concat(myRoom ? [myRoom] : []);
+  const names = roomNames(MAX_ROOMS).concat(inSession).filter((r, i, a) => a.indexOf(r) === i);
+  let refused = 0;
+  return Promise.all(names.map(room => Promise.all(OWN_ROOM_CHILDREN
+    .filter(c => inSession.includes(room) || !NAME_MATCHED.includes(c)).map(c =>
     db.ref(sPath("rooms/" + room + "/" + c.replace("$cid", clientId))).once("value")
-      .then(snap => [c, snap.val()], e => {
-        try { console.warn("my-data read refused:", room, c, e && e.code); } catch (_) {}
-        return [c, null];
-      })))
+      .then(snap => [c, snap.val()], () => { refused++; return [c, null]; })))
     .then(pairs => {
       const r = {};
       pairs.forEach(([c, v]) => {
@@ -226,7 +229,10 @@ function readOwnRoomData() {
       });
       return [room, r];
     })))
-    .then(rows => Object.fromEntries(rows.filter(([, r]) => Object.keys(r).length)));
+    .then(rows => {
+      if (refused) { try { console.warn("my-data: " + refused + " read(s) refused; those parts are left out"); } catch (_) {} }
+      return Object.fromEntries(rows.filter(([, r]) => Object.keys(r).length));
+    });
 }
 
 /* ---- Account deletion ------------------------------------------------------

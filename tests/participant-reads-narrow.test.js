@@ -156,6 +156,12 @@ test("data-rights: entries in a room above a lowered roomCount are still exporte
   vm.runInContext(read("data-rights.js"), ctx);
   const rooms = await vm.runInContext("readOwnRoomData()", ctx);
   assert.ok(rooms.room3, "room3 is in the export although roomCount is 2");
+  /* Round 3, finding 4: above roomCount only what is keyed by my client id is
+     read; the name-matched attributions are left to the session's rooms. */
+  assert.ok(!db.reads.some((p) => /room3\/(score|callForHelp)/.test(p)), "no name-matched reads above roomCount");
+  assert.ok(db.reads.includes(S + "/rooms/room1/callForHelp"), "…but they are read in the session's rooms");
+  assert.strictEqual(rooms.room3.callForHelp, undefined);
+  assert.strictEqual(rooms.room3.score, undefined);
   assert.deepStrictEqual(JSON.parse(JSON.stringify(rooms.room3.tests)), { [ME]: { pre: { score: 50 } } });
 });
 
@@ -190,7 +196,8 @@ test("data-rights: a refused read of one child does not fail the export", async 
   const rooms = await vm.runInContext("readOwnRoomData()", ctx);
   assert.strictEqual(rooms.room1.tests, undefined, "the refused child is not exported");
   assert.deepStrictEqual(JSON.parse(JSON.stringify(rooms.room1.presence)), { [ME]: { name: "Me" } }, "the rest is");
-  assert.ok(warned.some((w) => /my-data read refused/.test(w)), "the refusal is logged");
+  assert.strictEqual(warned.length, 1, "one summary line, not one per refused read");
+  assert.match(warned[0], /my-data: \d+ read\(s\) refused/);
 });
 
 test("data-rights: downloadMyData walks readOwnRoomData(), not a rooms snapshot", () => {
@@ -250,7 +257,7 @@ function leaderboardCtx(myRoom, opts) {
     setTimeout: (fn) => { ctx.timers.push(fn); return ctx.timers.length; },
   });
   vm.runInContext(
-    "var allRooms = {}, lbSubs = [], lbTimer = 0;\n" +
+    "var allRooms = {}, lbSubs = [], lbTimer = 0, lbSeen = new Set();\n" +
     (o.render || "function renderLeaderboard() { renders++; }") + "\n" +
     ["watchLeaderboard", "unwatchLeaderboard", "lbSet"].map(fnSource).join("\n"), ctx);
   return { db, ctx };
@@ -280,19 +287,19 @@ function asyncDb(tree) {
   };
 }
 
-test("leaderboard: per-room score, teamName and presence, plus the own room's debrief fields", () => {
+test("leaderboard: per-room score, teamName, presence, stage and last event, plus the own room's debrief fields", () => {
   const { db, ctx } = leaderboardCtx("room1");
   vm.runInContext("watchLeaderboard()", ctx);
 
   assertNarrow(db.reads);
   assert.deepStrictEqual(db.reads.map((p) => p.slice((S + "/rooms/").length)).sort(), [
-    "room1/presence", "room1/score", "room1/stage", "room1/stageAt", "room1/teamName", "room1/votes",
-    "room2/presence", "room2/score", "room2/teamName",
+    "room1/events", "room1/presence", "room1/score", "room1/stage", "room1/stageAt", "room1/teamName", "room1/votes",
+    "room2/events", "room2/presence", "room2/score", "room2/stage", "room2/teamName",
   ]);
 
   const all = JSON.parse(JSON.stringify(vm.runInContext("allRooms", ctx)));
   const want = TREE.sessions.ABC123.rooms;
-  assert.deepStrictEqual(all.room2, { score: want.room2.score, teamName: "Team 2", presence: want.room2.presence });
+  assert.deepStrictEqual(all.room2, { score: want.room2.score, teamName: "Team 2", presence: want.room2.presence, stage: 2 });
   assert.deepStrictEqual(all.room1, {
     score: want.room1.score, teamName: "Team 1", presence: want.room1.presence,
     votes: want.room1.votes, stage: 2, stageAt: 1000,
@@ -308,18 +315,30 @@ test("leaderboard: per-room score, teamName and presence, plus the own room's de
 test("leaderboard: teardown detaches exactly what it attached", () => {
   const { db, ctx } = leaderboardCtx("room2");
   vm.runInContext("watchLeaderboard()", ctx);
-  assert.strictEqual(db.subs.filter((s) => s.live).length, 9);
+  assert.strictEqual(db.subs.filter((s) => s.live).length, 12);
   vm.runInContext("unwatchLeaderboard()", ctx);
   assert.strictEqual(db.subs.filter((s) => s.live).length, 0);
   assert.strictEqual(vm.runInContext("lbSubs.length", ctx), 0);
 });
 
-test("leaderboard: a value going away removes the field, and a room with nothing left its entry", () => {
+/* Review round 3, finding 3: a room that took part keeps its entry for the
+   life of the watch, even when its last member leaves (presence removed) and
+   it has no score or team name. A room that never had anything stays absent. */
+test("leaderboard: a value going away removes the field; a room that existed keeps its entry", () => {
   const { ctx } = leaderboardCtx("room1");
-  vm.runInContext("allRooms = { room3: { teamName: 'x', presence: { a: 1 } } }; lbSet('room3', 'teamName', null)", ctx);
-  assert.deepStrictEqual(JSON.parse(JSON.stringify(vm.runInContext("allRooms", ctx))), { room3: { presence: { a: 1 } } });
+  vm.runInContext("lbSet('room3', 'presence', { a: 1 }); lbSet('room3', 'teamName', 'x'); lbSet('room3', 'teamName', null)", ctx);
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(vm.runInContext("allRooms", ctx))).room3, { presence: { a: 1 } });
   vm.runInContext("lbSet('room3', 'presence', null)", ctx);
-  assert.deepStrictEqual(JSON.parse(JSON.stringify(vm.runInContext("allRooms", ctx))), {});
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(vm.runInContext("allRooms", ctx))).room3, {}, "the last member left: still listed");
+  vm.runInContext("lbSet('room4', 'presence', null)", ctx);
+  assert.strictEqual(vm.runInContext("allRooms.room4", ctx), undefined, "a room that never had anything is not listed");
+});
+
+test("leaderboard: a room whose members left but whose activity log remains is listed", () => {
+  const tree = { sessions: { ABC123: { rooms: { room1: room(1), room2: { events: { e1: { kind: "answer", by: "X", at: 1 } } } } } } };
+  const { ctx } = leaderboardCtx("room1", { db: fakeDb(tree) });
+  vm.runInContext("watchLeaderboard()", ctx);
+  assert.ok(vm.runInContext("allRooms.room2", ctx), "room2 is listed from its activity log alone");
 });
 
 /* Review of #507, point 3, and round 2, finding 3. A whole-rooms read listed
@@ -384,7 +403,7 @@ test("leaderboard: re-watching keeps the previous values, so no row pulses as a 
   db.deliver();
   vm.runInContext("renderLeaderboard()", ctx);
   assert.deepStrictEqual(Array.from(vm.runInContext("bumped", ctx)), [], "no row pulsed");
-  assert.strictEqual(db.subs.filter((x) => x.live).length, 9, "the first listeners were detached");
+  assert.strictEqual(db.subs.filter((x) => x.live).length, 12, "the first listeners were detached");
 });
 
 test("leaderboard: a refused read is logged, painted and retried once", () => {
