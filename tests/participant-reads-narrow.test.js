@@ -287,14 +287,14 @@ function asyncDb(tree) {
   };
 }
 
-test("leaderboard: per-room score, teamName, presence, stage and last event, plus the own room's debrief fields", () => {
+test("leaderboard: per-room score, teamName, presence and stage, plus the own room's debrief fields", () => {
   const { db, ctx } = leaderboardCtx("room1");
   vm.runInContext("watchLeaderboard()", ctx);
 
   assertNarrow(db.reads);
   assert.deepStrictEqual(db.reads.map((p) => p.slice((S + "/rooms/").length)).sort(), [
-    "room1/events", "room1/presence", "room1/score", "room1/stage", "room1/stageAt", "room1/teamName", "room1/votes",
-    "room2/events", "room2/presence", "room2/score", "room2/stage", "room2/teamName",
+    "room1/presence", "room1/score", "room1/stage", "room1/stageAt", "room1/teamName", "room1/votes",
+    "room2/presence", "room2/score", "room2/stage", "room2/teamName",
   ]);
 
   const all = JSON.parse(JSON.stringify(vm.runInContext("allRooms", ctx)));
@@ -315,7 +315,7 @@ test("leaderboard: per-room score, teamName, presence, stage and last event, plu
 test("leaderboard: teardown detaches exactly what it attached", () => {
   const { db, ctx } = leaderboardCtx("room2");
   vm.runInContext("watchLeaderboard()", ctx);
-  assert.strictEqual(db.subs.filter((s) => s.live).length, 12);
+  assert.strictEqual(db.subs.filter((s) => s.live).length, 10);
   vm.runInContext("unwatchLeaderboard()", ctx);
   assert.strictEqual(db.subs.filter((s) => s.live).length, 0);
   assert.strictEqual(vm.runInContext("lbSubs.length", ctx), 0);
@@ -334,11 +334,16 @@ test("leaderboard: a value going away removes the field; a room that existed kee
   assert.strictEqual(vm.runInContext("allRooms.room4", ctx), undefined, "a room that never had anything is not listed");
 });
 
-test("leaderboard: a room whose members left but whose activity log remains is listed", () => {
-  const tree = { sessions: { ABC123: { rooms: { room1: room(1), room2: { events: { e1: { kind: "answer", by: "X", at: 1 } } } } } } };
-  const { ctx } = leaderboardCtx("room1", { db: fakeDb(tree) });
+/* Round 4, finding 5: the board does not listen to any room's events (each
+   event would re-render every participant's board and carry its author's
+   name to every room). A room the facilitator advanced keeps a stage after
+   everyone has left, and that is enough to list it. */
+test("leaderboard: a room whose members left but that was advanced is listed; events are not read", () => {
+  const tree = { sessions: { ABC123: { rooms: { room1: room(1), room2: { stage: 1, events: { e1: { kind: "answer", by: "X", at: 1 } } } } } } };
+  const { db, ctx } = leaderboardCtx("room1", { db: fakeDb(tree) });
   vm.runInContext("watchLeaderboard()", ctx);
-  assert.ok(vm.runInContext("allRooms.room2", ctx), "room2 is listed from its activity log alone");
+  assert.ok(vm.runInContext("allRooms.room2", ctx), "room2 is listed from its stage");
+  assert.ok(!db.reads.some((p) => /\/events/.test(p)), "no room's events are read");
 });
 
 /* Review of #507, point 3, and round 2, finding 3. A whole-rooms read listed
@@ -403,7 +408,7 @@ test("leaderboard: re-watching keeps the previous values, so no row pulses as a 
   db.deliver();
   vm.runInContext("renderLeaderboard()", ctx);
   assert.deepStrictEqual(Array.from(vm.runInContext("bumped", ctx)), [], "no row pulsed");
-  assert.strictEqual(db.subs.filter((x) => x.live).length, 12, "the first listeners were detached");
+  assert.strictEqual(db.subs.filter((x) => x.live).length, 10, "the first listeners were detached");
 });
 
 test("leaderboard: a refused read is logged, painted and retried once", () => {

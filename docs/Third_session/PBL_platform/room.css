@@ -2756,6 +2756,10 @@ body.moda-llm-active #group-history {
   border-radius: var(--r-md);
 }
 .record-blocked p { margin: 0 0 8px; }
+/* In the room the notice is a full-width banner above the room content:
+   #app is a flex row above 960px (tests-e2e/record-blocked-notice.spec.js). */
+#app > .record-blocked { flex: 0 0 100%; }
+#app:has(> .record-blocked) { flex-wrap: wrap; }
 
 /* LMS (LTI) arrival notice on the join screen and completion status in the
    post-test card (lti-status.js). The status stays in the DOM while empty so

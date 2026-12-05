@@ -312,7 +312,7 @@ test("that client id is bound to the account before the participant can reach a 
      for the same binding. */
   const join = code(bodyOf(SCRIPT, "_joinParticipantAfterAuth"));
   assert.match(join,
-    /claimMembership\("participant"\)[\s\S]*ownClientId\(\)[\s\S]*claimClientMapping\(\)[\s\S]*_joinParticipantWireUp\(\)/,
+    /claimMembership\("participant"\)[\s\S]*ownClientId\(\)[\s\S]*claimClientMapping\(0, true\)[\s\S]*_joinParticipantWireUp\(\)/,
     "the participant join no longer binds the client id before wiring up the pool");
   assert.match(code(bodyOf(SCRIPT, "claimClientMapping")),
     /db\.ref\(sPath\("clientMapping\/" \+ clientId\)\)[\s\S]*ref\.set\(currentUser\.uid\)/,
