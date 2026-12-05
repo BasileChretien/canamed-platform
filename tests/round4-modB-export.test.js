@@ -49,7 +49,8 @@ test("downloadMyRoomAnswers exports only the student's own room + is wired stude
   assert.match(TAKEHOME, /function downloadMyRoomAnswers\(/, "downloadMyRoomAnswers must exist");
   const fn = TAKEHOME.slice(TAKEHOME.indexOf("function downloadMyRoomAnswers"),
     TAKEHOME.indexOf("function downloadMyRoomAnswers") + 8000);
-  assert.match(fn, /rooms\/"\s*\+\s*myRoom/, "must read the participant's OWN room only");
+  // Own room only, child by child (readTakeawayRoom; tests/participant-reads-narrow.test.js).
+  assert.match(fn, /readTakeawayRoom\(myRoom\)/, "must read the participant's OWN room only");
   assert.match(fn, /text\/markdown/, "must produce a Markdown blob");
   // wired in initEndPoll (student path); hidden for admins
   /* Wiring is now the lazy-chunk shim: initEndPoll names the button + the

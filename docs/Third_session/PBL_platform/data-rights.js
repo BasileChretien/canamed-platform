@@ -113,8 +113,7 @@ function downloadMyData() {
   tasks.push(db.ref(consentBasePath(sessionNum) + "/" + clientId).once("value")
     .then(s => { out.consent = s.val(); }, () => { out.consent = null; }));
   // rooms — presence, typing, answers, votes, all filtered by clientId
-  tasks.push(db.ref(sPath("rooms")).once("value").then(s => {
-    const rooms = s.val() || {};
+  tasks.push(readOwnRoomData().then(rooms => {
     Object.keys(rooms).forEach(roomName => {
       const r = rooms[roomName] || {};
       if (r.presence && r.presence[clientId]) {
@@ -195,6 +194,47 @@ function downloadMyData() {
     drSay("data-rights.err.export-failed",
       "Could not export your data — please try again, or contact the facilitator.");
   });
+}
+
+/* The export's room reads, child by child and keyed by this clientId where the
+   node is: never `rooms` or `rooms/<room>` whole, which would carry everyone's
+   tests and survey (tests/participant-reads-narrow.test.js). Same shape as
+   before, so the walk above is unchanged. */
+const OWN_ROOM_CHILDREN = ["presence/$cid", "typing/$cid", "answers", "votes",
+  "tests/$cid", "score/manual", "callForHelp"];
+/* Every room a session can have: the rules cap roomCount at 20
+   (sessions/$sessionId/roomCount .validate). Walking them all, not today's
+   roomCount, keeps entries left in a room above a lowered count in the export.
+   In those rooms the name-matched attributions (score/manual, callForHelp) are
+   not read; presence, typing and tests are read under this client id, and
+   answers and votes are read whole and filtered to this client id below, as
+   in every room.
+   A refused read exports as nothing rather than failing the whole export, and
+   the refusals are logged once, as a count. */
+const MAX_ROOMS = 20;
+const NAME_MATCHED = ["score/manual", "callForHelp"];
+function readOwnRoomData() {
+  const inSession = roomNames(roomCount).concat(myRoom ? [myRoom] : []);
+  const names = roomNames(MAX_ROOMS).concat(inSession).filter((r, i, a) => a.indexOf(r) === i);
+  let refused = 0;
+  return Promise.all(names.map(room => Promise.all(OWN_ROOM_CHILDREN
+    .filter(c => inSession.includes(room) || !NAME_MATCHED.includes(c)).map(c =>
+    db.ref(sPath("rooms/" + room + "/" + c.replace("$cid", clientId))).once("value")
+      .then(snap => [c, snap.val()], () => { refused++; return [c, null]; })))
+    .then(pairs => {
+      const r = {};
+      pairs.forEach(([c, v]) => {
+        if (v == null) return;
+        const [head, tail] = c.split("/");
+        if (!tail) r[head] = v;
+        else r[head] = Object.assign({}, r[head], { [tail === "$cid" ? clientId : tail]: v });
+      });
+      return [room, r];
+    })))
+    .then(rows => {
+      if (refused) { try { console.warn("my-data: " + refused + " read(s) refused; those parts are left out"); } catch (_) {} }
+      return Object.fromEntries(rows.filter(([, r]) => Object.keys(r).length));
+    });
 }
 
 /* ---- Account deletion ------------------------------------------------------

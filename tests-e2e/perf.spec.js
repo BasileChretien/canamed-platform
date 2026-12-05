@@ -991,6 +991,19 @@ const TTI_LIMIT_MS = onCI ? 6000 : 3000;
 //     Entries above that trimmed or moved comments to stay under the cap
 //     describe a constraint that is gone; code and strings still count.
 //     MARGIN ~3.45 KB.
+//   2026-12-05 (twenty-second entry): CAP UNCHANGED (159). Participant reads
+//     stop taking whole rooms (#507): the leaderboard watches each room's
+//     score and teamName (watchLeaderboard), the test and survey cards check
+//     the participant's clientMapping first and say so in the card when the
+//     answers cannot be saved (ensureOwnMapping, recordBlocked), and the
+//     super-admin reset writes its proof. The notices' styles and the
+//     dashboard's read-lost notice are in the lazy room.css / admin.css /
+//     script-admin.js. Measured as deployed (the build), main at v211 after
+//     #509: ~155.55 -> 156.89 KB (+1.34 KB, code and strings in script.js;
+//     the review rounds added the presence/stage watches, the "taken" and
+//     "rowed" notices, per-read catches in the export, the checked
+//     waiting-list write tied to its join, and the join-only fresh id for an
+//     unbound legacy row). MARGIN ~2.11 KB.
 const FIRST_PARTY_BYTES_LIMIT_KB = 159;
 
 test.describe("Perf budget — splash", () => {
