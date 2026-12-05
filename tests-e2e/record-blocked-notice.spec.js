@@ -164,7 +164,7 @@ test("dashboard: a cancelled rooms read shows one notice asking to reload", asyn
    a row that went missing). The notice must be on the screen in view, the
    room, not on the hidden waiting screen. LOCAL mode never refuses, so the
    refusal is stood in for by making LocalRef.set reject for pool paths. */
-test("in a room: a refused waiting-list write shows a visible notice in the room", async ({ page }) => {
+async function refusedInRoom(page) {
   page.on("dialog", (d) => { try { d.accept(); } catch (_) {} });
   await page.goto("/");
   await page.locator("#splash-go-create").dispatchEvent("click");
@@ -201,8 +201,13 @@ test("in a room: a refused waiting-list write shows a visible notice in the room
       return /\/pool\//.test(this._path) ? Promise.reject(Object.assign(new Error("denied"), { code: "PERMISSION_DENIED" })) : set.call(this, v);
     };
     window.ensureOwnMapping = () => Promise.resolve("missing");
+    window.scrollTo(0, document.body.scrollHeight);
     window.writeOwnPoolRow(null);
   });
+}
+
+test("in a room: a refused waiting-list write shows a visible notice in the room", async ({ page }) => {
+  await refusedInRoom(page);
   const box = page.locator("#app > .record-blocked");
   await expect(box).toBeVisible({ timeout: 10_000 });
   await expect(box).toHaveAttribute("role", "alert");
@@ -210,4 +215,25 @@ test("in a room: a refused waiting-list write shows a visible notice in the room
   const btn = box.locator("button");
   await expect(btn).toBeVisible();
   expect(parseInt(await btn.evaluate((b) => getComputedStyle(b).minHeight), 10) || 0).toBeGreaterThanOrEqual(44);
+  await expect(box, "brought into view").toBeInViewport();
+});
+
+/* Review round 4, finding 3: above 960px #app is a flex row, and the notice
+   became a left column beside #room-main. It is a full-width banner above
+   the room content at every width. */
+test("in a room at 1280px: the notice is a full-width banner above the room content", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await refusedInRoom(page);
+  const box = page.locator("#app > .record-blocked");
+  await expect(box).toBeVisible({ timeout: 10_000 });
+  const geo = await page.evaluate(() => {
+    const r = (sel) => document.querySelector(sel).getBoundingClientRect();
+    const app = document.getElementById("app");
+    const cs = getComputedStyle(app);
+    const inner = app.getBoundingClientRect().width - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+    return { box: r("#app > .record-blocked").toJSON(), main: r("#room-main").toJSON(), inner };
+  });
+  expect(Math.abs(geo.box.width - geo.inner), "as wide as #app's content box").toBeLessThanOrEqual(4);
+  expect(geo.box.bottom, "above #room-main").toBeLessThanOrEqual(geo.main.top + 1);
+  await expect(box).toBeInViewport();
 });

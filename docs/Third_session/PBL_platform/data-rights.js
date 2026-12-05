@@ -205,8 +205,10 @@ const OWN_ROOM_CHILDREN = ["presence/$cid", "typing/$cid", "answers", "votes",
 /* Every room a session can have: the rules cap roomCount at 20
    (sessions/$sessionId/roomCount .validate). Walking them all, not today's
    roomCount, keeps entries left in a room above a lowered count in the export.
-   In those rooms only what is keyed by this client id is read: the name-matched
-   attributions (score/manual, callForHelp) are left to the session's rooms.
+   In those rooms the name-matched attributions (score/manual, callForHelp) are
+   not read; presence, typing and tests are read under this client id, and
+   answers and votes are read whole and filtered to this client id below, as
+   in every room.
    A refused read exports as nothing rather than failing the whole export, and
    the refusals are logged once, as a count. */
 const MAX_ROOMS = 20;

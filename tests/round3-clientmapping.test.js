@@ -180,6 +180,7 @@ test("CM-client: script.js defines claimClientMapping() and calls it in the join
     "script.js must define claimClientMapping()");
   assert.match(SCRIPT_JS, /clientMapping\/"\s*\+\s*clientId/,
     "claimClientMapping must write sPath('clientMapping/' + clientId)");
-  assert.match(SCRIPT_JS, /claimMembership\("participant"\)[\s\S]{0,120}?claimClientMapping\(\)/,
+  // `(0, true)`: the join path, the only caller allowed to take a fresh id
+  assert.match(SCRIPT_JS, /claimMembership\("participant"\)[\s\S]{0,400}?claimClientMapping\(0, true\)/,
     "the join chain must call claimClientMapping() after claimMembership()");
 });

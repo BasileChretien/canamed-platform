@@ -3603,14 +3603,18 @@ function claimMembership(roleStr) {
  * read the binding as who owns a $clientId slot and who wrote an entry's
  * `cid`. Best-effort + idempotent. `fresh` (a facilitator, who looks again
  * that many times): an id somebody else holds is replaced by a new one. */
-function claimClientMapping(fresh) {
+function claimClientMapping(fresh, joining) {
   if (!db || !currentUser || !currentUser.uid || !sessionNum || !clientId) {
     return Promise.resolve();
   }
   const again = () => (fresh ? claimClientMapping(fresh - 1) : undefined);
-  /* A participant's claim refused because this id already has a waiting-list
-     row and no binding (an older shell's join whose binding failed): that id
-     can never be bound, so take a fresh one and go on with the join. */
+  /* JOIN PATH ONLY (`joining`), before any ref is built on the id: a claim
+     refused because this id already has a waiting-list row and no binding (an
+     older shell's join whose binding failed) can never succeed, so the join
+     takes a fresh id. The old row stays (the facilitator may remove it), and
+     records made under the old id stay with it: unbound, they were never in
+     the research export (tests/record-mapping-guard.test.js). Anywhere else
+     the id never changes mid-session. */
   const freshIfRowed = () => db.ref(sPath("pool/" + clientId)).once("value").then(s => {
     if (s.val() == null) return;
     clientId = mintClientId();
@@ -3628,7 +3632,7 @@ function claimClientMapping(fresh) {
       }
       return ref.set(currentUser.uid).catch(e => {
         const code = e && e.code;
-        if (code === "PERMISSION_DENIED" && !fresh) return freshIfRowed();
+        if (code === "PERMISSION_DENIED" && !fresh && joining) return freshIfRowed();
         if (code === "PERMISSION_DENIED") return again(); // raced another writer, or closed
         try { console.warn("claimClientMapping failed:", code); } catch (_) {}
       });
@@ -3701,7 +3705,7 @@ function _joinParticipantAfterAuth() {
   // owner-only write rules accept our own pool/presence/typing/tests writes.
   claimMembership("participant")
     .then(() => ownClientId())
-    .then(() => claimClientMapping())
+    .then(() => claimClientMapping(0, true))
     .then(() => claimStableIdMapping())
     .then(() => writeRoster())
     .then(() => {
@@ -3818,7 +3822,7 @@ function writeOwnPoolRow(room) {
       .catch(st => {
         if (!mine()) return;
         poolRowState = "refused";
-        recordBlocked(screenOnView(), () => writeOwnPoolRow(room), st === "taken" ? st : "", true);
+        recordBlocked(screenOnView(), () => writeOwnPoolRow(room), st === "taken" || st === "rowed" ? st : "", true);
       }));
 }
 
@@ -3918,16 +3922,19 @@ function _testRef(which) {
   return db.ref(sPath("rooms/" + myRoom + "/tests/" + clientId + "/" + which));
 }
 
-/* "ok", "missing" (claimed again, up to `tries` times) or "taken" (another
-   account holds this tab's id: no retry can help). The rules let a
+/* "ok", "missing" (claimed again, up to `tries` times), "taken" (another
+   account holds this tab's id) or "rowed" (still unbound, and the id has a
+   waiting-list row, so the rules can refuse the claim for good). Never
+   changes the tab's id: only a reload and a new join do that. The rules let a
    participant read their own test and survey only once clientMapping/<cid>
    is theirs (tests/record-mapping-guard.test.js). */
 function ensureOwnMapping(tries) {
   if (MODE !== "shared" || !db || !currentUser || !currentUser.uid || !sessionNum || !clientId) return Promise.resolve("ok");
   return db.ref(sPath("clientMapping/" + clientId)).once("value")
     .then(s => s.val() == null ? "missing" : s.val() === currentUser.uid ? "ok" : "taken", () => "missing")
-    .then(st => st !== "missing" || tries <= 0 ? st : claimClientMapping()
-      .then(() => new Promise(r => setTimeout(r, 600))).then(() => ensureOwnMapping(tries - 1)));
+    .then(st => st !== "missing" ? st : tries <= 0
+      ? db.ref(sPath("pool/" + clientId)).once("value").then(p => (p.val() == null ? st : "rowed"), () => st)
+      : claimClientMapping().then(() => new Promise(r => setTimeout(r, 600))).then(() => ensureOwnMapping(tries - 1)));
 }
 /* In-card notice that answers cannot be saved; no retry clears it. "taken":
    reloading with a fresh tab id is the only way out, so that is the button. */
@@ -3935,14 +3942,16 @@ function recordBlocked(card, retry, why, atTop) {
   let box = card && card.querySelector(".record-blocked");
   if (box) box.remove();
   if (!card || !retry) return;
-  const taken = why === "taken";
+  const taken = why === "taken" || why === "rowed";
   box = document.createElement("div");
   box.className = "record-blocked";
   box.setAttribute("role", "alert");
   const p = document.createElement("p");
-  p.textContent = taken
+  p.textContent = why === "taken"
     ? "This page is linked to another sign-in, so your answers cannot be saved here. Reload the page and join the session again."
-    : "Your answers cannot be saved right now. Check your connection, then try again.";
+    : why === "rowed"
+      ? "This page could not be linked to you, so your answers cannot be saved here. Reload the page and join the session again."
+      : "Your answers cannot be saved right now. Check your connection, then try again.";
   const b = document.createElement("button");
   b.type = "button";
   b.className = "teams-btn record-retry";
@@ -3954,7 +3963,9 @@ function recordBlocked(card, retry, why, atTop) {
     location.reload();
   });
   box.append(p, b);
-  if (atTop) card.insertBefore(box, card.firstChild); else card.appendChild(box);
+  if (!atTop) return card.appendChild(box);
+  card.insertBefore(box, card.firstChild);
+  try { box.scrollIntoView({ block: "nearest", behavior: reducedMotion() ? "auto" : "smooth" }); } catch (_) {}
 }
 
 function _tFmt(key, vars) {
@@ -8504,9 +8515,8 @@ function watchLeaderboard() {
   allRooms = Object.fromEntries(names.filter(r => allRooms[r]).map(r => [r, allRooms[r]]));
   lbSeen = new Set(Object.keys(allRooms));
   names.forEach(r => {
-    ["score", "teamName", "presence", "stage", "events"].concat(r === myRoom ? ["votes", "stageAt"] : []).forEach(f => {
-      const base = db.ref(sPath("rooms/" + r + "/" + f));
-      const ref = f === "events" && base.limitToLast ? base.limitToLast(1) : base;
+    ["score", "teamName", "presence", "stage"].concat(r === myRoom ? ["votes", "stageAt"] : []).forEach(f => {
+      const ref = db.ref(sPath("rooms/" + r + "/" + f));
       let retried = false;
       const cb = snap => lbSet(r, f, snap.val());
       const onErr = err => {

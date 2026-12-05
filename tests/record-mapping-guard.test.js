@@ -70,7 +70,8 @@ test("a missing mapping is claimed again, and true once the claim lands", async 
 });
 
 test("a mapping that never lands: \"missing\" after three more claims (bounded)", async () => {
-  assert.deepStrictEqual(await guard({}), { ok: "missing", claims: 3, reads: 4 });
+  // the last read asks whether the id has a waiting-list row (it has none here)
+  assert.deepStrictEqual(await guard({}), { ok: "missing", claims: 3, reads: 5 });
 });
 
 /* Review round 2, finding 4: a mapping held by ANOTHER account is not a
@@ -83,7 +84,7 @@ test("a mapping held by another account: \"taken\" at once, nothing claimed", as
 
 test("the \"taken\" notice says to reload and rejoin, and its button starts a fresh tab id", () => {
   const body = fnSource("recordBlocked");
-  assert.match(body, /const taken = why === "taken";/);
+  assert.match(body, /const taken = why === "taken" \|\| why === "rowed";/);
   assert.match(body, /Reload the page and join the session again\./);
   assert.match(body, /"Reload and join again"/);
   assert.match(body, /sessionStorage\.removeItem\("canamed_client"\)[\s\S]{0,40}location\.reload\(\)/);
@@ -209,7 +210,7 @@ test("pool row: the state is reset on each join and on Leave", () => {
 /* Review round 3, finding 6: a participant whose tab id already has a
    waiting-list row but no binding (an older shell's join whose binding failed)
    can never bind that id; the claim takes a fresh id and the join goes on. */
-test("claim: refused because the id already has an unbound row: a fresh id is taken and bound", async () => {
+test("claim (join path): refused because the id already has an unbound row: a fresh id is taken and bound", async () => {
   const sets = [];
   let minted = 0;
   const sandbox = {
@@ -225,7 +226,7 @@ test("claim: refused because the id already has an unbound row: a fresh id is ta
   };
   vm.createContext(sandbox);
   vm.runInContext(fnSource("claimClientMapping"), sandbox);
-  await vm.runInContext("claimClientMapping()", sandbox);
+  await vm.runInContext("claimClientMapping(0, true)", sandbox);
   assert.strictEqual(vm.runInContext("clientId", sandbox), "cFRESH1");
   assert.deepStrictEqual(sets, ["sessions/abc123/clientMapping/cLEGACY", "sessions/abc123/clientMapping/cFRESH1"]);
 });
@@ -248,4 +249,59 @@ test("claim: refused with no row for the id: the id is kept (closed session, a r
 test("pool row: the listener's safety net does not re-assert while a write is in flight or refused", () => {
   assert.match(SCRIPT, /if \(!mine && joined\) \{[\s\S]{0,120}if \(!poolRowState\) writeOwnPoolRow\(myRoom \|\| null\);/);
   assert.doesNotMatch(SCRIPT, /refMyPool\.set\(poolRow\(myRoom \|\| null\)\)/);
+});
+
+/* Review round 4, finding 1 (MUST FIX). The fresh-id swap is for the join
+   path only. From ensureOwnMapping() (the test card, the survey card, the
+   waiting-list write) the participant is already wired: refs, the pool row,
+   records under the id. Changing the id there orphaned the pre-test and lost
+   the pre/post linkage. There the id never changes; the state is "rowed" and
+   the card says to reload and join again. */
+function rowedSandbox() {
+  let minted = 0;
+  const sandbox = {
+    MODE: "shared", db: { ref: (p) => ({
+      once: () => Promise.resolve({ val: () => (p.includes("/pool/cOLD") ? { name: "Aiko" } : null),
+        exists: () => p.includes("/pool/cOLD") }),
+      set: () => Promise.reject(Object.assign(new Error("d"), { code: "PERMISSION_DENIED" })),
+    }) },
+    currentUser: { uid: "u1" }, sessionNum: "abc123", clientId: "cOLD",
+    sPath: (p) => "sessions/abc123/" + p,
+    mintClientId: () => "cNEW" + (++minted), console: { warn() {} },
+    setTimeout: (fn) => fn(),
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(fnSource("claimClientMapping") + "\n" + fnSource("ensureOwnMapping"), sandbox);
+  return { sandbox, minted: () => minted };
+}
+
+test("ensureOwnMapping never changes the tab's id; an unbound id with a row is \"rowed\"", async () => {
+  const { sandbox, minted } = rowedSandbox();
+  const st = await vm.runInContext("ensureOwnMapping(3)", sandbox);
+  assert.strictEqual(st, "rowed");
+  assert.strictEqual(vm.runInContext("clientId", sandbox), "cOLD", "the id is unchanged");
+  assert.strictEqual(minted(), 0, "no fresh id was minted");
+});
+
+test("claim outside the join path: refused with a row, the id is kept", async () => {
+  const { sandbox, minted } = rowedSandbox();
+  await vm.runInContext("claimClientMapping()", sandbox);
+  assert.strictEqual(vm.runInContext("clientId", sandbox), "cOLD");
+  assert.strictEqual(minted(), 0);
+});
+
+test("only the join chain asks for the swap, before the wire-up builds a ref", () => {
+  const at = SCRIPT.indexOf("function _joinParticipantAfterAuth(");
+  const join = SCRIPT.slice(at, SCRIPT.indexOf("\n}\n", at));
+  assert.ok(join.indexOf("claimClientMapping(0, true)") > 0 &&
+    join.indexOf("claimClientMapping(0, true)") < join.indexOf("_joinParticipantWireUp()"));
+  assert.strictEqual(SCRIPT.split("claimClientMapping(0, true)").length - 1, 1, "no other caller passes `joining`");
+  assert.match(fnSource("ensureOwnMapping"), /claimClientMapping\(\)\.then/, "ensureOwnMapping claims without `joining`");
+});
+
+test("\"rowed\" gets the reload-and-join-again notice", () => {
+  const body = fnSource("recordBlocked");
+  assert.match(body, /const taken = why === "taken" \|\| why === "rowed";/);
+  assert.match(body, /could not be linked to you/);
+  assert.match(fnSource("writeOwnPoolRow"), /st === "taken" \|\| st === "rowed" \? st : ""/);
 });

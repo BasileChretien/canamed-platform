@@ -117,7 +117,7 @@ test("no row under the tab's id (a first join, a new tab) keeps the id", async (
 
 test("the join chain checks the row after the membership claim and before the id is bound", () => {
   const fn = extract(SCRIPT, "_joinParticipantAfterAuth");
-  const order = ["claimMembership(", "ownClientId()", "claimClientMapping()"].map((s) => fn.indexOf(s));
+  const order = ["claimMembership(", "ownClientId()", "claimClientMapping(0, true)"].map((s) => fn.indexOf(s));
   assert.ok(order.every((i) => i > -1), "all three are in the chain: " + order);
   assert.ok(order[0] < order[1] && order[1] < order[2],
     "membership first (the read needs it), then the row check, then the clientMapping write");
