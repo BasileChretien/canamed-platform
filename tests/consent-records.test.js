@@ -335,7 +335,9 @@ test("the pieces of the harness are the ones the page runs", () => {
      the pool row, which both pool writes build with poolRow(). The node and the
      fallback are pinned in tests/consent-record.test.js. */
   const wire = extractFn(SCRIPT, "_joinParticipantWireUp");
-  assert.strictEqual(wire.split("refMyPool.set(poolRow(").length - 1, 2);
+  // both pool writes go through writeOwnPoolRow(), which builds the row with poolRow()
+  assert.strictEqual(wire.split("writeOwnPoolRow(").length - 1, 2);
+  assert.strictEqual(extractFn(SCRIPT, "writeOwnPoolRow").split("refMyPool.set(poolRow(room))").length - 1, 2);
   assert.strictEqual(wire.split("writeConsentRecord();").length - 1, 1);
   assert.match(extractFn(SCRIPT, "writeConsentRecord"),
     /db\.ref\(consentBasePath\(sessionNum\) \+ "\/" \+ clientId\)\.set\(myConsent\)/);

@@ -461,6 +461,29 @@ function checkCallAlerts() {
   document.title = n > 0 ? "(" + n + ") " + baseTitle : baseTitle;
 }
 
+/* The rooms listener is cancelled when the rules stop taking this tab for a
+   facilitator: the session read needs a proof equal to the CURRENT password
+   hash, so another facilitator's password reset ends it. Say so in the page
+   instead of leaving the dashboard frozen (tests/admin-read-lost.test.js). */
+function adminReadLost(err) {
+  try { console.warn("[dashboard] rooms read cancelled:", err && err.code); } catch (_) {}
+  const app = el("admin-app");
+  if (!app || app.querySelector(".admin-read-lost")) return;
+  const box = document.createElement("div");
+  box.className = "admin-read-lost";
+  box.setAttribute("role", "alert");
+  const p = document.createElement("p");
+  p.textContent = tFallback("admin.read-lost",
+    "This dashboard has lost access to the session data and has stopped updating. Reload the page and enter the session password again.");
+  const b = document.createElement("button");
+  b.type = "button";
+  b.className = "teams-btn";
+  b.textContent = tFallback("admin.read-lost-btn", "Reload");
+  b.addEventListener("click", () => location.reload());
+  box.append(p, b);
+  app.insertBefore(box, app.firstChild);
+}
+
 let refConsents = null;
 /* The collection read was refused (tests/consent-record.test.js): by rights,
    or by deployed rules that predate consents/? Our own bound id's record is
@@ -607,7 +630,7 @@ function startAdmin() {
     }
     clearTimeout(dashRenderTimer);
     dashRenderTimer = setTimeout(_flushDashRender, 400);
-  });
+  }, adminReadLost);
   // keep the "minutes in stage" timers fresh even when nothing changes
   setInterval(() => {
     if (started) { renderDashboard(); renderSidebar(); }
@@ -717,11 +740,14 @@ function adminRemoveStudent(cid) {
   if (typeof confirm === "function" && !confirm(
     "Remove " + nm + " from the waiting list? They'll have to rejoin if they come back."
   )) return;
-  // Best-effort: clear from Firebase if their entry still exists, AND
-  // wipe the local sticky record so the admin's view stops showing them.
-  if (refPool) refPool.child(cid).remove().catch(e => console.error("admin remove failed", e));
-  delete adminSeenPool[cid];
-  renderPrestart();
+  // Drop the local sticky record only once the database has removed the row;
+  // a refused delete is said, not hidden (tests/admin-remove-student.test.js).
+  const forget = () => { delete adminSeenPool[cid]; renderPrestart(); };
+  if (!refPool) return forget();
+  refPool.child(cid).remove().then(forget, e => {
+    console.error("admin remove failed", e);
+    toast("Could not remove " + nm + " from the waiting list: the database refused it. Reload the dashboard and try again.");
+  });
 }
 
 /* Periodically re-render the prestart list so age-based status

@@ -312,7 +312,7 @@ test("that client id is bound to the account before the participant can reach a 
      for the same binding. */
   const join = code(bodyOf(SCRIPT, "_joinParticipantAfterAuth"));
   assert.match(join,
-    /claimMembership\("participant"\)[\s\S]*ownClientId\(\)[\s\S]*claimClientMapping\(\)[\s\S]*_joinParticipantWireUp\(\)/,
+    /claimMembership\("participant"\)[\s\S]*ownClientId\(\)[\s\S]*claimClientMapping\(0, true\)[\s\S]*_joinParticipantWireUp\(\)/,
     "the participant join no longer binds the client id before wiring up the pool");
   assert.match(code(bodyOf(SCRIPT, "claimClientMapping")),
     /db\.ref\(sPath\("clientMapping\/" \+ clientId\)\)[\s\S]*ref\.set\(currentUser\.uid\)/,
@@ -320,9 +320,15 @@ test("that client id is bound to the account before the participant can reach a 
   /* The id changes in two places after load. One is ahead of the binding in
      the chain above; the other is the binding itself, replacing an id it
      found in somebody else's hands and binding the new one at once (the
-     facilitator's join — tested by running it, below). */
-  assert.strictEqual(count(code(SCRIPT), /\bclientId = mintClientId\(\)/g), 3,
+     facilitator's join — tested by running it, below). Since 2026-12 the
+     binding has a second such place, for a participant whose id already has a
+     waiting-list row and no binding: it takes a fresh id and binds it at once
+     (tests/record-mapping-guard.test.js). */
+  assert.strictEqual(count(code(SCRIPT), /\bclientId = mintClientId\(\)/g), 4,
     "clientId is assigned somewhere new: is it bound before an entry is written under it?");
+  assert.match(code(bodyOf(SCRIPT, "claimClientMapping")),
+    /clientId = mintClientId\(\);\s*return claimClientMapping\(1\);/,
+    "the participant's fresh id must be bound at once");
   assert.match(code(bodyOf(SCRIPT, "ownClientId")), /clientId = mintClientId\(\)/);
   assert.match(code(bodyOf(SCRIPT, "claimClientMapping")),
     /if \(!fresh \|\| snap\.val\(\) === currentUser\.uid\) return;\s*clientId = mintClientId\(\);\s*return again\(\);/,
