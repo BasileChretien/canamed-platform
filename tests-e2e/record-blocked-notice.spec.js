@@ -60,7 +60,7 @@ test.describe("answers that cannot be saved are said so, in the card", () => {
   test("pre-test: no mapping → a notice with Try again, and no Start or Skip", async ({ page }) => {
     await inRoom(page);
     await page.evaluate(() => {
-      window.ensureOwnMapping = () => Promise.resolve(false);
+      window.ensureOwnMapping = () => Promise.resolve("missing");
       window.renderPreTest();
     });
     await expect.poll(() => notice(page, "pretest-card")).not.toBeNull();
@@ -74,17 +74,35 @@ test.describe("answers that cannot be saved are said so, in the card", () => {
 
     /* Try again, once the mapping is there: the notice goes, Start comes back. */
     await page.evaluate(() => {
-      window.ensureOwnMapping = () => Promise.resolve(true);
+      window.ensureOwnMapping = () => Promise.resolve("ok");
       document.querySelector("#pretest-card .record-blocked button").click();
     });
     await expect.poll(() => notice(page, "pretest-card")).toBeNull();
     await expect.poll(() => hidden(page, "pretest-start-btn")).toBe(false);
   });
 
+  test("pre-test: an id held by another sign-in → no retry, a notice to reload and join again", async ({ page }) => {
+    await inRoom(page);
+    await page.evaluate(() => {
+      window.__calls = 0;
+      window.ensureOwnMapping = () => { window.__calls++; return Promise.resolve("taken"); };
+      window.renderPreTest();
+    });
+    await expect.poll(() => notice(page, "pretest-card")).not.toBeNull();
+    const n = await notice(page, "pretest-card");
+    expect(n.role).toBe("alert");
+    expect(n.text).toMatch(/linked to another sign-in/i);
+    expect(n.text).toMatch(/reload the page and join the session again/i);
+    expect(n.button).toMatch(/reload and join again/i);
+    expect(n.buttonMinHeight).toBeGreaterThanOrEqual(44);
+    expect(await hidden(page, "pretest-start-btn")).toBe(true);
+    expect(await page.evaluate(() => window.__calls), "checked once, no retry loop").toBe(1);
+  });
+
   test("pre-test: a refused start is surfaced, and the question runner is taken away", async ({ page }) => {
     await inRoom(page);
     await page.evaluate(() => {
-      window.ensureOwnMapping = () => Promise.resolve(true);
+      window.ensureOwnMapping = () => Promise.resolve("ok");
       window._saveTestStart = () => Promise.resolve(false);
       window.renderPreTest();
     });
@@ -99,14 +117,14 @@ test.describe("answers that cannot be saved are said so, in the card", () => {
   test("feedback survey: no mapping → the same notice; Try again restores it", async ({ page }) => {
     await inRoom(page);
     await page.evaluate(() => {
-      window.ensureOwnMapping = () => Promise.resolve(false);
+      window.ensureOwnMapping = () => Promise.resolve("missing");
       window.renderSurvey();
     });
     await expect.poll(() => notice(page, "survey-card")).not.toBeNull();
     expect((await notice(page, "survey-card")).role).toBe("alert");
     expect(await hidden(page, "survey-start-btn")).toBe(true);
     await page.evaluate(() => {
-      window.ensureOwnMapping = () => Promise.resolve(true);
+      window.ensureOwnMapping = () => Promise.resolve("ok");
       document.querySelector("#survey-card .record-blocked button").click();
     });
     await expect.poll(() => notice(page, "survey-card")).toBeNull();
@@ -136,7 +154,7 @@ test("dashboard: a cancelled rooms read shows one notice asking to sign in again
   expect(out.count).toBe(1);
   expect(out.first, "at the top of the dashboard").toBe(true);
   expect(out.role).toBe("alert");
-  expect(out.text).toMatch(/password may have been changed/i);
-  expect(out.button).toMatch(/sign in again/i);
+  expect(out.text).toMatch(/lost access to the session data/i);
+  expect(out.button).toMatch(/reload/i);
   expect(out.minHeight).toBeGreaterThanOrEqual(44);
 });

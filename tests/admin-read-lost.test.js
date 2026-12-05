@@ -27,12 +27,17 @@ test("the dashboard's rooms listener passes adminReadLost as its cancel callback
   assert.match(ADMIN, /refRooms\.on\("value", snap => \{[\s\S]*?\n  \}, adminReadLost\);/);
 });
 
-test("adminReadLost shows one announced notice with a reload, and logs the cancel", () => {
+/* Review round 2, finding 5: a cancel has several possible causes (a reset,
+   a revoked proof, a membership removed), so the words say only what is true
+   for all of them. */
+test("adminReadLost shows one announced notice with a reload, in neutral words, and logs the cancel", () => {
   const at = ADMIN.indexOf("function adminReadLost(");
   assert.ok(at >= 0);
   const body = ADMIN.slice(at, ADMIN.indexOf("\n}\n", at));
   assert.match(body, /querySelector\("\.admin-read-lost"\)\) return;/, "one notice, however many cancels");
   assert.match(body, /setAttribute\("role", "alert"\)/);
   assert.match(body, /location\.reload\(\)/);
+  assert.match(body, /lost access to the session data/);
+  assert.doesNotMatch(body, /password may have been changed/);
   assert.match(body, /console\.warn\("\[dashboard\] rooms read cancelled:"/);
 });

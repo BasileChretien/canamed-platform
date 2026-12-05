@@ -474,12 +474,14 @@
     if (!db || typeof sPath !== "function" || !window.myRoom) return null;
     var roomBase  = sPath("rooms/" + window.myRoom);
     var scoreBase = roomBase + "/score";
-    // The chat is deliberately NOT under the room subtree. `sessions/<code>`
-    // grants .read to every session member and RTDB .read CASCADES, so a
-    // room-scoped rule down there restricted nothing — every member of the
-    // session could read every room's conversation with the patient. It now
-    // lives in the top-level roomChat/ tree, which has its own per-room .read
-    // (plus the facilitator, for debrief). See roomChatPath() in script.js.
+    // The chat is deliberately NOT under the room subtree. When it moved,
+    // `sessions/<code>` granted .read to every session member and RTDB .read
+    // CASCADES, so a room-scoped rule down there restricted nothing. Since
+    // #508 that session read is the facilitators' and members read room
+    // children one by one, so a room child would still be readable by every
+    // member. The chat lives in the top-level roomChat/ tree, which has its
+    // own per-room .read (plus the facilitator, for debrief). See
+    // roomChatPath() in script.js.
     var chatPath = (typeof window.roomChatPath === "function")
       ? window.roomChatPath(window.sessionNum, window.myRoom)
       : null;

@@ -144,6 +144,55 @@ test("data-rights: a room with nothing in it is left out, as the whole-tree read
   assert.deepStrictEqual(Object.keys(rooms).sort(), ["room1", "room2"]);
 });
 
+/* Review round 2, finding 2: the export walks every room a session can have
+   (the rules cap roomCount at 20), so entries left in a room above a lowered
+   roomCount are still in the participant's Art. 15 copy. */
+test("data-rights: entries in a room above a lowered roomCount are still exported", async () => {
+  const tree = { sessions: { ABC123: { rooms: { room1: room(1), room3: room(3) } } } };
+  const db = fakeDb(tree);
+  const ctx = vm.createContext({
+    db, roomNames, roomCount: 2, myRoom: "room1", clientId: ME, sPath: (p) => S + "/" + p, console,
+  });
+  vm.runInContext(read("data-rights.js"), ctx);
+  const rooms = await vm.runInContext("readOwnRoomData()", ctx);
+  assert.ok(rooms.room3, "room3 is in the export although roomCount is 2");
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(rooms.room3.tests)), { [ME]: { pre: { score: 50 } } });
+});
+
+test("data-rights: MAX_ROOMS is the rules' cap on roomCount, in both trees", () => {
+  const RULES = JSON.parse(read("database.rules.json")).rules;
+  const max = Number(read("data-rights.js").match(/const MAX_ROOMS = (\d+);/)[1]);
+  for (const t of [RULES.sessions.$sessionId, RULES.orgs.$orgSlug.sessions.$sessionId]) {
+    const m = t.roomCount[".validate"].match(/newData\.val\(\) <= (\d+)/);
+    assert.ok(m, "roomCount .validate states a maximum");
+    assert.strictEqual(max, Number(m[1]), "MAX_ROOMS must equal the rules' roomCount maximum");
+  }
+});
+
+/* Review round 2, finding 1: one refused child read used to fail the whole
+   export. Each read is caught: a refused child exports as nothing and the
+   export completes with the rest. */
+test("data-rights: a refused read of one child does not fail the export", async () => {
+  const base = fakeDb(TREE);
+  const db = {
+    ref(p) {
+      const r = base.ref(p);
+      if (/\/tests\//.test(p)) return { once: () => Promise.reject(Object.assign(new Error("denied"), { code: "PERMISSION_DENIED" })) };
+      return r;
+    },
+  };
+  const warned = [];
+  const ctx = vm.createContext({
+    db, roomNames, roomCount: 2, myRoom: "room1", clientId: ME, sPath: (p) => S + "/" + p,
+    console: { warn: (...a) => warned.push(a.join(" ")) },
+  });
+  vm.runInContext(read("data-rights.js"), ctx);
+  const rooms = await vm.runInContext("readOwnRoomData()", ctx);
+  assert.strictEqual(rooms.room1.tests, undefined, "the refused child is not exported");
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(rooms.room1.presence)), { [ME]: { name: "Me" } }, "the rest is");
+  assert.ok(warned.some((w) => /my-data read refused/.test(w)), "the refusal is logged");
+});
+
 test("data-rights: downloadMyData walks readOwnRoomData(), not a rooms snapshot", () => {
   const src = read("data-rights.js");
   assert.match(src, /tasks\.push\(readOwnRoomData\(\)\.then\(rooms =>/);
@@ -231,21 +280,22 @@ function asyncDb(tree) {
   };
 }
 
-test("leaderboard: per-room score and teamName, plus the own room's debrief fields", () => {
+test("leaderboard: per-room score, teamName and presence, plus the own room's debrief fields", () => {
   const { db, ctx } = leaderboardCtx("room1");
   vm.runInContext("watchLeaderboard()", ctx);
 
   assertNarrow(db.reads);
   assert.deepStrictEqual(db.reads.map((p) => p.slice((S + "/rooms/").length)).sort(), [
-    "room1/score", "room1/stage", "room1/stageAt", "room1/teamName", "room1/votes",
-    "room2/score", "room2/teamName",
+    "room1/presence", "room1/score", "room1/stage", "room1/stageAt", "room1/teamName", "room1/votes",
+    "room2/presence", "room2/score", "room2/teamName",
   ]);
 
   const all = JSON.parse(JSON.stringify(vm.runInContext("allRooms", ctx)));
   const want = TREE.sessions.ABC123.rooms;
-  assert.deepStrictEqual(all.room2, { score: want.room2.score, teamName: "Team 2" });
+  assert.deepStrictEqual(all.room2, { score: want.room2.score, teamName: "Team 2", presence: want.room2.presence });
   assert.deepStrictEqual(all.room1, {
-    score: want.room1.score, teamName: "Team 1", votes: want.room1.votes, stage: 2, stageAt: 1000,
+    score: want.room1.score, teamName: "Team 1", presence: want.room1.presence,
+    votes: want.room1.votes, stage: 2, stageAt: 1000,
   });
 
   // The first values are painted once, not once per listener.
@@ -258,40 +308,44 @@ test("leaderboard: per-room score and teamName, plus the own room's debrief fiel
 test("leaderboard: teardown detaches exactly what it attached", () => {
   const { db, ctx } = leaderboardCtx("room2");
   vm.runInContext("watchLeaderboard()", ctx);
-  assert.strictEqual(db.subs.filter((s) => s.live).length, 7);
+  assert.strictEqual(db.subs.filter((s) => s.live).length, 9);
   vm.runInContext("unwatchLeaderboard()", ctx);
   assert.strictEqual(db.subs.filter((s) => s.live).length, 0);
   assert.strictEqual(vm.runInContext("lbSubs.length", ctx), 0);
 });
 
-test("leaderboard: a value going away removes the field; the watched room keeps its entry", () => {
+test("leaderboard: a value going away removes the field, and a room with nothing left its entry", () => {
   const { ctx } = leaderboardCtx("room1");
-  vm.runInContext("allRooms = { room3: { teamName: 'x' } }; lbSet('room3', 'teamName', null)", ctx);
-  assert.deepStrictEqual(JSON.parse(JSON.stringify(vm.runInContext("allRooms", ctx))), { room3: {} });
+  vm.runInContext("allRooms = { room3: { teamName: 'x', presence: { a: 1 } } }; lbSet('room3', 'teamName', null)", ctx);
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(vm.runInContext("allRooms", ctx))), { room3: { presence: { a: 1 } } });
+  vm.runInContext("lbSet('room3', 'presence', null)", ctx);
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(vm.runInContext("allRooms", ctx))), {});
 });
 
-/* Review of #507, point 3: every consumer of allRooms that filters on
-   `allRooms[r] != null` (takehome.js _bookletTeamData) must still list a room
-   of the session that has participants but no points and no team name yet,
-   at 0, as the whole-rooms snapshot did (that room had presence, so it
-   existed). The other consumers (renderLeaderboard, the score toasts' cohort
-   total, renderStudentDebrief) read `allRooms[r] || {}` or the own room, which
-   an empty entry satisfies the same way. */
-test("leaderboard: every watched room has an entry, even with no score and no team name", () => {
+/* Review of #507, point 3, and round 2, finding 3. A whole-rooms read listed
+   a room once anything in it existed. Nothing writes a room at session start
+   (startSession() writes pool/<cid>/room, roomCount and started; a room's
+   stage is first written when the facilitator advances it), so an unused room
+   did not exist and was not listed. The leaderboard therefore watches each
+   room's presence as well, and a room has an entry once any watched value is
+   non-null: a room with participants but no points appears at 0 in the study
+   booklet's cohort (takehome.js _bookletTeamData), and a room nobody entered
+   does not appear at all. */
+test("leaderboard: a presence-only room is listed at 0; a never-created room is not", () => {
   const tree = { sessions: { ABC123: { rooms: { room1: room(1), room2: { presence: { [PEER]: { name: "Peer" } } } } } } };
-  const { ctx } = leaderboardCtx("room1", { db: fakeDb(tree) });
+  const { ctx } = leaderboardCtx("room1", { db: fakeDb(tree), roomCount: 4 });
   vm.runInContext("watchLeaderboard()", ctx);
   const all = JSON.parse(JSON.stringify(vm.runInContext("allRooms", ctx)));
-  assert.deepStrictEqual(all.room2, {}, "a room with only presence is listed, empty");
+  assert.deepStrictEqual(Object.keys(all).sort(), ["room1", "room2"], "rooms 3 and 4 were never created");
+  assert.deepStrictEqual(all.room2, { presence: { [PEER]: { name: "Peer" } } });
 
-  const book = vm.createContext({ allRooms: all, roomNames, roomCount: 2, myRoom: "room1",
+  const book = vm.createContext({ allRooms: all, roomNames, roomCount: 4, myRoom: "room1",
     roomScore: {}, teamName: "", scoreTotal: (d) => ((d && d.score && d.score.auto) ? 10 : 0),
     scoreEventMeta: () => null, window: {} });
   vm.runInContext(fnSourceIn(read("takehome.js"), "_bookletTeamData"), book);
-  const cohort = vm.runInContext("_bookletTeamData().cohort", book);
-  assert.strictEqual(cohort.length, 2, "both rooms of the session are in the booklet's cohort");
-  assert.deepStrictEqual(JSON.parse(JSON.stringify(cohort.find((c) => c.label === "room2"))),
-    { label: "room2", score: 0, you: false });
+  const cohort = JSON.parse(JSON.stringify(vm.runInContext("_bookletTeamData().cohort", book)));
+  assert.deepStrictEqual(cohort.map((c) => c.label).sort(), ["room1", "room2"]);
+  assert.deepStrictEqual(cohort.find((c) => c.label === "room2"), { label: "room2", score: 0, you: false });
 });
 
 /* Review of #507, point 1: a facilitator may lower roomCount while students
@@ -330,7 +384,7 @@ test("leaderboard: re-watching keeps the previous values, so no row pulses as a 
   db.deliver();
   vm.runInContext("renderLeaderboard()", ctx);
   assert.deepStrictEqual(Array.from(vm.runInContext("bumped", ctx)), [], "no row pulsed");
-  assert.strictEqual(db.subs.filter((x) => x.live).length, 7, "the first listeners were detached");
+  assert.strictEqual(db.subs.filter((x) => x.live).length, 9, "the first listeners were detached");
 });
 
 test("leaderboard: a refused read is logged, painted and retried once", () => {
