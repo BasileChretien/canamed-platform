@@ -483,6 +483,13 @@ test("the real client: a tab whose id has an unbound legacy row joins under a fr
   await expect.poll(() => dbReadAsOwner(`${base}/clientMapping/${cid}`), "the fresh id is bound to the participant").toBe(uid);
   await expect.poll(async () => ((await dbReadAsOwner(`${base}/pool/${cid}`)) || {}).name, "and has the waiting-list row").toBe("Aiko Legacy");
   expect(await dbReadAsOwner(`${base}/clientMapping/${legacy}`), "the legacy id stays unbound").toBeNull();
+  /* The trade-off, pinned (round 4, finding 2): the legacy row stays, so the
+     waiting list shows this student twice until the facilitator removes the
+     old row (allowed: delete-only, test above). Records under the old id stay
+     with it; unbound, they were never in the research export. */
+  const pool = (await dbReadAsOwner(`${base}/pool`)) || {};
+  expect(Object.keys(pool).sort(), "two rows: the legacy one and the new one").toEqual([cid, legacy].sort());
+  expect(Object.values(pool).map((r) => r.name)).toEqual(["Aiko Legacy", "Aiko Legacy"]);
   await expect(tab.locator("#waiting .record-blocked"), "no refusal notice").toHaveCount(0);
   await ctx.close();
 });

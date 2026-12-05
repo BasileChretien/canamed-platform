@@ -93,7 +93,7 @@ for (const [name, t, S] of TREES) {
 test("the client claims the mapping before it writes the pool row", () => {
   const at = SCRIPT.indexOf("function _joinParticipantAfterAuth(");
   const body = SCRIPT.slice(at, SCRIPT.indexOf("\n}\n", at));
-  const claim = body.indexOf("claimClientMapping()");
+  const claim = body.indexOf("claimClientMapping(0, true)");
   const wire = body.indexOf("_joinParticipantWireUp()");
   assert.ok(claim > 0 && wire > claim, "claimClientMapping() must run before _joinParticipantWireUp()");
   const wireAt = SCRIPT.indexOf("function _joinParticipantWireUp(");
