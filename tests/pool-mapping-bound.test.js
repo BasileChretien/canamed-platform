@@ -72,7 +72,9 @@ for (const [name, t, S] of TREES) {
      (adminRemoveStudent) needs a DELETE of the row. Delete-only: a
      facilitator cannot create or edit a row, and a deleted row's mapping
      stays (nothing here touches clientMapping), so the cid cannot be claimed
-     afterwards by anyone else. */
+     afterwards by anyone else. Review of the final head: that holds only if
+     the row HAS a mapping, so the delete is allowed only when one exists (an
+     unmapped leftover row is removable once the ops script has locked it). */
   test(name + ": a pool row is written only under the writer's own mapping; a facilitator may only delete it", () => {
     const w = t.pool.$clientId[".write"];
     const A = name === "sessions" ? "root.child('adminSecrets').child($sessionId)"
@@ -80,7 +82,8 @@ for (const [name, t, S] of TREES) {
     const fac = "(" + S + ".child('adminPasswordHash').exists() && (" + S + ".child('creatorUid').val() == auth.uid || " +
       A + ".child('hash').exists() && " + A + ".child('proof').child(auth.uid).val() == " + A + ".child('hash').val()))";
     assert.strictEqual(w, "auth != null && !" + S + ".child('closed').exists() && (" +
-      S + ".child('clientMapping').child($clientId).val() == auth.uid || (!newData.exists() && " + fac + "))");
+      S + ".child('clientMapping').child($clientId).val() == auth.uid || (!newData.exists() && " +
+      S + ".child('clientMapping').child($clientId).exists() && " + fac + "))");
   });
 
   test(name + ": room placement keeps its own rule (owner or facilitator)", () => {

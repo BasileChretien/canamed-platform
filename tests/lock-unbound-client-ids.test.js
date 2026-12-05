@@ -25,7 +25,7 @@ test("the reserved value is longer than any Firebase uid (128 characters at most
   assert.ok(!isLockedMapping("uid123"));
 });
 
-test("planLocks: ids with records and neither a mapping nor a pool row", () => {
+test("planLocks: every id with records or a pool row and no mapping", () => {
   const s = {
     clientMapping: { cMapped: "u1" },
     poolKeys: ["cPooled"],
@@ -42,12 +42,26 @@ test("planLocks: ids with records and neither a mapping nor a pool row", () => {
       "Room 2": { testKeys: [], surveyKeys: ["cTestOnly"], answers: null },
     },
   };
-  assert.deepStrictEqual(planLocks(s), ["cAnswer", "cBranched", "cLegacyA", "cSurveyOnly", "cTestOnly"]);
+  assert.deepStrictEqual(planLocks(s), ["cAnswer", "cBranched", "cLegacyA", "cPooled", "cSurveyOnly", "cTestOnly"]);
 });
 
-test("planLocks: nothing to lock when every id is bound or pooled", () => {
-  assert.deepStrictEqual(planLocks({ clientMapping: { a: "u" }, poolKeys: ["b"],
-    rooms: { r: { testKeys: ["a", "b"], surveyKeys: [], answers: {} } } }), []);
+/* Review of #508, final head: a pool row blocks a claim only while it is
+   there. An unmapped cid WITH a row was skipped, so once the row went (Leave,
+   or the facilitator's Remove) any member could claim it and read its test
+   and survey. It is locked now, with or without records. */
+test("planLocks: an unmapped id is locked even when it still has a pool row", () => {
+  assert.deepStrictEqual(planLocks({ clientMapping: { a: "u" }, poolKeys: ["a", "b", "rowOnly"],
+    rooms: { r: { testKeys: ["a", "b"], surveyKeys: [], answers: {} } } }), ["b", "rowOnly"]);
+});
+
+test("planLocks: the retired end-poll's keys count as records", () => {
+  assert.deepStrictEqual(planLocks({ clientMapping: {}, poolKeys: [],
+    rooms: { r: { testKeys: [], surveyKeys: [], pollKeys: ["X"], answers: null } } }), ["X"]);
+});
+
+test("planLocks: nothing to lock when every id is bound", () => {
+  assert.deepStrictEqual(planLocks({ clientMapping: { a: "u", b: "v" }, poolKeys: ["b"],
+    rooms: { r: { testKeys: ["a", "b"], surveyKeys: [], pollKeys: ["a"], answers: {} } } }), []);
 });
 
 test("answerCids reads the slot buckets and the three legacy buckets", () => {
@@ -65,8 +79,8 @@ function fakeIo(tree) {
 
 const TREE = {
   sessions: {
-    open1: { clientMapping: { cA: "uA" }, pool: { cA: {} },
-      rooms: { "Room 1": { tests: { cA: {}, cX: {} }, survey: { cY: {} } } } },
+    open1: { clientMapping: { cA: "uA" }, pool: { cA: {}, cRow: {} },
+      rooms: { "Room 1": { tests: { cA: {}, cX: {} }, survey: { cY: {} }, poll: { cP: {} } } } },
     shut1: { closed: { at: 1 }, rooms: { "Room 1": { tests: { cZ: {} } } } },
   },
   orgs: { org1: { sessions: { open2: { rooms: { "Room 1": { answers: { sections: { 1: { e: { cid: "cW" } } } } } } } } } },
@@ -84,7 +98,7 @@ test("dry run: counts what it would lock, in both trees, skips closed sessions, 
     locations: async () => LOCS, io: fakeIo(TREE),
     lock: async (loc, cid) => { locks.push(loc.key + ":" + cid); return true; }, log: (l) => lines.push(l),
   });
-  assert.deepStrictEqual(out, { open: 2, closed: 1, toLock: 3, locked: 0, already: 0 });
+  assert.deepStrictEqual(out, { open: 2, closed: 1, toLock: 5, locked: 0, already: 0 });
   assert.deepStrictEqual(locks, []);
   assert.ok(lines.some((l) => /dry run: nothing written/.test(l)));
   assert.ok(!lines.some((l) => /open1|open2/.test(l)), "no session code is printed without --list");
@@ -96,8 +110,8 @@ test("--apply: one lock per unbound id; an id bound meanwhile is left alone", as
     locations: async () => LOCS, io: fakeIo(TREE),
     lock: async (loc, cid) => { locks.push(loc.key + ":" + cid); return cid !== "cY"; }, log: () => {},
   });
-  assert.deepStrictEqual(locks.sort(), ["open1:cX", "open1:cY", "orgs/org1/open2:cW"]);
-  assert.strictEqual(out.locked, 2);
+  assert.deepStrictEqual(locks.sort(), ["open1:cP", "open1:cRow", "open1:cX", "open1:cY", "orgs/org1/open2:cW"]);
+  assert.strictEqual(out.locked, 4);
   assert.strictEqual(out.already, 1);
 });
 

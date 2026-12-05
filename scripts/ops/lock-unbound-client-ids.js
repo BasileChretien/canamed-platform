@@ -3,22 +3,24 @@
  * were never bound to an account. Run by hand, once, BEFORE the session-read
  * rules (#508) are deployed; not scheduled.
  *
- * WHY. Under #508 a participant's `rooms/<r>/tests/<cid>` and
- * `rooms/<r>/survey/<cid>` are readable by the account that `clientMapping/<cid>`
- * names. A mapping can be claimed by any member while it is empty and the cid
- * has no pool row. A join on an older shell whose binding failed, and whose
- * pool row has since gone (Leave, or a facilitator removed it), leaves exactly
- * that: records under a cid that any member of the still-open session could
- * claim, and then read. The rules cannot see the difference between such a
+ * WHY. Under #508 a participant's `rooms/<r>/tests/<cid>`,
+ * `rooms/<r>/survey/<cid>` and `rooms/<r>/poll/<cid>` are readable by the
+ * account that `clientMapping/<cid>` names. A mapping can be claimed by any
+ * member while it is empty and the cid has no pool row. A join on an older
+ * shell whose binding failed leaves records under a cid with no mapping; once
+ * its pool row is gone, any member of the still-open session could claim the
+ * cid, and then read them. The rules cannot see the difference between such a
  * cid and a new one; this script closes the gap in the data.
  *
  * WHAT IT DOES. For every OPEN session (no `closed`) in both trees, it lists
- * the client ids that appear as a key under `rooms/<r>/tests` or
- * `rooms/<r>/survey`, or as the `cid` of an answer entry
+ * the client ids that appear as a key under `pool`, `rooms/<r>/tests`,
+ * `rooms/<r>/survey` or `rooms/<r>/poll`, or as the `cid` of an answer entry
  * (`rooms/<r>/answers/sections/<slot>/<entry>`, and the legacy
- * `answers/moduleA|moduleB|moduleBranched/<entry>`), and that have NEITHER a
- * `clientMapping` row NOR a `pool` row. (A cid with a pool row cannot be
- * claimed under #508: the mapping is writable only while no pool row exists.)
+ * `answers/moduleA|moduleB|moduleBranched/<entry>`), and that have no
+ * `clientMapping` row. A cid that still has a pool row is locked too: the row
+ * blocks a claim only while it is there, and under #508 a facilitator can
+ * remove a row only once its cid has a mapping (a lock counts), so the lock
+ * is also what lets a facilitator remove such a leftover row.
  * With --apply it writes, for each, `clientMapping/<cid>` = the reserved value
  * in scripts/lib/locked-mapping.js, through a transaction that writes only
  * where the mapping is still empty. That value is longer than any Firebase uid,
@@ -28,9 +30,13 @@
  *
  * WHAT IT READS. The session list (shallow), and per open session: `closed`,
  * the `clientMapping` table, the keys of `pool`, the keys of each room's
- * `tests` and `survey` (shallow), and each room's `answers` (the entries'
+ * `tests`, `survey` and `poll` (shallow), and each room's `answers` (the entries'
  * `cid` is inside the entry, so these are read whole). No answer text is
  * logged or kept.
+ *
+ * WHEN. Run it while no session is in progress. A participant who is in a
+ * session on an older shell and whose id is not bound yet would be locked out
+ * of that id (they would have to reload and join again).
  *
  * DRY RUN BY DEFAULT — pass --apply to write.
  *
@@ -88,20 +94,22 @@ function answerCids(answers) {
 /**
  * The client ids to lock in one session. Pure.
  * @param {{clientMapping: object|null, poolKeys: string[],
- *          rooms: Object<string, {testKeys: string[], surveyKeys: string[], answers: object|null}>}} s
+ *          rooms: Object<string, {testKeys: string[], surveyKeys: string[], pollKeys: string[], answers: object|null}>}} s
  * @returns {string[]} sorted
  */
 function planLocks(s) {
   const mapped = isMap(s.clientMapping) ? s.clientMapping : {};
-  const pooled = new Set(s.poolKeys || []);
-  const seen = new Set();
+  /* A pool row protects its cid only while the row is there (Leave removes
+     it), so a rowed cid is locked like any other. */
+  const seen = new Set(s.poolKeys || []);
   for (const r of Object.values(s.rooms || {})) {
     for (const k of r.testKeys || []) seen.add(k);
     for (const k of r.surveyKeys || []) seen.add(k);
+    for (const k of r.pollKeys || []) seen.add(k);
     for (const c of answerCids(r.answers)) seen.add(c);
   }
   return [...seen]
-    .filter((cid) => !Object.prototype.hasOwnProperty.call(mapped, cid) && !pooled.has(cid))
+    .filter((cid) => !Object.prototype.hasOwnProperty.call(mapped, cid))
     .filter((cid) => !/[.#$\[\]\/]/.test(cid))
     .sort();
 }
@@ -121,6 +129,7 @@ async function readSession(io, loc) {
     rooms[room] = {
       testKeys: shallowKeysOf(await io.shallow(rp("/tests")), "tests"),
       surveyKeys: shallowKeysOf(await io.shallow(rp("/survey")), "survey"),
+      pollKeys: shallowKeysOf(await io.shallow(rp("/poll")), "poll"),
       answers: await io.value(rp("/answers")),
     };
   }
@@ -149,7 +158,7 @@ async function run(opts, deps) {
     }
   }
   log("sessions: " + locs.length + " (" + open + " open, " + closed + " closed, skipped)");
-  log("unbound client ids holding records in open sessions: " + toLock);
+  log("unbound client ids (records or a waiting-list row) in open sessions: " + toLock);
   if (opts.apply) log("locked: " + locked + (already ? "; bound meanwhile, left alone: " + already : ""));
   else log("dry run: nothing written. Pass --apply to lock them.");
   return { open, closed, toLock, locked, already };

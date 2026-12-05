@@ -377,9 +377,9 @@ for (const [tree, baseOf, secretsOf] of TREES) {
 const { LOCKED_CLIENT_MAPPING } = require("../../scripts/lib/locked-mapping.js");
 
 /* Review of #508, round 3, finding 7: the facilitator's "Remove from the
-   waiting list" deletes a pool row. Delete-only, and safe only because the
-   row's mapping stays: the removed cid cannot then be claimed by somebody
-   else. Finding 8: the reserved value scripts/ops/lock-unbound-client-ids.js
+   waiting list" deletes a pool row. Delete-only, and only for a row whose cid
+   has a mapping: the mapping stays, so the removed cid cannot then be claimed
+   by somebody else. Finding 8: the reserved value scripts/ops/lock-unbound-client-ids.js
    writes into clientMapping/<cid> counts as "exists" (no claim) and equals no
    uid (no owner read), while facilitators keep reading through the session
    grant. */
@@ -435,6 +435,24 @@ for (const [tree, baseOf, secretsOf] of TREES) {
     expect((await tryRead(page, `${R1}/survey/${locked}`)).verdict, "the facilitator still reads it").toBe("ALLOWED");
     expect(await dbReadAsOwner(`${base}/clientMapping/${locked}`)).toBe(LOCKED_CLIENT_MAPPING);
 
+    /* ── review of the final head: an UNMAPPED leftover row ──────────────────
+       An older shell's join whose binding failed: a pool row and records, no
+       mapping. If the facilitator could delete that row, the cid would become
+       claimable and its survey readable by the claimer. The delete is refused
+       until the cid has a mapping; the ops script's lock is one. */
+    const left = "cleftover" + Date.now().toString(36);
+    await ownerPut(`${base}/pool/${left}`, row("Old Shell"));
+    await ownerPut(`${R1}/survey/${left}`, { startedAt: Date.now(), responses: { q1: { v: 3, at: Date.now() } } });
+    expect(await dbReadAsOwner(`${base}/clientMapping/${left}`), "set-up: no mapping").toBeNull();
+    expect(await tryWrite(mate.page, `${base}/clientMapping/${left}`, mate.uid), "the row blocks a claim").not.toBe("ALLOWED");
+    expect(await tryWrite(page, `${base}/pool/${left}`, null), "the facilitator cannot remove an unmapped row").not.toBe("ALLOWED");
+    expect((await dbReadAsOwner(`${base}/pool/${left}`)).name, "the row is still there").toBe("Old Shell");
+    expectDenied(await tryRead(mate.page, `${R1}/survey/${left}`), "nobody reads the leftover survey");
+    await ownerPut(`${base}/clientMapping/${left}`, LOCKED_CLIENT_MAPPING);
+    expect(await tryWrite(page, `${base}/pool/${left}`, null), "once locked, the facilitator removes it").toBe("ALLOWED");
+    expect(await tryWrite(mate.page, `${base}/clientMapping/${left}`, mate.uid), "and the cid still cannot be claimed").not.toBe("ALLOWED");
+    expectDenied(await tryRead(mate.page, `${R1}/survey/${left}`), "nor its survey read");
+
     for (const p of [owner, mate]) await p.ctx.close();
   });
 }
@@ -485,7 +503,7 @@ test("the real client: a tab whose id has an unbound legacy row joins under a fr
   expect(await dbReadAsOwner(`${base}/clientMapping/${legacy}`), "the legacy id stays unbound").toBeNull();
   /* The trade-off, pinned (round 4, finding 2): the legacy row stays, so the
      waiting list shows this student twice until the facilitator removes the
-     old row (allowed: delete-only, test above). Records under the old id stay
+     old row (allowed once the ops script has locked its id, test above). Records under the old id stay
      with it; unbound, they were never in the research export. */
   const pool = (await dbReadAsOwner(`${base}/pool`)) || {};
   expect(Object.keys(pool).sort(), "two rows: the legacy one and the new one").toEqual([cid, legacy].sort());
