@@ -168,9 +168,20 @@ for (const tree of ["default", "org"]) {
     const got = {};
     const step = async (name, who, path, value) => { got[name] = await tryWrite(who.page, path, value); };
 
-    /* ── the watcher ── */
+    /* ── the watchers ──
+       Since 2026-12 a member who is not a facilitator cannot read the old node
+       at all (the session read is the facilitators', and `_superadminReset`
+       has no read of its own: tests/session-read-scope.test.js), so the
+       stranger's listener is refused and cannot tell us anything. The watcher
+       that makes cell 8 mean something is the CREATOR, a member who may read
+       the node, listening from step 1: if any step wrote the code there, this
+       listener is handed it. */
     await step("1. a stranger joins: writes its own members entry", stranger, loc.path + "/members/" + stranger.uid, { at: Date.now() });
     await watch(stranger.page, oldNode(loc));
+    expect(await tryWrite(creator.page, loc.path + "/members/" + creator.uid, { at: Date.now() })).toBe("ALLOWED");
+    await watch(creator.page, oldNode(loc));
+    await expect.poll(() => creator.page.evaluate((p) => window.__seen[p].length, oldNode(loc)),
+      "the creator's listener is live from step 1 (it has the node's current value)").toBeGreaterThan(0);
     got["2. the stranger reads the tree the flags are in"] = await tryRead(stranger.page, loc.adminSecretPath + "/reset");
     got["2. …and one user's flag by its exact path"] = await tryRead(stranger.page, flagPath(loc, returning.uid));
 
@@ -188,8 +199,11 @@ for (const tree of ["default", "org"]) {
     await step("7. with no flag left, the same hash write is refused", returning, loc.adminSecretPath + "/hash", HASH_1);
 
     /* What the watcher was handed, after all of that. */
-    await stranger.page.waitForTimeout(500);
-    got["8. the watcher was handed the recovery code"] = (await codeSeen(stranger.page, oldNode(loc))) === K ? "YES" : "no";
+    await creator.page.waitForTimeout(500);
+    got["8. the watcher was handed the recovery code"] = (await codeSeen(creator.page, oldNode(loc))) === K ? "YES" : "no";
+    const beforeSeed = await creator.page.evaluate((p) => window.__seen[p].slice(), oldNode(loc));
+    expect(beforeSeed.every((v) => v === null), "nothing at all reached the old node before the owner seeds it: " +
+      JSON.stringify(beforeSeed)).toBe(true);
 
     /* ── the stranger, with what it has ── */
     await step("9. the stranger opens a reset with a code it guessed", stranger, flagPath(loc, stranger.uid), flag(WRONG));
@@ -200,20 +214,16 @@ for (const tree of ["default", "org"]) {
        Seeded by the owner exactly as it used to stand when it opened the hash
        for the user it names: fresh, the right code, that user's uid. */
     await ownerPut(oldNode(loc), oldFlag(K, stranger.uid));
-    /* THE CONTROL FOR CELL 8. Since 2026-12 a member who is not a facilitator
-       cannot read the old node at all: the session read is the facilitators',
-       and `_superadminReset` has no read of its own
-       (tests/session-read-scope.test.js). So the watcher's listener was
-       REFUSED at step 1 and has delivered nothing, which is the "no" above.
-       The control that the path is live moves to a reader who may: the
-       creator, as a member, is handed the seeded code by the same kind of
-       listener. A leftover in that node is now read by facilitators only. */
+    /* THE CONTROL FOR CELL 8. The same listener the creator attached at step
+       1 is handed the code as soon as there IS one in the node, so the "no"
+       above means nothing was written there, not that nobody was listening.
+       The stranger, a member who is not a facilitator, was refused outright
+       and never saw a value. A leftover in that node is read by facilitators
+       only. */
     expect(await stranger.page.evaluate((p) => window.__seen[p], oldNode(loc)),
       "a member who is not a facilitator is refused the old node outright").toEqual(["LISTEN-DENIED"]);
-    expect(await tryWrite(creator.page, loc.path + "/members/" + creator.uid, { at: Date.now() })).toBe("ALLOWED");
-    await watch(creator.page, oldNode(loc));
     await expect.poll(() => codeSeen(creator.page, oldNode(loc)),
-      "the path is live: a facilitator's listener delivers what the owner seeded in the old node").toBe(K);
+      "the path is live: the creator's step-1 listener delivers what the owner seeded").toBe(K);
     await step("10. an old-style flag naming the stranger sits in the old node: the stranger overwrites the hash", stranger, loc.adminSecretPath + "/hash", HASH_2);
     await step("10. anyone may DELETE what is left in the old node", stranger, oldNode(loc), null);
 

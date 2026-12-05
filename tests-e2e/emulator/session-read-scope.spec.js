@@ -268,11 +268,13 @@ for (const [tree, baseOf] of TREES) {
     const p = await someone(browser);
     const cid = "cnomapping" + Date.now().toString(36);
 
-    /* Joined, and in the waiting room for Room 1, but the mapping never landed. */
+    /* Joined, but the mapping never landed. (Since round 2 of the review a
+       pool row cannot be written without the mapping either; see the next
+       test.) */
     expect(await join(p.page, base, p.uid)).toBe("ALLOWED");
     expect(await tryWrite(p.page, `${base}/pool/${cid}`, {
       name: "No Mapping", university: "Caen", year: 4, english: "B2", at: Date.now(), room: "Room 1"
-    })).toBe("ALLOWED");
+    }), "no pool row without a mapping").not.toBe("ALLOWED");
     expect(await dbReadAsOwner(`${base}/clientMapping/${cid}`), "set-up: no mapping").toBeNull();
 
     /* The asymmetry: a plain write is accepted, the read the transaction needs is not. */
@@ -291,5 +293,83 @@ for (const [tree, baseOf] of TREES) {
     expect((await tryRead(p.page, `${R1}/survey/${cid}`)).verdict, "and the survey reads back").toBe("ALLOWED");
 
     await p.ctx.close();
+  });
+}
+
+async function ownerPut(path, value) {
+  const r = await fetch(`${EMU}/${path.split("/").map(encodeURIComponent).join("/")}.json?ns=${NS}`, {
+    method: "PUT", headers: { Authorization: "Bearer owner", "Content-Type": "application/json" },
+    body: JSON.stringify(value)
+  });
+  if (!r.ok) throw new Error(`owner PUT ${path} -> HTTP ${r.status}`);
+}
+
+/* Review of #508, round 2, finding 6. The owner read trusts clientMapping/<cid>,
+   and an EMPTY mapping used to be claimable by any member, for any cid the
+   pool lists. Now a mapping is claimable only while the cid has no pool row,
+   and a pool row is writable only under its writer's own mapping
+   (tests/pool-mapping-bound.test.js). The unmapped row below is seeded as the
+   emulator owner: the only way one can exist now is a row an older shell
+   wrote after its mapping write failed. Every refusal has its allow leg. */
+for (const [tree, baseOf, secretsOf] of TREES) {
+  test(`rules: ${tree} — nobody can claim the mapping of a cid that has a pool row; the real join paths still work`, async ({ page, browser }) => {
+    test.setTimeout(180_000);
+    const id = uniq("claim-");
+    const base = baseOf(id);
+    const secrets = secretsOf(id);
+    const R1 = `${base}/rooms/Room 1`;
+
+    const creatorUid = await signedInUid(page);
+    expect(await tryWrite(page, `${base}/creatorUid`, creatorUid)).toBe("ALLOWED");
+    expect(await tryWrite(page, `${base}/adminPasswordHash`, HEX_A)).toBe("ALLOWED");
+    expect(await tryWrite(page, `${secrets}/hash`, HEX_C)).toBe("ALLOWED");
+    expect(await join(page, base, creatorUid)).toBe("ALLOWED");
+
+    const owner = await someone(browser);
+    const mate = await someone(browser);
+    expect(new Set([creatorUid, owner.uid, mate.uid]).size).toBe(3);
+    for (const p of [owner, mate]) expect(await join(p.page, base, p.uid)).toBe("ALLOWED");
+
+    /* ── the attack on a legacy unmapped row ───────────────────────────── */
+    const victim = "clegacyunmapped" + Date.now().toString(36);
+    await ownerPut(`${base}/pool/${victim}`, { name: "Legacy", university: "Caen", year: 4, english: "B2", at: Date.now(), room: "Room 1" });
+    await ownerPut(`${R1}/survey/${victim}`, { startedAt: Date.now(), responses: { q1: { v: 4, at: Date.now() } } });
+    expect(await tryWrite(mate.page, `${base}/clientMapping/${victim}`, mate.uid),
+      "a member claims the mapping of a cid the pool lists").not.toBe("ALLOWED");
+    expect(await tryWrite(mate.page, `${base}/pool/${victim}`, null),
+      "…nor can they delete the row to make room for the claim").not.toBe("ALLOWED");
+    expect(await tryWrite(mate.page, `${base}/clientMapping/${victim}`, mate.uid)).not.toBe("ALLOWED");
+    expectDenied(await tryRead(mate.page, `${R1}/survey/${victim}`), "the member reads that participant's survey");
+    expect(await dbReadAsOwner(`${base}/clientMapping/${victim}`), "no mapping landed").toBeNull();
+
+    /* ── a mapped cid: write-once, as before ──────────────────────────── */
+    const ownerCid = await claimRoom(owner.page, base, "Room 1", owner.uid);    // mapping, THEN pool row, then roomOf
+    expect(await tryWrite(mate.page, `${base}/clientMapping/${ownerCid}`, mate.uid)).not.toBe("ALLOWED");
+    expect(await tryWrite(mate.page, `${base}/pool/${ownerCid}`, null), "a peer deletes a mapped row").not.toBe("ALLOWED");
+
+    /* ── THE ALLOW LEGS: the paths the client really takes ────────────── */
+    // fresh join: claimRoom above wrote the mapping first, then the row
+    expect(await dbReadAsOwner(`${base}/clientMapping/${ownerCid}`)).toBe(owner.uid);
+    expect((await dbReadAsOwner(`${base}/pool/${ownerCid}`)).name).toBe("Emu Member");
+    // rejoin with the same cid: Leave removes the row, the return writes it again under the same mapping
+    expect(await tryWrite(owner.page, `${base}/pool/${ownerCid}`, null), "Leave").toBe("ALLOWED");
+    expect(await tryWrite(owner.page, `${base}/pool/${ownerCid}`, {
+      name: "Emu Member", university: "Caen", year: 4, english: "B2", at: Date.now(), room: "Room 1"
+    }), "the same cid rejoins").toBe("ALLOWED");
+    // the owner's own survey round-trip
+    expect(await tryWrite(owner.page, `${R1}/survey/${ownerCid}`, { startedAt: Date.now() })).toBe("ALLOWED");
+    expect((await tryRead(owner.page, `${R1}/survey/${ownerCid}`)).verdict).toBe("ALLOWED");
+    // a facilitator binds its tab id (#500): a cid with no pool row
+    expect(await tryWrite(page, `${base}/clientMapping/cfacilitatortab01`, creatorUid)).toBe("ALLOWED");
+    // the facilitator places a participant (pool/<cid>/room keeps its own rule)
+    expect(await tryWrite(page, `${base}/pool/${ownerCid}/room`, "Room 2")).toBe("ALLOWED");
+    // a pool row with no mapping at all is refused; with the mapping first it is accepted
+    const late = "cmapfirst" + Date.now().toString(36);
+    const row = { name: "Late", university: "Nagoya", year: 2, english: "B1", at: Date.now(), room: null };
+    expect(await tryWrite(mate.page, `${base}/pool/${late}`, row)).not.toBe("ALLOWED");
+    expect(await tryWrite(mate.page, `${base}/clientMapping/${late}`, mate.uid)).toBe("ALLOWED");
+    expect(await tryWrite(mate.page, `${base}/pool/${late}`, row)).toBe("ALLOWED");
+
+    for (const p of [owner, mate]) await p.ctx.close();
   });
 }
