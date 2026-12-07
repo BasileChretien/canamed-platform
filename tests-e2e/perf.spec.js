@@ -1014,7 +1014,8 @@ const TTI_LIMIT_MS = onCI ? 6000 : 3000;
 //     follows the participant into the room: 157.05 -> 157.21 KB (+0.16 KB,
 //     script.js). Review round 2: the notice only while the record is
 //     still unsaved, and a refusal that a later landed write overtook
-//     ignored: 157.21 -> 157.30 KB (+0.09 KB, script.js). MARGIN ~1.70 KB.
+//     ignored: 157.21 -> 157.30 KB (+0.09 KB, script.js). Round 3: a landed
+//     write clears only its own session's notice: 157.31 KB. MARGIN ~1.69 KB.
 const FIRST_PARTY_BYTES_LIMIT_KB = 159;
 
 test.describe("Perf budget — splash", () => {

@@ -814,6 +814,23 @@ test("review round 2 — a refusal that arrives after a later write landed does 
   assert.strictEqual(consentWrites(page), 2, "a saved record written again");
 });
 
+test("review round 3 — a write for session A that lands after the move to B leaves B's notice up", async () => {
+  /* W1 (session A) is slow; the participant leaves and joins B; B's write is
+     refused and its notice shows; then A's write lands. */
+  let landW1;
+  const slow = new Promise((res) => { landW1 = () => res(false); });
+  const page = joinPage({ refuse: (p, n) => (n === 1 ? slow : true), mapping: "missing" });
+  const w1 = page.run("writeConsentRecord()");
+  page.s.sessionNum = "bbb-222";
+  await page.run("writeConsentRecord()");
+  const up = () => page.blocked.filter((b) => b.why === "consent").slice(-1)[0];
+  assert.ok(up() && up().retry, "fixture: B's notice is up");
+  landW1();
+  await w1;
+  assert.ok(up().retry, "A's landed write cleared B's notice");
+  assert.strictEqual(page.s.consentUnsaved, "bbb-222", "B's record marked saved by A's write");
+});
+
 test("PHASE 2 — a refusal after the participant left, or for another session, shows nothing", async () => {
   const left = joinPage({ refuse: /^consents\// });
   left.s.joined = false;

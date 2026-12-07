@@ -30,7 +30,7 @@
  * is still the copy that was read. The node is then read once more: if it
  * changed between the read-back and the removal and no longer holds what the
  * pool copy said, the removed copy's flags are merged back into it, so a
- * false is never lost; a record erased meanwhile stays erased
+ * false is never lost; a record erased after the node write stays erased
  * (settleAfterRemove(); if that cannot be shown after 3 merges, the pool copy
  * is put back, only into the participant's row if it is still there, and
  * counted as failed). Every transaction's update answers the SDK's first
@@ -59,6 +59,20 @@
  * later change removes it; run this before that change, and again if in
  * doubt: it is safe to repeat. A dry run first.
  *
+ * RUN IT WHILE NO SESSION IS IN PROGRESS AND NO ERASURE IS RUNNING
+ * (scripts/erase-participant.js). Two cases the script cannot close:
+ *   - An erasure that removes the pool row and the consents record between
+ *     this script's read of the pool copy and its node write: the node write
+ *     has no erasure guard (it cannot see the row), so it writes the record
+ *     again from the copy it read, for a participant who asked to be erased.
+ *     An erasure that comes after the node write is not undone (see above).
+ *   - The put-back (above) into a row whose owner has since rejoined on a
+ *     current shell: the old copy goes back next to the newer record at the
+ *     node, and effectiveConsent() reads a flag as true only if both say
+ *     true, so the old copy's false wins over a newer grant. Readers then see
+ *     false: conservative (a refusal, never an invented grant), but it hides
+ *     that grant until the copy is moved again.
+ *
  * DRY RUN BY DEFAULT — pass --apply to write.
  *
  * USAGE
@@ -69,7 +83,9 @@
  * `--list` prints session codes: do not use it anywhere a log is kept.
  * Credentials: GOOGLE_APPLICATION_CREDENTIALS_JSON (a service account) or the
  * application default credentials; FIREBASE_DATABASE_URL overrides the
- * database.
+ * database. FIREBASE_DATABASE_EMULATOR_HOST (+ FIREBASE_DATABASE_EMULATOR_NS)
+ * points it at a local emulator instead, and refuses to combine with any of
+ * those (scripts/lib/db-target.js); the emulator suite runs it that way.
  *
  * EXIT CODES
  *   0  done, or a dry run, or nothing to move
@@ -87,9 +103,10 @@ const {
   readSessionLocationsShallow, shallowKeysOf, encodeRestPath, safeLabel,
   makeRestShallowReader, makeRestValueReader,
 } = require("../lib/session-trees");
+const { dbTarget, adminAppFor } = require("../lib/db-target");
 
-const DB_URL = process.env.FIREBASE_DATABASE_URL
-  || "https://canamed-69785-default-rtdb.europe-west1.firebasedatabase.app";
+/* The production database; FIREBASE_DATABASE_URL overrides it (db-target.js). */
+const DB_URL = "https://canamed-69785-default-rtdb.europe-west1.firebasedatabase.app";
 
 const isMap = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 
@@ -246,22 +263,21 @@ async function main() {
     console.error("unknown argument: " + opts.bad + " (expected --apply, --list)");
     process.exit(2);
   }
-  const { initializeApp, getApps, cert } = require("firebase-admin/app");
+  let target;
+  try { target = dbTarget(process.env, DB_URL); } catch (e) {
+    console.error(e.message);
+    process.exit(2);
+  }
   const { getDatabase } = require("firebase-admin/database");
-  const raw = process.env.GOOGLE_APPLICATION_CREDENTIALS_JSON;
-  const app = getApps().length ? getApps()[0] : (raw
-    ? initializeApp({ credential: cert(JSON.parse(raw)), databaseURL: DB_URL })
-    : initializeApp({ databaseURL: DB_URL }));
+  const app = adminAppFor(target, process.env);
   const db = getDatabase(app);
   /* Over REST, so the pool's keys are listed without reading the rows. */
-  const io = {
-    shallow: makeRestShallowReader({ databaseURL: DB_URL, app }),
-    value: makeRestValueReader({ databaseURL: DB_URL, app }),
-  };
+  const where = { databaseURL: target.databaseURL, emulator: target.emulator, app };
+  const io = { shallow: makeRestShallowReader(where), value: makeRestValueReader(where) };
   let out;
   try {
     out = await run(opts, {
-      locations: () => readSessionLocationsShallow({ databaseURL: DB_URL, app }),
+      locations: () => readSessionLocationsShallow(where),
       io,
       transaction: (p, update) => db.ref(p).transaction(update)
         .then((r) => ({ committed: r.committed, value: r.snapshot.val() })),

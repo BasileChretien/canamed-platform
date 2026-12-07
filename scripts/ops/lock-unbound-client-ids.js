@@ -50,6 +50,10 @@
  *   node scripts/ops/lock-unbound-client-ids.js --apply    # write the locks
  *
  * `--list` prints session codes: do not use it anywhere a log is kept.
+ * FIREBASE_DATABASE_EMULATOR_HOST (+ FIREBASE_DATABASE_EMULATOR_NS) points it
+ * at a local emulator instead of production, and refuses to combine with a
+ * production credential or URL (scripts/lib/db-target.js); the emulator
+ * suite runs it that way (tests-e2e/emulator/ops-scripts-real-sdk.spec.js).
  *
  * EXIT CODES
  *   0  done, or a dry run, or nothing to lock
@@ -65,9 +69,10 @@ const {
   readSessionLocationsShallow, shallowKeysOf, encodeRestPath, safeLabel,
   makeRestShallowReader, makeRestValueReader,
 } = require("../lib/session-trees");
+const { dbTarget, adminAppFor } = require("../lib/db-target");
 
-const DB_URL = process.env.FIREBASE_DATABASE_URL
-  || "https://canamed-69785-default-rtdb.europe-west1.firebasedatabase.app";
+/* The production database; FIREBASE_DATABASE_URL overrides it (db-target.js). */
+const DB_URL = "https://canamed-69785-default-rtdb.europe-west1.firebasedatabase.app";
 
 const isMap = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 const ANSWER_BUCKETS = ["moduleA", "moduleB", "moduleBranched"];
@@ -174,22 +179,21 @@ async function main() {
     console.error("unknown argument: " + opts.bad + " (expected --apply, --list)");
     process.exit(2);
   }
-  const { initializeApp, getApps, cert } = require("firebase-admin/app");
+  let target;
+  try { target = dbTarget(process.env, DB_URL); } catch (e) {
+    console.error(e.message);
+    process.exit(2);
+  }
   const { getDatabase } = require("firebase-admin/database");
-  const raw = process.env.GOOGLE_APPLICATION_CREDENTIALS_JSON;
-  const app = getApps().length ? getApps()[0] : (raw
-    ? initializeApp({ credential: cert(JSON.parse(raw)), databaseURL: DB_URL })
-    : initializeApp({ databaseURL: DB_URL }));
+  const app = adminAppFor(target, process.env);
   const db = getDatabase(app);
   /* Over REST, so the keys of tests/ and survey/ are listed without reading
      their content (the Admin SDK has no shallow read). */
-  const io = {
-    shallow: makeRestShallowReader({ databaseURL: DB_URL, app }),
-    value: makeRestValueReader({ databaseURL: DB_URL, app }),
-  };
+  const where = { databaseURL: target.databaseURL, emulator: target.emulator, app };
+  const io = { shallow: makeRestShallowReader(where), value: makeRestValueReader(where) };
   try {
     await run(opts, {
-      locations: () => readSessionLocationsShallow({ databaseURL: DB_URL, app }),
+      locations: () => readSessionLocationsShallow(where),
       io,
       lock: (loc, cid) => db.ref(loc.path + "/clientMapping/" + cid)
         .transaction((cur) => (cur === null ? LOCKED_CLIENT_MAPPING : undefined))

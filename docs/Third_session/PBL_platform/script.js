@@ -3765,6 +3765,8 @@ function writeConsentRecord() {
   const unsaved = () => joined && consentUnsaved === code && code === sessionNum && cid === clientId;
   const notice = () => { if (unsaved()) showConsentNotice(); };
   return db.ref(consentBasePath(code) + "/" + cid).set(myConsent).then(() => {
+    // a write for another session or tab says nothing about this one's record
+    if (code !== sessionNum || cid !== clientId) return;
     consentLanded = Math.max(consentLanded, seq);
     if (consentUnsaved === code) consentUnsaved = "";
     clearConsentNotice();
