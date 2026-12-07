@@ -137,8 +137,9 @@ const UNRESOLVED_ACCOUNT_REASON =
      that the room does not still hold;
    - the erased person's, and they are a facilitator: REPORTED, never
      deleted. It may be the only copy of a student's words;
-   - the erased person's, and no account resolved for them (an id seeded with
-     no binding, a leftover): REPORTED, never deleted;
+   - the erased person's, and the id is not bound to the account being erased
+     (an id seeded with no binding, a leftover, a --client-id typed beside
+     another person's --uid): REPORTED, never deleted;
    - someone else's, a participant's id: theirs. Not reported;
    - someone else's, a facilitator's or unbound id, or missing (older
      entries): REPORTED in every room the erased person left a trace in. It
@@ -148,8 +149,8 @@ const DELETED_BY_FACILITATOR_REASON =
   "deleted answer archived under this id, which is a facilitator's: the text may be " +
   "another participant's, so it is not deleted";
 const DELETED_UNBOUND_REASON =
-  "deleted answer archived under this id, which no account is bound to: whose text it " +
-  "is cannot be shown, so it is not deleted";
+  "deleted answer archived under this id, which is not bound to the account being erased " +
+  "(or to any): whose text it is cannot be shown, so it is not deleted";
 
 const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 const hasOwn = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
@@ -328,8 +329,13 @@ function planDeletedAnswers(s, room, base, who, wasHere, deletes, ambiguous) {
     const path = `${base}/${ROOM_DELETED_ANSWERS}/${id}`;
     const cid = typeof e.cid === "string" ? e.cid : null;
     if (cid !== null && cids.has(cid)) {
-      if (!uid) ambiguous.push({ path, reason: DELETED_UNBOUND_REASON });
-      else if (facilitators.has(uid)) ambiguous.push({ path, reason: DELETED_BY_FACILITATOR_REASON });
+      /* Decided on the account THIS id is bound to, not on the run's uid
+         alone: --uid and --client-id typed together may name two people. */
+      const account = child(s, `clientMapping/${cid}`);
+      const bound = typeof account === "string" && account !== "";
+      if ((bound && facilitators.has(account)) || (uid && facilitators.has(uid))) {
+        ambiguous.push({ path, reason: DELETED_BY_FACILITATOR_REASON });
+      } else if (!uid || account !== uid) ambiguous.push({ path, reason: DELETED_UNBOUND_REASON });
       else deletes.push(path);
     } else if (cid === null && typeof e.by === "string" && names.has(e.by)) {
       /* No id at all, and the participant's display name: reported in every

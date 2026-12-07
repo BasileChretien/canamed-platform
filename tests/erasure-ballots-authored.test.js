@@ -284,7 +284,21 @@ test("answersDeleted: an entry under the erased FACILITATOR's own id is AMBIGUOU
     const forAnn = planSessionErasure(s, resolveIdentity(s, { uid: "uA" }), opts);
     assert.ok(forAnn.ambiguous.some((x) => x.path === "rooms/r1/answersDeleted/d9"), label + ": hidden from Ann's erasure");
     assert.ok(!forAnn.deletes.includes("rooms/r1/answersDeleted/d9"), label);
+    /* --uid of a student typed beside the facilitator's --client-id: the id's
+       own binding decides, so the archive is still kept. */
+    const mixed = planSessionErasure(s, resolveIdentity(s, { uid: "uA", clientId: "cF" }), opts);
+    assert.ok(!mixed.deletes.includes("rooms/r1/answersDeleted/d9"), label + ": deleted under a mismatched pair of flags");
+    assert.ok(mixed.ambiguous.some((x) => x.path === "rooms/r1/answersDeleted/d9"), label);
   }
+});
+
+test("answersDeleted: an entry under another participant's id typed beside --uid is AMBIGUOUS, never deleted", () => {
+  const s = session();
+  const p = planSessionErasure(s, resolveIdentity(s, { uid: "uA", clientId: "cB" }));
+  assert.ok(!p.deletes.includes("rooms/r1/answersDeleted/d2"), "Ben's withdrawn answer deleted in Ann's erasure");
+  assert.match((p.ambiguous.find((a) => a.path === "rooms/r1/answersDeleted/d2") || {}).reason || "",
+    /not bound to the account being erased/);
+  assert.ok(p.deletes.includes("rooms/r1/answersDeleted/d1"), "Ann's own is still deleted");
 });
 
 /* Review round 4. Leave removes the participant's waiting-list row
@@ -308,7 +322,7 @@ test("answersDeleted: under an id seeded with no binding, the entry is AMBIGUOUS
   const p = planFor(s, { clientId: "cA" });
   assert.ok(!p.deletes.includes("rooms/r1/answersDeleted/d1"));
   assert.match((p.ambiguous.find((a) => a.path === "rooms/r1/answersDeleted/d1") || {}).reason || "",
-    /no account is bound to/);
+    /not bound to the account being erased/);
 });
 
 /* The REAL script reads the proofs (adminSecrets/<session>/proof/<uid>). */

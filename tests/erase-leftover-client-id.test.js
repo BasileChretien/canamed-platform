@@ -584,6 +584,17 @@ test("REAL: with only a deleted-answer record under the id, nothing is written a
   assert.strictEqual(r.writes.length, 0, r.out);
   assert.strictEqual(r.code, 3, r.out);
   assert.match(r.out, /NOT ACTED ON[\s\S]*KEPT — 1 deleted-answer record\(s\)/);
+  assert.match(r.out, /delete by hand what is the erased person's/);
   assert.doesNotMatch(r.out, /No erasure record that counts names this client id/,
     "an erasure record does name it: the reason given must be the true one");
+});
+
+test("REAL: under an id no erasure record names, the kept records are named without calling them an erased person's", () => {
+  const tree = withArchive();
+  delete tree.erasures;
+  const r = erase(tree, ["--client-id", "cGone", "--session", "LIVE-1"], LIVE);
+  assert.strictEqual(r.writes.length, 0, r.out);
+  assert.strictEqual(r.code, 3, r.out);
+  assert.match(r.out, /KEPT — 1 deleted-answer record\(s\)[\s\S]*may be nobody's who was erased/);
+  assert.doesNotMatch(r.out, /delete by hand what is the erased person's/);
 });

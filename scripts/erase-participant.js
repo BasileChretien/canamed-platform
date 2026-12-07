@@ -335,6 +335,16 @@ async function planLive(db, locations, args) {
   };
 }
 
+/* The accounts holding a facilitator proof for this session: the co-facilitators
+   (the creator is in the session itself). The planner needs them to tell whose
+   text a deleted-answer record holds (lib/erasure.js, DELETED_ANSWER_REASON).
+   Only the keys are read into the plan; a failed read throws. */
+async function facilitatorUids(db, loc) {
+  if (!loc.adminSecretPath) return [];
+  const snap = await db.ref(`${loc.adminSecretPath}/proof`).get();
+  return Object.keys(asKeyed(snap.exists() ? snap.val() : null) || {});
+}
+
 /**
  * A LEFTOVER under `--client-id`, in the ONE session `--session` names: what is
  * still keyed by that id there although it has no pool row and no mapping (see
@@ -354,16 +364,6 @@ async function planLive(db, locations, args) {
  * Reads whether the private consent record exists; its content is not used
  * and never printed. A failed read (the consent node, the ledger) throws.
  */
-/* The accounts holding a facilitator proof for this session: the co-facilitators
-   (the creator is in the session itself). The planner needs them to tell whose
-   text a deleted-answer record holds (lib/erasure.js, DELETED_ANSWER_REASON).
-   Only the keys are read into the plan; a failed read throws. */
-async function facilitatorUids(db, loc) {
-  if (!loc.adminSecretPath) return [];
-  const snap = await db.ref(`${loc.adminSecretPath}/proof`).get();
-  return Object.keys(asKeyed(snap.exists() ? snap.val() : null) || {});
-}
-
 async function planLeftover(db, loc, args, identity) {
   if (!args.clientId || !args.session || loc.key !== args.session) return null;
   if (identity.clientIds.includes(args.clientId) || !loc.consentsPath) return null;
@@ -558,7 +558,9 @@ function printLeftoverPaths(l) {
   if (l.kept && l.kept.length) {
     console.log(`    KEPT — ${l.kept.length} deleted-answer record(s) archived under that id. No account ` +
                 "is bound to it, so nothing shows whose text they hold: this tool never deletes them. " +
-                "Read each and delete by hand what is the erased person's:");
+                (l.coveredBy ? "Read each and delete by hand what is the erased person's:"
+                  : "No erasure record names this id here, so they may be nobody's who was erased. " +
+                    "Check the id first, then read each:"));
     for (const p of l.kept) console.log(`      ${p}`);
   }
 }
