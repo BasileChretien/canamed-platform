@@ -59,13 +59,19 @@
  * run ("No matching participant found"), and had to be deleted by hand. With
  * `--client-id` AND `--session`, a run now removes what is still keyed by that
  * id in that one session (the private consent record, and nodes keyed by it or
- * entries carrying it as `cid` inside the session — never a display name), and
- * writes a suppression record naming the id, in the same update. Nothing joins
- * such an id to an account any more, so rosters, users/ and chat turns are out
- * of its reach. Without `--session` it is not looked for (a client id is not
- * global): the run says so and exits 3. A certificate pointer
- * (`certIds/<code>/<cid>`) cannot be left this way — only a browser bound to the
- * id by its mapping may write one — and is not looked for.
+ * entries carrying it as `cid` inside the session — never a display name), but
+ * ONLY when `erasures/` already holds a record for that session naming that
+ * client id. That record proves the id was erased, and it is already what makes
+ * a restore strip the id, so the cleanup writes no new record and adds the id
+ * to nobody's: it only deletes, and names the record that covers it. With no
+ * such record the run deletes nothing under the id, says why, and exits 3 —
+ * "no pool row and no mapping" is also what a mistyped id matching a stranger's
+ * orphan node looks like. Nothing joins such an id to an account any more, so
+ * rosters, users/ and chat turns are out of its reach. Without `--session` it
+ * is not looked for (a client id is not global): the run says so (see EXIT).
+ * A certificate pointer (`certIds/<code>/<cid>`) cannot be left this way —
+ * only a browser bound to the id by its mapping may write one — and is not
+ * looked for.
  *
  * WHAT IT STILL CANNOT REACH:
  *   the nightly archive — snapshots are not rewritten. A suppression record is
@@ -110,9 +116,12 @@
  *       --session <locationKey> --dismiss --reason "<why>"
  *
  * EXIT  0 done (or dry run) · 1 failed · 2 refused, nothing written ·
- *       3 a request was found that this tool could not act on, or a
- *         --client-id resolved nowhere and no --session was given to look
- *         for a leftover in
+ *       3 a request was found that this tool could not act on; or a leftover
+ *         was found under a --client-id that no erasure record names (not
+ *         deleted); or a --client-id resolved in no session, no --session was
+ *         given, AND the run did nothing else. A run that erased something
+ *         keeps the code it would have had otherwise (it still prints the
+ *         NOT CHECKED note).
  */
 
 "use strict";
@@ -194,19 +203,22 @@ function initAdmin() {
 
 /**
  * The sessions that are IN the database: what to delete from each, and from
- * the identity-keyed nodes beside them. Null when the participant is in none.
+ * the identity-keyed nodes beside them. `live` is null when there is nothing
+ * to delete. `refusedLeftovers`: what is left under a --client-id that no
+ * erasure record names (see planLeftover) — reported, never deleted.
  */
 async function planLive(db, locations, args) {
   const updates = {};
   const report = [];
   const allAmbiguous = [];
   let identityForRecord = null;
-  /* `erased`: sessions where the identity resolved to something — they drive
-     the identity-keyed nodes outside the session below. `suppressed`: every
-     session this run deletes from, leftovers included — one record each. */
-  const erased = [];
   const suppressed = [];
+  /* A leftover is NOT in `suppressed`: it gets no record of its own and adds
+     nothing to anyone's. The earlier erasure's record already names the id
+     (that is the condition for deleting it at all), and a restore strips it
+     through that record. */
   const leftovers = [];
+  const refusedLeftovers = [];
 
   for (const loc of locations) {
     if (args.session && loc.key !== args.session) continue;
@@ -215,35 +227,24 @@ async function planLive(db, locations, args) {
     const plan = resolved ? planSessionErasure(loc.data, identity) : { deletes: [], ambiguous: [] };
     const found = plan.deletes.length > 0 || plan.ambiguous.length > 0;
     const leftover = await planLeftover(db, loc, args, identity);
-    if (!found && !leftover) continue;
-
-    for (const rel of plan.deletes) updates[`${loc.path}/${rel}`] = null;
-    allAmbiguous.push(...plan.ambiguous.map((a) => ({ ...a, session: loc.key })));
-    if (found) {
-      report.push({ session: loc.key, identity, count: plan.deletes.length });
-      if (!identityForRecord && identity.uid) identityForRecord = identity;
-      erased.push({ locationKey: loc.key, identity });
-    }
-    if (leftover) {
+    if (leftover && !leftover.coveredBy) refusedLeftovers.push(leftover);
+    if (leftover && leftover.coveredBy) {
       for (const p of leftover.paths) updates[p] = null;
       leftovers.push(leftover);
     }
-    /* The record names what was found: the resolved identity (if any) plus the
-       leftover id. A uid that resolved nothing here is not put in it — the
-       ledger would then "answer" a request of theirs on the strength of a
-       node that was never joined to them. */
-    suppressed.push({
-      locationKey: loc.key,
-      identity: found
-        ? (leftover ? { ...identity, clientIds: [...identity.clientIds, leftover.clientId].sort() } : identity)
-        : { uid: null, clientIds: [leftover.clientId], stableIds: [] },
-    });
+    if (!found) continue;
+
+    for (const rel of plan.deletes) updates[`${loc.path}/${rel}`] = null;
+    allAmbiguous.push(...plan.ambiguous.map((a) => ({ ...a, session: loc.key })));
+    report.push({ session: loc.key, identity, count: plan.deletes.length });
+    if (!identityForRecord && identity.uid) identityForRecord = identity;
+    suppressed.push({ locationKey: loc.key, identity });
   }
-  if (!suppressed.length) return null;
+  if (!suppressed.length && !leftovers.length) return { live: null, refusedLeftovers };
 
   /* Identity-keyed nodes outside the session subtrees — only where the
      identity resolved. A leftover alone reaches no account. */
-  const uid = erased.length ? ((identityForRecord && identityForRecord.uid) || args.uid || null) : null;
+  const uid = suppressed.length ? ((identityForRecord && identityForRecord.uid) || args.uid || null) : null;
   const outside = [];
   if (uid) {
     for (const loc of locations) {
@@ -257,7 +258,7 @@ async function planLive(db, locations, args) {
      pointer without the record would leave the record standing and
      unreachable — still public to anyone holding the id, and now impossible to
      find again in order to delete. So read the value before deleting the key. */
-  for (const entry of erased) {
+  for (const entry of suppressed) {
     const loc = locations.find((l) => l.key === entry.locationKey);
     if (!loc || !loc.certIdsPath) continue;
     for (const cid of entry.identity.clientIds) {
@@ -271,7 +272,7 @@ async function planLive(db, locations, args) {
      shell v208. The pool row (and any older copy in it) goes with the session
      subtree above; this is the other place. (A leftover's record, for an id
      that no longer resolves, is planned by planLeftover() instead.) */
-  for (const entry of erased) {
+  for (const entry of suppressed) {
     const loc = locations.find((l) => l.key === entry.locationKey);
     if (!loc || !loc.consentsPath) continue;
     for (const cid of entry.identity.clientIds) outside.push(`${loc.consentsPath}/${cid}`);
@@ -283,7 +284,7 @@ async function planLive(db, locations, args) {
      longer exists. */
   let chatTurns = 0;
   let legacyTurns = 0;
-  for (const entry of erased) {
+  for (const entry of suppressed) {
     const loc = locations.find((l) => l.key === entry.locationKey);
     if (!loc || !loc.roomChatAuthorsPath) continue;
     const snap = await db.ref(loc.roomChatAuthorsPath).get();
@@ -303,7 +304,10 @@ async function planLive(db, locations, args) {
     }
   }
 
-  return { updates, report, allAmbiguous, suppressed, outside, chatTurns, legacyTurns, leftovers };
+  return {
+    live: { updates, report, allAmbiguous, suppressed, outside, chatTurns, legacyTurns, leftovers },
+    refusedLeftovers,
+  };
 }
 
 /**
@@ -313,8 +317,17 @@ async function planLive(db, locations, args) {
  * id still resolves (the ordinary plan owns it), or without --session — a
  * client id is not global, so it is never looked for across sessions.
  *
+ * ONLY UNDER AN ID THAT WAS ERASED. "No pool row and no mapping" is also true
+ * of a mistyped id that happens to match an orphan node — a participant who
+ * left before mappings existed, or a stranger's write under an unmapped key.
+ * So the leftover is deleted only when `erasures/` already holds a record for
+ * this location that names this client id: that record is the proof the id
+ * was erased, and it is already what makes a restore strip the id. Without
+ * one the leftover comes back with `coveredBy: null` and is reported, not
+ * deleted. Nothing new is written to the ledger either way.
+ *
  * Reads whether the private consent record exists; its content is not used
- * and never printed.
+ * and never printed. A failed read (the consent node, the ledger) throws.
  */
 async function planLeftover(db, loc, args, identity) {
   if (!args.clientId || !args.session || loc.key !== args.session) return null;
@@ -323,10 +336,28 @@ async function planLeftover(db, loc, args, identity) {
   const consentRecord = (await db.ref(consentPath).get()).exists();
   const plan = planLeftoverClientId(loc.data, args.clientId, { consentRecord });
   if (!plan) return null;
+  const ledger = await db.ref("erasures").get();
+  const coveredBy = erasureNaming(ledger.exists() ? ledger.val() : {}, loc.key, plan.clientId);
   const paths = plan.sessionDeletes.map((rel) => `${loc.path}/${rel}`);
   if (plan.consentRecord) paths.push(consentPath);
   return { session: loc.key, clientId: plan.clientId, paths, consentPath: plan.consentRecord ? consentPath : null,
-           sessionNodes: plan.sessionDeletes.length };
+           sessionNodes: plan.sessionDeletes.length, coveredBy };
+}
+
+/** The key of the first `erasures/<key>` entry holding a record for this
+ *  location that names this client id, or null. Keys only: the caller prints
+ *  the key, never a record. */
+function erasureNaming(erasures, locationKey, clientId) {
+  const isMap = (v) => v !== null && typeof v === "object";
+  for (const key of Object.keys(isObj(erasures) ? erasures : {}).sort()) {
+    const entry = erasures[key];
+    if (!isObj(entry)) continue;
+    for (const rec of isMap(entry.records) ? Object.values(entry.records) : []) {
+      if (!isObj(rec) || rec.locationKey !== locationKey) continue;
+      if ((isMap(rec.clientIds) ? Object.values(rec.clientIds) : []).includes(clientId)) return key;
+    }
+  }
+  return null;
 }
 
 /**
@@ -428,17 +459,18 @@ function printLivePlan(live) {
   for (const l of live.leftovers) {
     console.log(`  LEFTOVER — ${l.session}: ${l.paths.length} path(s) — a leftover record for client ` +
                 `id ${l.clientId}, which has no pool row and no mapping in this session`);
-    if (l.consentPath) console.log(`    the private consent record: ${l.consentPath}`);
-    if (l.sessionNodes) console.log(`    ${l.sessionNodes} node(s) keyed by that id inside the session`);
+    console.log(`    erased before: erasures/${l.coveredBy} names this client id under this session`);
+    printLeftoverPaths(l);
   }
   console.log(`  TOTAL: ${Object.keys(live.updates).length} path(s)`);
   console.log("");
   if (live.leftovers.length) {
     console.log("  A leftover is what was written under the id after it was erased (the " +
                 "consent migration, a browser still open). Nothing joins it to an " +
-                "account any more, so it reaches no roster, profile or chat turn. The " +
-                "suppression record carries the id, so a restore leaves out what a " +
-                "snapshot holds under it.");
+                "account any more, so it reaches no roster, profile or chat turn. No new " +
+                "suppression record is written for it: the earlier record named above " +
+                "already covers the id, and a restore leaves out what a snapshot holds " +
+                "under it.");
     console.log("");
   }
 
@@ -459,6 +491,25 @@ function printLivePlan(live) {
                 "messages. They disappear with the session on the ordinary " +
                 "retention clock. Tell the requester this rather than implying " +
                 "their chat is fully gone.");
+    console.log("");
+  }
+}
+
+function printLeftoverPaths(l) {
+  if (l.consentPath) console.log(`    the private consent record: ${l.consentPath}`);
+  if (l.sessionNodes) console.log(`    ${l.sessionNodes} node(s) keyed by that id inside the session`);
+}
+
+/** Left under a --client-id that no erasure record names: reported, not deleted. */
+function printRefusedLeftovers(refused) {
+  for (const l of refused) {
+    console.log(`NOT ACTED ON — ${l.session}: ${l.paths.length} path(s) under client id ${l.clientId}, ` +
+                "which has no pool row and no mapping in this session:");
+    printLeftoverPaths(l);
+    console.log("  No erasure record names this client id under this session; this tool " +
+                "does not delete under an id that was never erased. Nothing was deleted " +
+                "under it. If it was erased, check the id and the session; if it was " +
+                "not, this is not a leftover of an erasure.");
     console.log("");
   }
 }
@@ -701,36 +752,46 @@ async function main() {
   const backfilled = (await db.ref(PURGED_MARKERS_BACKFILLED_PATH).get()).exists();
   if (args.dismiss) return dismiss(db, locations, args, backfilled);
 
-  const live = await planLive(db, locations, args);
+  const { live, refusedLeftovers } = await planLive(db, locations, args);
   const gone = await planPurged(db, locations, args);
   /* Requests under a session that is in the database, where the erasure path
      found nothing of this person's to delete. */
   const erasedFrom = new Set(live ? live.report.map((r) => r.session) : []);
   const liveNothing = gone.liveRequests.filter((key) => !erasedFrom.has(key));
-  /* A --client-id that resolved in no session, with no --session to look for
-     a leftover in: said, and not a clean exit. */
-  const cidUnchecked = !!args.clientId && !args.session && !gone.closable.length &&
+  /* A --client-id that resolved in no session in the database, with no
+     --session to look for a leftover in. Always said. It decides the exit
+     code (3) only when the run does nothing else: an invocation that erased
+     something keeps the exit code it had before leftovers were looked for. */
+  const cidUnchecked = !!args.clientId && !args.session &&
     !(live && live.report.some((r) => r.identity.clientIds.includes(args.clientId)));
-  const leftOpen = (gone.noMarker.length || gone.needsUid || liveNothing.length || cidUnchecked)
+  const didNothingElse = !live && !gone.closable.length;
+  const leftOpen = (gone.noMarker.length || gone.needsUid || liveNothing.length ||
+                    refusedLeftovers.length || (cidUnchecked && didNothingElse))
     ? EXIT_NOT_ACTED_ON : EXIT_OK;
   const printCidUnchecked = () => {
     if (!cidUnchecked) return;
     console.log("NOT CHECKED — that --client-id has no pool row and no mapping in any " +
-                "session. A record left under it after an erasure (a consent record " +
-                "written back, say) is looked for only in the session you name: a " +
-                "client id is not global. Run again with --session <locationKey>.");
+                "session in the database. A record left under it after an erasure (a " +
+                "consent record written back, say) is looked for only in the session " +
+                "you name: a client id is not global. Run again with --session " +
+                "<locationKey>.");
     console.log("");
   };
 
   if (!live && !gone.closable.length) {
-    console.log("No matching participant found in any session. Nothing to erase.");
-    console.log("If that is unexpected, check the identifier — this tool never " +
-                "matches on a display name.");
-    if (args.clientId && args.session && locations.some((l) => l.key === args.session)) {
-      console.log("Nothing is left under that client id in that session either " +
-                  "(its consent record, nodes keyed by it).");
+    if (refusedLeftovers.length) {
+      console.log("No matching participant found, and nothing this tool may delete.");
+    } else {
+      console.log("No matching participant found in any session. Nothing to erase.");
+      console.log("If that is unexpected, check the identifier — this tool never " +
+                  "matches on a display name.");
+      if (args.clientId && args.session && locations.some((l) => l.key === args.session)) {
+        console.log("Nothing is left under that client id in that session either " +
+                    "(its consent record, nodes keyed by it).");
+      }
     }
     console.log("");
+    printRefusedLeftovers(refusedLeftovers);
     printCidUnchecked();
     printNotActedOn(gone, liveNothing, backfilled);
     return leftOpen;
@@ -750,6 +811,7 @@ async function main() {
   }
   if (live) printLivePlan(live);
   if (gone.closable.length) printPurgedPlan(gone.closable);
+  printRefusedLeftovers(refusedLeftovers);
   printCidUnchecked();
   printNotActedOn(gone, liveNothing, backfilled);
 
@@ -818,15 +880,25 @@ async function main() {
      between, the participant would be gone from the live tree and still
      restorable from 90 nights of archive with nothing recording that they
      should not be — the one ordering that turns a partial failure into a
-     silent breach. */
-  const recRef = db.ref("erasures").push();
-  updates[`erasures/${recRef.key}`] = { at, records };
+     silent breach.
+     A run that only removes leftovers has no record to write: each leftover
+     is under an id an earlier record already names (planLeftover). */
+  const recRef = records.length ? db.ref("erasures").push() : null;
+  if (recRef) updates[`erasures/${recRef.key}`] = { at, records };
 
   await db.ref().update(updates);
-  console.log(`ERASED. ${Object.keys(updates).length - 1} path(s) deleted.`);
-  console.log(`Suppression record: erasures/${recRef.key} (${records.length} session(s)).`);
-  console.log("The nightly snapshots are NOT rewritten; scripts/restore-sessions.js " +
-              "applies this record so a restore cannot bring the participant back.");
+  console.log(`ERASED. ${Object.keys(updates).length - (recRef ? 1 : 0)} path(s) deleted.`);
+  if (recRef) {
+    console.log(`Suppression record: erasures/${recRef.key} (${records.length} session(s)).`);
+    console.log("The nightly snapshots are NOT rewritten; scripts/restore-sessions.js " +
+                "applies this record so a restore cannot bring the participant back.");
+  }
+  const covering = [...new Set((live ? live.leftovers : []).map((l) => l.coveredBy))];
+  if (covering.length) {
+    console.log("No new suppression record for the leftover(s): the deletion is covered " +
+                `by the earlier record(s) ${covering.map((k) => "erasures/" + k).join(", ")}, ` +
+                "which scripts/restore-sessions.js already applies.");
+  }
   if (gone.closable.length) {
     /* The sweep skips a code that is in the database again (a record there may
        be what keeps someone out of the export), so the answered request stays

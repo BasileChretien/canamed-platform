@@ -12,7 +12,9 @@
  * the operator had to delete the node by hand in the console.
  *
  * Now, with `--client-id` AND `--session`, the run finds what is left under that
- * id in that session and removes it, with a suppression record, in one update.
+ * id in that session and removes it — but only when an erasure record already
+ * names that id under that session (the proof it was erased, and what makes a
+ * restore strip it). It writes no new record and adds the id to nobody's.
  * These tests run the tool against an in-memory database (tests/fixtures).
  */
 
@@ -124,7 +126,11 @@ test("planLeftoverClientId: an id that is not a database key is refused", () => 
 
 // ------------------------------------------------------------- the tool
 
-test("a dry run shows the leftover plainly, counts the paths, prints no consent content, and writes nothing", () => {
+const untouchedLedger = (r, before) =>
+  assert.deepStrictEqual(r.tree.erasures, before.erasures, "the ledger changed: " + r.out);
+const newRecords = (r, before) => records(r.tree).filter((x) => !records(before).some((y) => y.at === x.at));
+
+test("a dry run shows the leftover plainly, names the record that covers it, prints no consent content, writes nothing", () => {
   const before = leftoverTree();
   const r = erase(before, ["--client-id", "cGone", "--session", "LIVE-1"]);
   assert.strictEqual(r.code, 0, r.out);
@@ -134,6 +140,8 @@ test("a dry run shows the leftover plainly, counts the paths, prints no consent 
   assert.match(r.out, /no pool row and no mapping/);
   assert.match(r.out, /LIVE-1: 1 path\(s\)/);
   assert.match(r.out, /consents\/LIVE-1\/cGone/);
+  assert.match(r.out, /erasures\/e0 names this client id under this session/);
+  assert.match(r.out, /No new\s+suppression record/);
   assert.match(r.out, /DRY RUN — nothing was written/);
   assert.doesNotMatch(r.out, /No matching participant/);
   assert.ok(!r.out.includes(SECRET), "the consent record's content was printed");
@@ -144,7 +152,7 @@ for (const [label, sessionKey, consentPath, otherPath, sessionPath] of [
   ["organisation tree", "orgs/uni-x/ORG-1", "consents/orgs/uni-x/ORG-1/cGone",
     "consents/orgs/uni-x/ORG-1/c3", "orgs"],
 ]) {
-  test("the leftover consent record is removed in the " + label + "; nothing else is touched", () => {
+  test("the leftover consent record is removed in the " + label + "; nothing else is touched, no record is written", () => {
     const before = leftoverTree();
     const r = erase(before, ["--client-id", "cGone", "--session", sessionKey, "--reason", "art17"], LIVE);
     assert.strictEqual(r.code, 0, r.out);
@@ -155,24 +163,60 @@ for (const [label, sessionKey, consentPath, otherPath, sessionPath] of [
     // The other location's leftover is not this run's: a client id is not global.
     const other = sessionKey === "LIVE-1" ? "consents/orgs/uni-x/ORG-1/cGone" : "consents/LIVE-1/cGone";
     assert.deepStrictEqual(at(r.tree, other), consent(), "the run reached another session");
-
-    // One update: the deletion and its suppression record together.
-    assert.strictEqual(r.writes.length, 1, JSON.stringify(r.writes));
-    assert.ok(r.writes[0].paths.includes(consentPath));
-    assert.ok(r.writes[0].paths.some((p) => /^erasures\//.test(p)));
-
-    // The record: identifiers only, a listed reason, no uid it did not find.
-    const added = records(r.tree).filter((x) => !records(before).some((y) => y.at === x.at));
-    assert.strictEqual(added.length, 1, r.out);
-    assert.strictEqual(added[0].locationKey, sessionKey);
-    assert.deepStrictEqual(added[0].clientIds, ["cGone"]);
-    assert.ok(!added[0].uid, "the record names a uid nothing resolved");
-    assert.strictEqual(added[0].reason, "Art. 17 request");
-    assert.strictEqual(added[0].requestAt, 0);
-    assert.ok(!JSON.stringify(added[0]).includes(SECRET));
-    assert.strictEqual(Object.keys(r.tree.erasures).length, 2, "the first erasure's record must stay");
+    // One update, deletions only: the earlier record covers the id.
+    assert.deepStrictEqual(r.writes.map((w) => w.paths), [[consentPath]]);
+    untouchedLedger(r, before);
+    assert.match(r.out, /ERASED\. 1 path\(s\) deleted/);
+    assert.doesNotMatch(r.out, /Suppression record: erasures/);
+    assert.match(r.out, /covered by the earlier record\(s\) erasures\/e0/);
   });
 }
+
+test("the leftover is deleted only under an id an erasure record names, for THAT location", () => {
+  /* The org location's record names cGone; the default location's does not.
+     A record for the same id under another session is no proof for this one. */
+  const before = leftoverTree();
+  before.erasures.e0.records = before.erasures.e0.records.filter((x) => x.locationKey !== "LIVE-1");
+  const refused = erase(before, ["--client-id", "cGone", "--session", "LIVE-1"], LIVE);
+  assert.strictEqual(refused.code, 3, refused.out);
+  assert.deepStrictEqual(refused.tree, before);
+  assert.deepStrictEqual(refused.writes, []);
+  const done = erase(before, ["--client-id", "cGone", "--session", "orgs/uni-x/ORG-1"], LIVE);
+  assert.strictEqual(done.code, 0, done.out);
+  assert.strictEqual(at(done.tree, "consents/orgs/uni-x/ORG-1/cGone"), null);
+  assert.deepStrictEqual(at(done.tree, "consents/LIVE-1/cGone"), consent());
+});
+
+test("no erasure record names the id: nothing is deleted, the run says why, exit 3 — dry run and live alike", () => {
+  /* "No pool row and no mapping" is also what a mistyped id matching an
+     orphan node looks like (a stranger's write under an unmapped key, a
+     participant who left before mappings existed). */
+  const before = leftoverTree();
+  delete before.erasures;
+  before.sessions["LIVE-1"].poll.cGone = { q1: "a" };
+  for (const env of [undefined, LIVE]) {
+    const r = erase(before, ["--client-id", "cGone", "--session", "LIVE-1"], env);
+    assert.strictEqual(r.code, 3, r.out);
+    assert.deepStrictEqual(r.tree, before);
+    assert.deepStrictEqual(r.writes, []);
+    assert.match(r.out, /No erasure record names this client id under this session/);
+    assert.match(r.out, /does not delete under an id that was never erased/);
+    assert.doesNotMatch(r.out, /after it was erased/);
+    assert.doesNotMatch(r.out, /ERASED/);
+    assert.ok(!r.out.includes(SECRET));
+  }
+});
+
+test("an unreadable ledger stops the run: it is never read as 'no record'", () => {
+  const before = leftoverTree();
+  const r = runOpsScript("erase-participant.js", {
+    tree: before, now: NOW, env: LIVE, throwOn: "erasures",
+    args: ["--client-id", "cGone", "--session", "LIVE-1"],
+  });
+  assert.strictEqual(r.code, 1, r.out);
+  assert.match(r.out, /FATAL/);
+  assert.deepStrictEqual(r.writes, []);
+});
 
 test("nodes keyed by that id inside the session go with the consent record, and nobody else's", () => {
   const before = leftoverTree();
@@ -185,6 +229,23 @@ test("nodes keyed by that id inside the session go with the consent record, and 
   assert.strictEqual(at(r.tree, "sessions/LIVE-1/rooms/r1/presence/cGone"), null);
   assert.strictEqual(at(r.tree, "consents/LIVE-1/cGone"), null);
   assert.deepStrictEqual(r.tree.sessions["LIVE-1"], session(), "uidB's rows were touched");
+  untouchedLedger(r, before);
+});
+
+test("authored entries carrying the id and its vote ballots go too; a namesake's entry without an id stays", () => {
+  const before = leftoverTree();
+  const room = before.sessions["LIVE-1"].rooms.r1;
+  room.answers = { moduleA: {
+    eX: { cid: "cGone", text: "theirs" }, eB: { cid: "c3", text: "B's" }, eN: { by: "Asker", text: "no id" },
+  } };
+  room.votes = { v1: { ballots: { cGone: "yes", c3: "no" } } };
+  const r = erase(before, ["--client-id", "cGone", "--session", "LIVE-1"], LIVE);
+  assert.strictEqual(r.code, 0, r.out);
+  const after = at(r.tree, "sessions/LIVE-1/rooms/r1");
+  assert.deepStrictEqual(Object.keys(after.answers.moduleA).sort(), ["eB", "eN"]);
+  assert.deepStrictEqual(after.votes.v1.ballots, { c3: "no" });
+  assert.strictEqual(at(r.tree, "consents/LIVE-1/cGone"), null);
+  untouchedLedger(r, before);
 });
 
 test("only session nodes left (no consent record): they are removed all the same", () => {
@@ -218,19 +279,17 @@ test("an id that resolves is erased as before — the consent record goes with t
   assert.deepStrictEqual(at(r.tree, "consents/LIVE-1/c3"), consent());
 });
 
-test("with --uid as well: a uid that has nothing there reaches nothing of its own, and the record names no uid", () => {
+test("with --uid as well: a uid that has nothing there reaches nothing of its own, and no record is written", () => {
   const before = leftoverTree();
   before.users.uidA = { profile: { name: "Asker", updatedAt: 1 } };
   const r = erase(before, ["--uid", "uidA", "--client-id", "cGone", "--session", "LIVE-1"], LIVE);
   assert.strictEqual(r.code, 0, r.out);
   assert.strictEqual(at(r.tree, "consents/LIVE-1/cGone"), null);
   assert.deepStrictEqual(r.tree.users, before.users, "the account was deleted on the strength of a leftover");
-  const added = records(r.tree).filter((x) => !records(before).some((y) => y.at === x.at));
-  assert.deepStrictEqual(added.map((x) => [x.locationKey, x.uid || null, x.clientIds]),
-    [["LIVE-1", null, ["cGone"]]]);
+  untouchedLedger(r, before);
 });
 
-test("with --uid as well, when the uid still has work there: both go, in one record", () => {
+test("with --uid as well, when the uid still has work there: the uid's record lists only its own client ids (review 3)", () => {
   const before = leftoverTree();
   before.sessions["LIVE-1"].clientMapping.c1 = "uidA";
   before.sessions["LIVE-1"].pool.c1 = { name: "Asker" };
@@ -239,19 +298,104 @@ test("with --uid as well, when the uid still has work there: both go, in one rec
   assert.strictEqual(at(r.tree, "sessions/LIVE-1/pool/c1"), null);
   assert.strictEqual(at(r.tree, "consents/LIVE-1/cGone"), null);
   assert.deepStrictEqual(at(r.tree, "consents/LIVE-1/c3"), consent());
-  const added = records(r.tree).filter((x) => !records(before).some((y) => y.at === x.at));
-  assert.deepStrictEqual(added.map((x) => [x.locationKey, x.uid, x.clientIds]),
-    [["LIVE-1", "uidA", ["c1", "cGone"]]]);
+  assert.deepStrictEqual(newRecords(r, before).map((x) => [x.locationKey, x.uid, x.clientIds]),
+    [["LIVE-1", "uidA", ["c1"]]], "a leftover id was put into the uid's record");
+  assert.strictEqual(r.writes.length, 1, "the erasure and the leftover must land in one update");
 });
 
-test("--client-id without --session does not look for a leftover, and does not exit as if all were done", () => {
+test("with --stable-id as well: the resolved participant is erased, the leftover goes, the record is theirs alone", () => {
+  const before = leftoverTree();
+  before.sessions["LIVE-1"].stableIdMapping = { sB: "uidB" };
+  const r = erase(before, ["--stable-id", "sB", "--client-id", "cGone", "--session", "LIVE-1"], LIVE);
+  assert.strictEqual(r.code, 0, r.out);
+  assert.strictEqual(at(r.tree, "sessions/LIVE-1/pool/c3"), null);
+  assert.strictEqual(at(r.tree, "consents/LIVE-1/cGone"), null);
+  assert.strictEqual(at(r.tree, "consents/LIVE-1/c3"), null, "uidB's own consent record goes with uidB");
+  assert.deepStrictEqual(newRecords(r, before).map((x) => [x.uid, x.clientIds, x.stableIds]),
+    [["uidB", ["c3"], ["sB"]]]);
+});
+
+test("a uid with an open request under the session but no work there: the leftover goes, the request stays open (exit 3)", () => {
+  const before = leftoverTree();
+  before.withdrawals = { "LIVE-1": { uidA: { research: false, erasure: true, at: ago(2) } } };
+  const r = erase(before, ["--uid", "uidA", "--client-id", "cGone", "--session", "LIVE-1"], LIVE);
+  assert.strictEqual(r.code, 3, r.out);
+  assert.strictEqual(at(r.tree, "consents/LIVE-1/cGone"), null);
+  assert.match(r.out, /NOT ACTED ON — 1 open request/);
+  assert.deepStrictEqual(r.tree.withdrawals, before.withdrawals);
+  untouchedLedger(r, before);
+});
+
+// ------------------------------------- a purged code in the database again (review 1)
+
+const purgedAgainTree = (priorRecordNamesCx) => ({
+  ops: { purgedMarkersBackfilledAt: ago(30) },
+  purgedSessions: { "GONE-1": ago(40) },
+  sessions: { "GONE-1": { members: { uidStranger: { at: ago(0.01) } }, poll: { cX: { q1: "a" } } } },
+  withdrawals: { "GONE-1": { uidA: { research: false, erasure: true, at: ago(45) } } },
+  users: { uidA: { history: { "GONE-1": { code: "GONE-1", joinedAt: ago(80) }, "OTHER-9": { code: "OTHER-9" } } } },
+  erasures: priorRecordNamesCx ? { e0: { at: new Date(ago(60)).toISOString(), records: [
+    { locationKey: "GONE-1", uid: "uidOld", clientIds: ["cX"], at: new Date(ago(60)).toISOString(),
+      reason: "erasure request", requestAt: 0 },
+  ] } } : undefined,
+});
+
+for (const prior of [false, true]) {
+  test("a purged session's request is answered exactly as before, beside a leftover " +
+       (prior ? "that a record covers" : "that no record covers"), () => {
+    const before = purgedAgainTree(prior);
+    if (!prior) delete before.erasures;
+    const r = erase(before,
+      ["--uid", "uidA", "--client-id", "cX", "--session", "GONE-1", "--research-copy-checked"], LIVE);
+    const added = newRecords(r, before);
+    assert.deepStrictEqual(added.map((x) => [x.locationKey, x.uid, x.sessionPurged, x.requestAt, x.clientIds]),
+      [["GONE-1", "uidA", true, ago(45), ["cX"]]], "the purged request got no record of its own:\n" + r.out);
+    assert.strictEqual(at(r.tree, "users/uidA/history/GONE-1"), null, "the history row stayed");
+    assert.deepStrictEqual(at(r.tree, "users/uidA/history/OTHER-9"), { code: "OTHER-9" });
+    assert.deepStrictEqual(at(r.tree, "sessions/GONE-1/members"), before.sessions["GONE-1"].members);
+    if (prior) {
+      assert.strictEqual(r.code, 0, r.out);
+      assert.strictEqual(at(r.tree, "sessions/GONE-1/poll"), null, "the covered leftover stayed");
+    } else {
+      assert.strictEqual(r.code, 3, r.out);
+      assert.deepStrictEqual(at(r.tree, "sessions/GONE-1/poll"), { cX: { q1: "a" } },
+        "an uncovered leftover was deleted");
+      assert.match(r.out, /never erased/);
+    }
+  });
+}
+
+// --------------------------------------------- --client-id without --session (review 4)
+
+test("--client-id alone, resolving nowhere, does nothing else: not looked for, said, exit 3", () => {
   const before = leftoverTree();
   const r = erase(before, ["--client-id", "cGone"], LIVE);
   assert.strictEqual(r.code, 3, r.out);
-  assert.match(r.out, /--session/);
+  assert.match(r.out, /NOT CHECKED/);
   assert.match(r.out, /not global/);
   assert.doesNotMatch(r.out, /ERASED/);
   assert.deepStrictEqual(r.tree, before);
+});
+
+test("--uid with a --client-id that resolves nowhere, no --session: the uid's erasure keeps its old exit code", () => {
+  const before = leftoverTree();
+  before.sessions["LIVE-1"].clientMapping.c1 = "uidA";
+  before.sessions["LIVE-1"].pool.c1 = { name: "Asker" };
+  const r = erase(before, ["--uid", "uidA", "--client-id", "cNowhere"], LIVE);
+  assert.strictEqual(r.code, 0, r.out);
+  assert.match(r.out, /ERASED/);
+  assert.match(r.out, /NOT CHECKED/, "the unresolved id must still be said");
+  assert.strictEqual(at(r.tree, "sessions/LIVE-1/pool/c1"), null);
+});
+
+test("an unrelated purged request does not hide the NOT CHECKED note", () => {
+  const before = purgedAgainTree(false);
+  delete before.erasures;
+  delete before.sessions;
+  const r = erase(before, ["--uid", "uidA", "--client-id", "cNowhere", "--research-copy-checked"], LIVE);
+  assert.strictEqual(r.code, 0, r.out);
+  assert.match(r.out, /NOT CHECKED/);
+  assert.deepStrictEqual(newRecords(r, before).map((x) => [x.locationKey, x.uid]), [["GONE-1", "uidA"]]);
 });
 
 test("a client id that is not a database key is refused before anything is read", () => {
@@ -266,14 +410,29 @@ test("a client id that is not a database key is refused before anything is read"
 
 // ------------------------------------------------- the archive and the restore
 
-test("a restore cannot bring the leftover consent record back; the record covers what a snapshot does hold", () => {
-  /* Why the cleanup's record is enough, and why the consent node itself needs
-     no suppression: the nightly backup folds a consent record into its pool
-     row and does NOT archive one that has no pool row
-     (scripts/backup-sessions.js, lib/consent-record.js "orphaned"), and the
-     restore writes the session subtree only — never `consents/`. What a
-     snapshot taken while the leftover existed DOES hold is any node keyed by
-     the id inside the session, and the suppression record removes those. */
+test("the restore check: a record naming the id strips an orphan node from a snapshot with no mapping for it", () => {
+  /* What the cleanup relies on instead of writing a record: applySuppression
+     seeds `merged.clientIds` with the record's own ids, so a snapshot that
+     holds only an orphan `poll/<cid>` (no pool row, no mapping) loses it —
+     with or without a uid in the record. */
+  const snapshot = { backupTakenAt: "x", sessions: { "LIVE-1": Object.assign(session(), {
+    poll: { c3: { q1: "b" }, cGone: { q1: "a" } },
+  }) } };
+  for (const uid of [undefined, "uidA"]) {
+    const rec = Object.assign({ locationKey: "LIVE-1", clientIds: ["cGone"] }, uid ? { uid } : {});
+    const out = applySuppression(snapshot, [rec]).payload.sessions["LIVE-1"];
+    assert.deepStrictEqual(Object.keys(out.poll), ["c3"], "uid=" + uid);
+    assert.deepStrictEqual(out.pool, session().pool, "uid=" + uid + ": another participant was stripped");
+  }
+  assert.ok("cGone" in applySuppression(snapshot, []).payload.sessions["LIVE-1"].poll, "control");
+});
+
+test("a restore cannot bring the leftover back: the consent record is never archived, the session node is stripped", () => {
+  /* The nightly backup folds a consent record into its pool row and does NOT
+     archive one that has no pool row (scripts/backup-sessions.js,
+     lib/consent-record.js "orphaned"), and the restore writes the session
+     subtree only — never `consents/`. A session node keyed by the id IS
+     archived; the earlier erasure's record removes it on restore. */
   const fs = require("node:fs");
   const os = require("node:os");
   const path = require("node:path");
@@ -293,9 +452,9 @@ test("a restore cannot bring the leftover consent record back; the record covers
     assert.deepStrictEqual(snapshot.sessions["LIVE-1"].poll.cGone, { q1: "a" },
       "control: the session node keyed by the id IS archived");
 
-    // The cleanup, then a restore of that snapshot.
     const cleaned = erase(tree, ["--client-id", "cGone", "--session", "LIVE-1"], LIVE);
     assert.strictEqual(cleaned.code, 0, cleaned.out);
+    assert.deepStrictEqual(cleaned.tree.erasures, tree.erasures, "the cleanup wrote to the ledger");
     const restore = runOpsScript("restore-sessions.js", {
       tree: cleaned.tree, now: NOW, args: ["--file", out], env: { RESTORE_CONFIRM: "1" },
     });
@@ -304,15 +463,6 @@ test("a restore cannot bring the leftover consent record back; the record covers
     assert.strictEqual(at(restore.tree, "sessions/LIVE-1/poll/cGone"), null,
       "the restore brought back a node the cleanup removed");
     assert.deepStrictEqual(at(restore.tree, "sessions/LIVE-1/poll/c3"), { q1: "b" });
-
-    // The cleanup's own record reaches the archived node by itself (it does
-    // not lean on the first erasure's record naming the id); with no record
-    // at all, the node comes back.
-    const onlyNew = records(cleaned.tree).filter((x) => !records(tree).some((y) => y.at === x.at));
-    const stripped = applySuppression(snapshot, onlyNew).payload.sessions["LIVE-1"];
-    assert.ok(!("cGone" in stripped.poll), "the cleanup's record does not reach the archived node");
-    const none = applySuppression(snapshot, []).payload.sessions["LIVE-1"];
-    assert.ok("cGone" in none.poll, "positive control: with no record the node comes back");
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
