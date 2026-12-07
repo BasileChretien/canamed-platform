@@ -95,8 +95,14 @@ function intSession() {
           moduleA: { 0: { cid: "0", text: "x" }, 1: { cid: "1", text: "y" } },
           moduleB: { 0: { cid: "1", text: "z" } },
           moduleBranched: { 0: { cid: "0", text: "w" }, 1: { cid: "1", text: "v" } },
+          sections: { 1: { 0: { cid: "1", text: "u" }, 1: { cid: "0", text: "t" } } },
         },
-        answerReplies: { 0: { cid: "1", text: "r" }, 1: { cid: "0", text: "s" } },
+        /* answerReplies/$entryId/$replyId: the reply carries the cid. */
+        answerReplies: { 0: { 0: { cid: "1", text: "r" } }, 1: { 0: { cid: "0", text: "s" } } },
+        sections: { 1: {
+          hypotheses: { 0: { cid: "1", by: "Ben", text: "h" }, 1: { cid: "0", by: "Ann", text: "g" } },
+          roleAssign: { assignments: { 0: "doctor", 1: "nurse" }, by: "1", at: 1 },
+        } },
         events: { 0: { type: "joined", by: "Ben" }, 1: { type: "voted", cid: "1" } },
       },
       1: {
@@ -148,9 +154,12 @@ test("planSessionErasure: integer-keyed session as arrays — every node of the 
     "the fixture must put arrays on the room paths");
   const expected = [
     "clientMapping/1", "members/u1", "poll/1", "pool/1", "roomOf/u1",
-    "rooms/0/answerReplies/0", "rooms/0/answers/moduleA/1", "rooms/0/answers/moduleB/0",
-    "rooms/0/answers/moduleBranched/1", "rooms/0/events/1", "rooms/0/moduleA/hypotheses/1",
-    "rooms/0/observers/1", "rooms/0/presence/1", "rooms/0/roleChoices/1", "rooms/0/survey/1",
+    "rooms/0/answerReplies/0/0", "rooms/0/answers/moduleA/1", "rooms/0/answers/moduleB/0",
+    "rooms/0/answers/moduleBranched/1", "rooms/0/answers/sections/1/0", "rooms/0/events/1",
+    "rooms/0/moduleA/hypotheses/1",
+    "rooms/0/observers/1", "rooms/0/presence/1", "rooms/0/roleChoices/1",
+    "rooms/0/sections/1/hypotheses/0", "rooms/0/sections/1/roleAssign/assignments/1",
+    "rooms/0/sections/1/roleAssign/by", "rooms/0/survey/1",
     "rooms/0/tests/1", "rooms/0/typing/1", "rooms/0/uidMembers/u1",
     "rooms/0/votes/0/ballots/1", "rooms/0/votes/1/ballots/1",
     "stableIdMapping/1",

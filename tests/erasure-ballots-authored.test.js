@@ -1,0 +1,196 @@
+/* tests/erasure-ballots-authored.test.js
+ *
+ * Per-participant nodes the erasure planner (scripts/lib/erasure.js) did not
+ * reach, found while auditing it against database.rules.json and the client.
+ *
+ *   votes/<v>/ballots/<stableId>  castVote() keys a ballot by ballotKey(),
+ *       the STABLE id on every current shell (falling back to the client id),
+ *       and the rules accept that key through stableIdMapping. The planner
+ *       deleted ballots/<clientId> only, so an erased participant's votes
+ *       stayed live, and came back from every snapshot, under their
+ *       cross-session research identifier.
+ *   answerReplies/<entry>/<reply>  the reply carries `cid`; the planner
+ *       looked for it one level up, where there is none.
+ *   answers/sections/<slot>/<entry>, sections/<slot>/hypotheses/<entry>,
+ *   answersDeleted/<push>  entries carrying `cid`, in no list.
+ *   moduleB/roleAssign/assignments/<cid>,
+ *   sections/<slot>/roleAssign/assignments/<cid>  keyed by client id, below
+ *       the depth the coverage test looked at; and `roleAssign/by`, which is
+ *       the presser's CLIENT ID, not a name (lib.js).
+ *
+ * Name-only records (revealed, triage, callForHelp, an old answersDeleted
+ * without cid) are reported as AMBIGUOUS and never deleted.
+ */
+
+"use strict";
+
+const test = require("node:test");
+const assert = require("node:assert");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+
+const { resolveIdentity, planSessionErasure, applyPlan } = require("../scripts/lib/erasure");
+const { runOpsScript, at } = require("./fixtures/run-ops-script");
+
+const NOW = Date.UTC(2026, 11, 7, 12);
+const DAY = 86400000;
+
+/* Two participants: A (cA, uA, stable id sA) is erased; B (cB, uB, sB) stays.
+   A's pool row declares a second stable id, sA2, which no mapping row binds
+   (the best-effort claim failed): a ballot under it is reported, not deleted. */
+function session() {
+  return {
+    created: { at: NOW - 5 * DAY },
+    clientMapping: { cA: "uA", cB: "uB" },
+    stableIdMapping: { sA: "uA", sB: "uB" },
+    members: { uA: true, uB: true },
+    pool: { cA: { name: "Ann", stableId: "sA2" }, cB: { name: "Ben", stableId: "sB" } },
+    rooms: { r1: {
+      votes: {
+        v1: { ballots: { sA: { choice: 1, at: 1 }, sB: { choice: 2, at: 2 }, cA: { choice: 0, at: 0 } } },
+        v2: { ballots: { sA2: { choice: 1, at: 3 }, sB: { choice: 1, at: 4 } } },
+      },
+      answers: {
+        moduleA: { a1: { cid: "cA", by: "Ann", text: "x", at: 1 } },
+        sections: { 2: {
+          e1: { cid: "cA", by: "Ann", text: "s-a", at: 1 },
+          e2: { cid: "cB", by: "Ben", text: "s-b", at: 2 },
+        } },
+      },
+      answerReplies: {
+        a1: { r1: { cid: "cB", by: "Ben", text: "reply-b", at: 3 }, r2: { cid: "cA", by: "Ann", text: "reply-a", at: 4 } },
+        b9: { r3: { cid: "cA", by: "Ann", text: "reply-a2", at: 5 } },
+      },
+      sections: { 2: {
+        hypotheses: { h1: { cid: "cA", by: "Ann", text: "h-a", at: 1 }, h2: { cid: "cB", by: "Ben", text: "h-b", at: 2 } },
+        roleAssign: { assignments: { cA: "doctor", cB: "nurse" }, by: "cA", at: 5 },
+        revealed: { i1: { by: "Ann", at: 1 }, i2: { by: "Ben", at: 2 } },
+        triage: { t1: { disposition: "x", by: "Ann", at: 1 } },
+      } },
+      moduleB: { roleAssign: { assignments: { cA: "patient", cB: "doctor" }, by: "cB", at: 6 } },
+      moduleA: { revealed: { i9: { by: "Ann", at: 1 } } },
+      answersDeleted: {
+        d1: { cid: "cA", by: "Ann", module: "moduleA", text: "gone", at: 1 },
+        d2: { cid: "cB", by: "Ben", module: "moduleA", text: "gone-b", at: 2 },
+        d3: { by: "Ann", module: "moduleA", text: "old, no cid", at: 0 },
+      },
+      callForHelp: { by: "Ann", at: 1, msg: "help" },
+    } },
+  };
+}
+
+const planFor = (s, seed) => planSessionErasure(s, resolveIdentity(s, seed));
+const EXPECTED_A = [
+  "clientMapping/cA", "members/uA", "pool/cA",
+  "rooms/r1/answerReplies/a1/r2", "rooms/r1/answerReplies/b9/r3",
+  "rooms/r1/answers/moduleA/a1", "rooms/r1/answers/sections/2/e1",
+  "rooms/r1/answersDeleted/d1",
+  "rooms/r1/moduleB/roleAssign/assignments/cA",
+  "rooms/r1/sections/2/hypotheses/h1",
+  "rooms/r1/sections/2/roleAssign/assignments/cA",
+  "rooms/r1/sections/2/roleAssign/by",
+  "rooms/r1/votes/v1/ballots/cA", "rooms/r1/votes/v1/ballots/sA",
+  "stableIdMapping/sA",
+];
+
+test("planSessionErasure: ballots under the stable id and the client id, every authored and keyed node — nobody else's", () => {
+  const p = planFor(session(), { uid: "uA" });
+  /* Exact: so B's reply r1, answer e2, hypothesis h2, deleted answer d2,
+     ballots under sB and assignments under cB are not in it. */
+  assert.deepStrictEqual(p.deletes, EXPECTED_A);
+  assert.ok(!p.deletes.includes("rooms/r1/moduleB/roleAssign/by"), "B pressed moduleB's assign; not A's to erase");
+});
+
+test("planSessionErasure: the same plan from --client-id and --stable-id seeds (the mapping joins them)", () => {
+  assert.deepStrictEqual(planFor(session(), { clientId: "cA" }).deletes, EXPECTED_A);
+  assert.deepStrictEqual(planFor(session(), { stableId: "sA" }).deletes, EXPECTED_A);
+});
+
+test("a ballot under a stable id no mapping binds is REPORTED, never deleted (nobody resolvable owns it)", () => {
+  const p = planFor(session(), { uid: "uA" });
+  const unresolved = p.ambiguous.filter((a) => a.path === "rooms/r1/votes/v2/ballots/sA2");
+  assert.strictEqual(unresolved.length, 1, JSON.stringify(p.ambiguous));
+  assert.match(unresolved[0].reason, /stableIdMapping/);
+  assert.ok(!p.deletes.some((d) => d.includes("sA2")));
+  /* Seeded by --client-id with NO mapping row at all: the stable ids are not
+     reachable; the ballot under the client id still is. */
+  const s = session();
+  delete s.clientMapping.cA;
+  delete s.stableIdMapping.sA;
+  const q = planFor(s, { clientId: "cA" });
+  assert.ok(q.deletes.includes("rooms/r1/votes/v1/ballots/cA"));
+  assert.ok(!q.deletes.includes("rooms/r1/votes/v1/ballots/sA"), "deleted under a stable id nothing joins to cA");
+  assert.ok(q.ambiguous.some((a) => a.path === "rooms/r1/votes/v2/ballots/sA2"));
+});
+
+test("a stable id the pool row declares but that maps to SOMEONE ELSE is neither deleted nor reported as theirs", () => {
+  const s = session();
+  s.pool.cA.stableId = "sB";                       // a row claiming B's stable id
+  const p = planFor(s, { uid: "uA" });
+  assert.ok(!p.deletes.some((d) => d.endsWith("/sB")), "B's ballot was deleted");
+  assert.ok(!p.ambiguous.some((a) => a.path.endsWith("/sB")), "B's ballot was reported as A's");
+});
+
+test("name-only records by the participant's display name are AMBIGUOUS, never deleted", () => {
+  const p = planFor(session(), { uid: "uA" });
+  const amb = p.ambiguous.map((a) => a.path).sort();
+  for (const want of ["rooms/r1/answersDeleted/d3", "rooms/r1/callForHelp", "rooms/r1/moduleA/revealed/i9",
+    "rooms/r1/sections/2/revealed/i1", "rooms/r1/sections/2/triage/t1"]) {
+    assert.ok(amb.includes(want), want + " not reported: " + JSON.stringify(amb));
+    assert.ok(!p.deletes.includes(want), want + " was deleted on a name");
+  }
+  assert.ok(!amb.includes("rooms/r1/sections/2/revealed/i2"), "Ben's reveal reported as Ann's");
+});
+
+test("applyPlan: roleAssign keeps its record and the other assignment; A's slot and the by that named A go", () => {
+  const s = session();
+  const out = applyPlan(s, planFor(s, { uid: "uA" }));
+  assert.deepStrictEqual(out.rooms.r1.sections[2].roleAssign, { assignments: { cB: "nurse" }, at: 5 });
+  assert.deepStrictEqual(out.rooms.r1.moduleB.roleAssign, { assignments: { cB: "doctor" }, by: "cB", at: 6 });
+  assert.deepStrictEqual(out.rooms.r1.votes.v1.ballots, { sB: { choice: 2, at: 2 } });
+  assert.deepStrictEqual(out.rooms.r1.votes.v2.ballots, { sA2: { choice: 1, at: 3 }, sB: { choice: 1, at: 4 } });
+  assert.deepStrictEqual(Object.keys(out.rooms.r1.answerReplies.a1), ["r1"]);
+});
+
+// ------------------------------------------------------------ the real scripts
+
+test("REAL erase-participant: the live path deletes the ballots and the authored nodes, prints the unresolved ballot", () => {
+  const r = runOpsScript("erase-participant.js", { tree: { sessions: { "LIVE-1": session() } }, now: NOW,
+    args: ["--uid", "uA", "--session", "LIVE-1"], env: { ERASE_CONFIRM: "1" } });
+  assert.strictEqual(r.code, 0, r.out);
+  const paths = r.writes[0].paths;
+  for (const rel of EXPECTED_A) assert.ok(paths.includes("sessions/LIVE-1/" + rel), rel + "\n" + r.out);
+  assert.strictEqual(at(r.tree, "sessions/LIVE-1/rooms/r1/votes/v1/ballots/sA"), null);
+  assert.deepStrictEqual(at(r.tree, "sessions/LIVE-1/rooms/r1/votes/v1/ballots/sB"), { choice: 2, at: 2 });
+  assert.match(r.out, /AMBIGUOUS[^]*votes\/v2\/ballots\/sA2[^]*stableIdMapping/);
+  assert.ok(at(r.tree, "sessions/LIVE-1/rooms/r1/votes/v2/ballots/sA2"), "the unresolved ballot was deleted");
+});
+
+test("REAL restore: the suppression strips the stable-id ballot and a section answer from the snapshot", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "canamed-ballots-"));
+  try {
+    const file = path.join(dir, "snapshot.json");
+    fs.writeFileSync(file, JSON.stringify({ backupTakenAt: new Date(NOW - DAY).toISOString(),
+      databaseUrl: "https://fake-rtdb.example.test", sessions: { "LIVE-1": session() } }));
+    const r = runOpsScript("restore-sessions.js", { tree: { erasures: { e1: { records: [
+      { locationKey: "LIVE-1", uid: "uA", clientIds: ["cA"], stableIds: ["sA"] }] } } },
+    now: NOW, args: ["--file", file], env: { RESTORE_CONFIRM: "1" } });
+    assert.strictEqual(r.code, 0, r.out);
+    assert.strictEqual(at(r.tree, "sessions/LIVE-1/rooms/r1/votes/v1/ballots/sA"), null, "A's ballot came back");
+    assert.strictEqual(at(r.tree, "sessions/LIVE-1/rooms/r1/answers/sections/2/e1"), null);
+    assert.strictEqual(at(r.tree, "sessions/LIVE-1/rooms/r1/answerReplies/a1/r2"), null);
+    assert.deepStrictEqual(at(r.tree, "sessions/LIVE-1/rooms/r1/votes/v1/ballots/sB"), { choice: 2, at: 2 });
+    assert.deepStrictEqual(at(r.tree, "sessions/LIVE-1/rooms/r1/answers/sections/2/e2").text, "s-b");
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("LEGACY per-prompt reply lists (rules removed 2026-07-24, keyed $promptIdx/$cid) are erased too, as arrays", () => {
+  const s = session();
+  s.rooms.r1.moduleA.promptReplies = [{ cA: { text: "legacy-a" }, cB: { text: "legacy-b" } }];
+  s.rooms.r1.moduleB.exchangeReplies = { 2: { cA: { text: "legacy-a2" } } };
+  const p = planFor(s, { uid: "uA" });
+  assert.ok(p.deletes.includes("rooms/r1/moduleA/promptReplies/0/cA"), JSON.stringify(p.deletes));
+  assert.ok(p.deletes.includes("rooms/r1/moduleB/exchangeReplies/2/cA"));
+  assert.ok(!p.deletes.some((d) => d.endsWith("/cB") && d.includes("Replies")), "B's legacy reply was planned");
+});

@@ -195,3 +195,199 @@ test("ACKNOWLEDGED carries no exception for a node the rules do not have", () =>
     "identifier. Remove them — an exception nobody needs is indistinguishable " +
     "from one that is load-bearing.");
 });
+
+/* ============================================================== DEEP DERIVATION
+ *
+ * WHY THE TESTS ABOVE MISSED NODES. They look at the DIRECT children of the
+ * session and of a room whose wildcard is a participant key. Three kinds of
+ * per-participant node are not that:
+ *   - a node keyed by a participant id DEEPER down
+ *     (moduleB/roleAssign/assignments/$cid, sections/$slot/roleAssign/…);
+ *   - an ENTRY that carries its author as a `cid` field inside a collection
+ *     (answers/sections/$slot/$entryId, sections/$slot/hypotheses/$entryId,
+ *     answersDeleted/$pushId, answerReplies/$entryId/$replyId — the planner
+ *     looked for `cid` one level above the reply);
+ *   - a key whose wildcard is named $clientId but which holds a STABLE id too
+ *     (votes/$voteId/ballots: castVote() keys it by ballotKey()).
+ * The walk below derives the first two from the rules, at any depth, in both
+ * trees. What it CANNOT derive, and the tests in
+ * tests/erasure-ballots-authored.test.js pin instead: which identifier a
+ * wildcard really holds (ballots), and whether a `by` field is a display name
+ * or a client id (roleAssign's `by` is a client id; every other is a name).
+ * Nor can it see a node the rules do not declare ($other: false refuses one).
+ */
+
+const {
+  ROOM_AUTHORED, ROOM_BALLOTS, ROOM_CLIENT_ID_IN_BY, ROOM_NAME_ONLY, ROOM_NAME_ONLY_RECORDS,
+} = require("../scripts/lib/erasure");
+
+const PARTICIPANT_KEYS = new Set([...CLIENT_KEYS, ...UID_KEYS, ...STABLE_KEYS]);
+
+/* Does this rule node describe a record holding `field`: as a declared child,
+   or named in its .validate (child('cid'), hasChildren([... 'by' ...])). */
+function mentions(node, field) {
+  if (!node || typeof node !== "object") return false;
+  if (Object.prototype.hasOwnProperty.call(node, field)) return true;
+  const v = String(node[".validate"] || "");
+  return v.includes(`child('${field}')`) || new RegExp(`\\[[^\\]]*'${field}'[^\\]]*\\]`).test(v) ||
+    v.includes(`hasChild('${field}')`);
+}
+
+/* Patterns relative to `root` (a non-participant wildcard is "*"):
+     keyed    {pattern, key}  a participant-keyed node below `pattern`
+     cidColl  pattern         a collection of entries that carry `cid`
+     nameColl pattern         a collection of entries that carry `by`, no `cid`
+     byRecord pattern         a fixed record that carries `by` (its children are
+                              still walked: roleAssign holds keyed assignments) */
+function derive(root, skip) {
+  const out = { keyed: [], cidColl: [], nameColl: [], byRecord: [] };
+  (function walk(node, rel) {
+    for (const k of Object.keys(node)) {
+      if (k.startsWith(".") || k === "$other" || (skip && !rel && skip.includes(k))) continue;
+      const kid = node[k];
+      if (!kid || typeof kid !== "object") continue;
+      const isWild = k.startsWith("$");
+      const here = rel ? `${rel}/${isWild ? "*" : k}` : (isWild ? "*" : k);
+      if (PARTICIPANT_KEYS.has(k)) { out.keyed.push({ pattern: rel, key: k }); continue; }
+      if (isWild && mentions(kid, "cid")) { out.cidColl.push(rel); continue; }
+      if (isWild && mentions(kid, "by")) { out.nameColl.push(rel); continue; }
+      if (!isWild && mentions(kid, "by")) out.byRecord.push(here);
+      walk(kid, here);
+    }
+  })(root, "");
+  for (const k of Object.keys(out)) {
+    out[k] = k === "keyed" ? out[k] : [...new Set(out[k])].sort();
+  }
+  return out;
+}
+
+const orgRoom = rules.orgs.$orgSlug.sessions.$sessionId.rooms.$roomId;
+const TREES = [["default", room], ["orgs", orgRoom]];
+
+/* Name-only records that are not a participant's: written by the facilitator. */
+const ACKNOWLEDGED_NAME_ONLY = {
+  "score/manual": "manual score adjustments: written by the facilitator, `by` is the facilitator's name",
+};
+
+test("DEEP: every room node keyed by a participant id, at any depth, both trees, is planned", () => {
+  for (const [label, r] of TREES) {
+    const { keyed } = derive(r);
+    assert.ok(keyed.length >= 9, `${label}: derivation found almost nothing — it broke`);
+    for (const { pattern, key } of keyed) {
+      const handled = CLIENT_KEYS.has(key)
+        ? ROOM_BY_CLIENT_ID.includes(pattern) || pattern === ROOM_BALLOTS
+        : UID_KEYS.has(key) ? ROOM_BY_UID.includes(pattern) : false;
+      assert.ok(handled, `${label}: rooms/$roomId/${pattern}/${key} is keyed by a participant id and ` +
+        "scripts/lib/erasure.js does not plan it");
+    }
+  }
+});
+
+test("DEEP: every collection of entries carrying `cid`, at any depth, both trees, is an authored collection", () => {
+  for (const [label, r] of TREES) {
+    const { cidColl } = derive(r);
+    assert.ok(cidColl.length >= 7, `${label}: derivation found almost nothing — it broke`);
+    assert.deepStrictEqual(cidColl.filter((c) => !ROOM_AUTHORED.includes(c)), [],
+      `${label}: entries here carry their author's client id and the planner never looks at them`);
+  }
+});
+
+test("DEEP: every name-only collection or record is reported (AMBIGUOUS), handled as a client id, or acknowledged", () => {
+  for (const [label, r] of TREES) {
+    const { nameColl, byRecord } = derive(r);
+    assert.ok(nameColl.length >= 3 && byRecord.length >= 2, `${label}: derivation found almost nothing`);
+    assert.deepStrictEqual(nameColl.filter((c) => !ROOM_AUTHORED.includes(c) && !ROOM_NAME_ONLY.includes(c) &&
+      !(c in ACKNOWLEDGED_NAME_ONLY)), [], `${label}: name-only entries the planner neither reports nor excuses`);
+    assert.deepStrictEqual(byRecord.filter((c) => !ROOM_NAME_ONLY_RECORDS.includes(c) &&
+      !ROOM_CLIENT_ID_IN_BY.includes(c)), [], `${label}: records with a \`by\` the planner does not look at`);
+  }
+});
+
+test("DEEP: every pattern the planner lists names a node the rules have (or a legacy one, said so)", () => {
+  const LEGACY = {
+    uidMembers: "rule removed 2026-09-03; sessions created before still hold it",
+    "moduleA/promptReplies/*": "rule removed 2026-07-24 (#244); sessions created before still hold it",
+    "moduleB/exchangeReplies/*": "rule removed 2026-07-24 (#244); sessions created before still hold it",
+  };
+  const d = derive(room);
+  const real = new Set([
+    ...d.keyed.map((k) => k.pattern), ...d.cidColl, ...d.nameColl, ...d.byRecord,
+  ]);
+  for (const p of [...ROOM_BY_CLIENT_ID, ...ROOM_BY_UID, ROOM_BALLOTS, ...ROOM_AUTHORED, ...ROOM_NAME_ONLY,
+    ...ROOM_NAME_ONLY_RECORDS, ...ROOM_CLIENT_ID_IN_BY]) {
+    assert.ok(real.has(p) || p in LEGACY, `the planner lists ${p}, which the rules do not have`);
+  }
+});
+
+test("DEEP: session-level records with an author field are planned or acknowledged", () => {
+  const ACK = { audit: "the facilitator's audit trail: `by` is the facilitator" };
+  const d = derive(session, ["rooms"]);
+  assert.deepStrictEqual(d.cidColl, [], "a session-level collection carries `cid`: plan it");
+  assert.deepStrictEqual(d.nameColl.filter((c) => !(c in ACK)), [], "a session-level name-only collection");
+});
+
+/* OUTSIDE THE SESSIONS. Each top-level tree keyed by a participant identifier
+   is reached by scripts/erase-participant.js (named by the path field it uses)
+   or acknowledged with the reason. The script's source is read for the field:
+   this cannot prove the path is right, only that it is used. */
+test("OUTSIDE: every top-level tree keyed by a participant identifier is reached or acknowledged", () => {
+  const REACHED = {
+    users: "`users/${uid}`", rosters: "rosterPath", certIds: "certIdsPath", consents: "consentsPath",
+  };
+  const ACK = {
+    withdrawals: "the request itself: kept so the monitor can see it answered; the nightly sweep removes it",
+    rateLimits: "LLM proxy counters by uid: swept by scripts/lib/rate-limit-retention.js",
+    adminSecrets: "facilitator recovery proof by uid, not participant data",
+    facilitatorGate: "facilitator allow-list",
+    moderators: "moderator allow-list",
+    reports: "a facilitator's report on a shared scenario ($reporterUid)",
+  };
+  const ID = /^\$(uid|clientId|cid|stableId|reporterUid)$/;
+  const found = new Set();
+  (function walk(node, top, depth) {
+    if (!node || typeof node !== "object" || depth > 6) return;
+    for (const k of Object.keys(node)) {
+      if (k.startsWith(".")) continue;
+      const t = top || k;
+      if (t === "sessions" || (t === "orgs" && depth >= 1)) continue;
+      if (ID.test(k)) found.add(t);
+      walk(node[k], t, depth + 1);
+    }
+  })(rules, null, 0);
+  const src = fs.readFileSync(path.join(__dirname, "..", "scripts", "erase-participant.js"), "utf8");
+  assert.ok(found.size >= 8, "derivation found almost nothing: " + [...found]);
+  for (const t of found) {
+    if (t in ACK) continue;
+    assert.ok(t in REACHED, `${t}/… is keyed by a participant identifier and nothing erases it or says why`);
+    assert.ok(src.includes(REACHED[t]), `scripts/erase-participant.js no longer uses ${REACHED[t]}`);
+  }
+  assert.ok(src.includes("roomChatAuthorsPath"), "roomChat turns are reached through roomChatAuthors");
+});
+
+/* A SECOND SOURCE: the research export's inclusion filter
+   (scripts/lib/research-inclusion.js) keeps its own list of the places a
+   participant's records sit, and it names nodes the rules NO LONGER declare
+   (the per-prompt reply lists, keyed `$promptIdx/$cid`, whose rules #244
+   removed on 2026-07-24: a session created before still holds them). The rules
+   walk above cannot see those. What the export filters as one participant's,
+   the erasure must reach. */
+test("CROSS-CHECK: every place the research export filters by participant, the planner reaches", () => {
+  const inc = require("../scripts/lib/research-inclusion");
+  const er = require("../scripts/lib/erasure");
+  const strip = (p) => p.replace(/\/\*$/, "");
+  const missing = [];
+  const need = (ok, what) => { if (!ok) missing.push(what); };
+  for (const p of inc.ROOT_KEYED_BY_CLIENT_ID) need(er.BY_CLIENT_ID.includes(p), `session ${p}/$cid`);
+  for (const p of inc.ROOM_KEYED_BY_CLIENT_ID) need(er.ROOM_BY_CLIENT_ID.includes(p), `room ${p}/$cid`);
+  for (const p of inc.ROOM_KEYED_BY_CLIENT_ID_UNDER_INDEX) {
+    need(er.ROOM_BY_CLIENT_ID.includes(`${p}/*`), `room ${p}/*/$cid (legacy)`);
+  }
+  for (const p of inc.ROOM_RECORDS_BY_CID) need(er.ROOM_AUTHORED.includes(strip(p)), `room ${p} (cid)`);
+  for (const p of inc.ROOM_RECORDS_BY_CLIENT_ID_IN_BY) need(er.ROOM_CLIENT_ID_IN_BY.includes(p), `room ${p} (by = cid)`);
+  for (const p of inc.ROOM_RECORDS_BY_NAME) {
+    const q = strip(p);
+    need(q === p ? er.ROOM_NAME_ONLY_RECORDS.includes(q) : er.ROOM_AUTHORED.includes(q) || er.ROOM_NAME_ONLY.includes(q),
+      `room ${p} (by name: reported)`);
+  }
+  assert.deepStrictEqual(missing, [], "the export filters these as a participant's and the erasure never looks at them");
+});

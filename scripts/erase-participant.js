@@ -495,9 +495,10 @@ function printLivePlan(live) {
   if (live.allAmbiguous.length) {
     console.log(`AMBIGUOUS — ${live.allAmbiguous.length} entry(ies) NOT deleted:`);
     for (const a of live.allAmbiguous) console.log(`  ${a.session}/${a.path}  (${a.reason})`);
-    console.log("  These are attributed by display name with no id beside them. " +
-                "Deleting them could destroy a namesake's work, so they are left " +
-                "for a human to decide.");
+    console.log("  These are attributed by display name with no id beside them, or are " +
+                "ballots under a stable id that no stableIdMapping row binds. Deleting " +
+                "them could destroy someone else's work, so they are left for a human " +
+                "to decide.");
     console.log("");
   }
 

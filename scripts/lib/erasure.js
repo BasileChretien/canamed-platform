@@ -39,22 +39,57 @@ const BY_CLIENT_ID = ["pool", "poll", "clientMapping"];
 const BY_UID = ["members", "roomOf"];
 const BY_STABLE_ID = ["stableIdMapping"];
 
-/* Room-level nodes keyed by clientId. `tests` and `survey` use $cid in the
-   rules; the rest use $clientId. Same identifier, two spellings. */
+/* Patterns below are relative to a room; "*" is any key at that level (a
+   section slot, a vote, an entry). */
+
+/* Room-level nodes keyed by clientId. `tests`, `survey` and the roleAssign
+   assignments use $cid in the rules; the rest use $clientId. Same identifier,
+   two spellings. The last two are LEGACY: the per-prompt reply lists, keyed
+   `$promptIdx/$cid`, whose rules were removed on 2026-07-24 (#244); a session
+   created before still holds them (scripts/lib/research-inclusion.js names
+   them for the same reason). */
 const ROOM_BY_CLIENT_ID = [
   "presence", "typing", "observers", "roleChoices", "tests", "survey",
+  "moduleB/roleAssign/assignments", "sections/*/roleAssign/assignments",
+  "moduleA/promptReplies/*", "moduleB/exchangeReplies/*",
 ];
 const ROOM_BY_UID = ["uidMembers"];
 
-/* Room-level collections of authored entries that carry `cid`. */
+/* votes/$voteId/ballots/<key>. The rules spell the wildcard $clientId, but
+   castVote() keys a ballot by ballotKey(): the STABLE id on every current
+   shell, the client id only as a fallback, and the rules accept the stable id
+   through stableIdMapping. Both are planned. */
+const ROOM_BALLOTS = "votes/*/ballots";
+
+/* Room-level collections of authored entries that carry `cid`. Entries without
+   one are matched on nothing but a name, so they are only reported. */
 const ROOM_AUTHORED = [
   "moduleA/hypotheses",
+  "sections/*/hypotheses",
   "answers/moduleA",
   "answers/moduleB",
   "answers/moduleBranched",
-  "answerReplies",
+  "answers/sections/*",
+  "answersDeleted",
+  "answerReplies/*",
   "events",
 ];
+
+/* Records whose `by` is the presser's CLIENT ID, not a name (the role-assign
+   button; lib.js leaves that `by` alone when it pseudonymises names). The
+   record stays, the assignments of others with it; the `by` naming the
+   participant goes. */
+const ROOM_CLIENT_ID_IN_BY = ["moduleB/roleAssign", "sections/*/roleAssign"];
+
+/* Collections whose entries record their author by display name only, and a
+   single record that does. Reported as AMBIGUOUS, never deleted. */
+const ROOM_NAME_ONLY = ["moduleA/revealed", "sections/*/revealed", "sections/*/triage"];
+const ROOM_NAME_ONLY_RECORDS = ["callForHelp"];
+
+const NAME_ONLY_REASON = "attributed by display name only; no cid to confirm identity";
+const UNRESOLVED_BALLOT_REASON =
+  "ballot under a stable id the participant's pool row declares, which no stableIdMapping " +
+  "row binds to anyone; nobody resolvable owns it, so it is not deleted";
 
 const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 const hasOwn = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
@@ -79,6 +114,22 @@ function child(node, path) {
     cur = map[seg];
   }
   return cur;
+}
+
+/* Every node matching `pattern` below `root`, as [relative path, node]. Each
+   level is read through keyed(), so an array on the way is walked like a map. */
+function nodesAt(root, pattern) {
+  let level = [["", root]];
+  for (const seg of pattern.split("/")) {
+    const next = [];
+    for (const [rel, node] of level) {
+      const map = keyed(node);
+      const keys = seg === "*" ? Object.keys(map) : (hasOwn(map, seg) ? [seg] : []);
+      for (const k of keys) next.push([rel ? `${rel}/${k}` : k, map[k]]);
+    }
+    level = next;
+  }
+  return level;
 }
 
 /**
@@ -131,6 +182,68 @@ function resolveIdentity(session, seed) {
   };
 }
 
+/* One room's share of the plan, pushed onto `deletes` and `ambiguous`. */
+function planRoom(room, base, who, deletes, ambiguous) {
+  const { cids, sids, uid, names, unresolved } = who;
+  const keyedBy = (pattern, ids) => {
+    for (const [rel, node] of nodesAt(room, pattern)) {
+      for (const id of ids) if (has(node, id)) deletes.push(`${base}/${rel}/${id}`);
+    }
+  };
+  for (const pattern of ROOM_BY_CLIENT_ID) keyedBy(pattern, cids);
+  if (uid) for (const pattern of ROOM_BY_UID) keyedBy(pattern, [uid]);
+
+  /* Ballots: under every client id AND every stable id of the participant. */
+  keyedBy(ROOM_BALLOTS, [...cids, ...sids]);
+  for (const [rel, ballots] of nodesAt(room, ROOM_BALLOTS)) {
+    for (const sid of unresolved) {
+      if (has(ballots, sid)) ambiguous.push({ path: `${base}/${rel}/${sid}`, reason: UNRESOLVED_BALLOT_REASON });
+    }
+  }
+
+  for (const pattern of ROOM_AUTHORED) {
+    for (const [rel, entries] of nodesAt(room, pattern)) {
+      const map = keyed(entries);
+      for (const entryId of Object.keys(map)) {
+        const e = map[entryId];
+        if (!isObj(e)) continue;
+        const path = `${base}/${rel}/${entryId}`;
+        if (typeof e.cid === "string") {
+          if (cids.has(e.cid)) deletes.push(path);
+        } else if (typeof e.by === "string" && names.has(e.by)) {
+          /* Authored by someone with this display name, with no id to confirm
+             it. Never deleted automatically — see the header. */
+          ambiguous.push({ path, reason: NAME_ONLY_REASON, by: e.by });
+        }
+      }
+    }
+  }
+
+  for (const pattern of ROOM_NAME_ONLY) {
+    for (const [rel, entries] of nodesAt(room, pattern)) {
+      const map = keyed(entries);
+      for (const entryId of Object.keys(map)) {
+        const e = map[entryId];
+        if (isObj(e) && typeof e.by === "string" && names.has(e.by)) {
+          ambiguous.push({ path: `${base}/${rel}/${entryId}`, reason: NAME_ONLY_REASON, by: e.by });
+        }
+      }
+    }
+  }
+  for (const pattern of ROOM_NAME_ONLY_RECORDS) {
+    for (const [rel, rec] of nodesAt(room, pattern)) {
+      if (isObj(rec) && typeof rec.by === "string" && names.has(rec.by)) {
+        ambiguous.push({ path: `${base}/${rel}`, reason: NAME_ONLY_REASON, by: rec.by });
+      }
+    }
+  }
+  for (const pattern of ROOM_CLIENT_ID_IN_BY) {
+    for (const [rel, rec] of nodesAt(room, pattern)) {
+      if (isObj(rec) && typeof rec.by === "string" && cids.has(rec.by)) deletes.push(`${base}/${rel}/by`);
+    }
+  }
+}
+
 /**
  * Build the erasure plan for one session subtree.
  *
@@ -160,55 +273,26 @@ function planSessionErasure(session, identity) {
   }
 
   /* The participant's display name, used only to RECOGNISE ambiguous entries —
-     never to delete one. */
+     never to delete one. And the stable ids their pool rows declare: a ballot
+     under one that no mapping row binds is reported, never deleted. */
   const names = new Set();
+  const declared = new Set();
   for (const cid of cids) {
     const entry = child(s, `pool/${cid}`);
     if (isObj(entry) && typeof entry.name === "string") names.add(entry.name);
+    if (isObj(entry) && typeof entry.stableId === "string") declared.add(entry.stableId);
   }
+  /* Declared, not resolved, and bound to NOBODY. A stable id bound to someone
+     belongs to that someone: erasing them reaches it, erasing this participant
+     must not touch it or name it as theirs. */
+  const unresolved = new Set([...declared].filter(
+    (sid) => !sids.has(sid) && !cids.has(sid) && !has(s.stableIdMapping, sid)));
 
+  const who = { cids, sids, uid, names, unresolved };
   const rooms = keyed(s.rooms);
   for (const roomId of Object.keys(rooms)) {
     const room = asKeyed(rooms[roomId]);
-    if (!room) continue;
-    const base = `rooms/${roomId}`;
-
-    for (const node of ROOM_BY_CLIENT_ID) {
-      for (const cid of cids) if (has(room[node], cid)) deletes.push(`${base}/${node}/${cid}`);
-    }
-    for (const node of ROOM_BY_UID) {
-      if (uid && has(room[node], uid)) deletes.push(`${base}/${node}/${uid}`);
-    }
-
-    /* votes/$voteId/ballots/$clientId */
-    const votes = keyed(room.votes);
-    for (const voteId of Object.keys(votes)) {
-      const ballots = child(votes[voteId], "ballots");
-      for (const cid of cids) {
-        if (has(ballots, cid)) deletes.push(`${base}/votes/${voteId}/ballots/${cid}`);
-      }
-    }
-
-    for (const coll of ROOM_AUTHORED) {
-      const entries = keyed(child(room, coll));
-      for (const entryId of Object.keys(entries)) {
-        const e = entries[entryId];
-        if (!isObj(e)) continue;
-        const path = `${base}/${coll}/${entryId}`;
-        if (typeof e.cid === "string" && cids.has(e.cid)) {
-          deletes.push(path);
-        } else if (typeof e.by === "string" && names.has(e.by) &&
-                   typeof e.cid !== "string") {
-          /* Authored by someone with this display name, with no id to confirm
-             it. Never deleted automatically — see the header. */
-          ambiguous.push({
-            path,
-            reason: "attributed by display name only; no cid to confirm identity",
-            by: e.by,
-          });
-        }
-      }
-    }
+    if (room) planRoom(room, `rooms/${roomId}`, who, deletes, ambiguous);
   }
 
   /* NB there is no `unerasable` field here on purpose. The one thing that
@@ -218,7 +302,7 @@ function planSessionErasure(session, identity) {
      would read as "nothing is unerasable", which is the opposite of true.
      `scripts/erase-participant.js` reports it, at the level that can see it. */
   return {
-    deletes: deletes.sort(),
+    deletes: [...new Set(deletes)].sort(),
     ambiguous,
   };
 }
@@ -299,5 +383,9 @@ module.exports = {
   BY_STABLE_ID,
   ROOM_BY_CLIENT_ID,
   ROOM_BY_UID,
+  ROOM_BALLOTS,
   ROOM_AUTHORED,
+  ROOM_CLIENT_ID_IN_BY,
+  ROOM_NAME_ONLY,
+  ROOM_NAME_ONLY_RECORDS,
 };
