@@ -361,19 +361,97 @@ for (const prior of [false, true]) {
       assert.deepStrictEqual(at(r.tree, "sessions/GONE-1/poll"), { cX: { q1: "a" } },
         "an uncovered leftover was deleted");
       assert.match(r.out, /never erased/);
+      /* The same command again. The first run wrote a purged-session record
+         carrying cX — copied from the command line, never resolved in a
+         session — so it must not count as proof that cX was erased. */
+      const again = erase(r.tree,
+        ["--uid", "uidA", "--client-id", "cX", "--session", "GONE-1", "--research-copy-checked"], LIVE);
+      assert.strictEqual(again.code, 3, again.out);
+      assert.deepStrictEqual(at(again.tree, "sessions/GONE-1/poll"), { cX: { q1: "a" } },
+        "the second run deleted under an id only the first run's own record named");
+      assert.match(again.out, /written for a purged session does not count/);
     }
   });
 }
 
+test("a purged-session record naming the id is not proof that it was erased", () => {
+  /* Its clientIds are what the operator typed alongside --uid; nothing
+     resolved them in a session. */
+  const before = leftoverTree();
+  before.erasures = { e9: { at: new Date(ago(1)).toISOString(), records: [
+    { locationKey: "LIVE-1", uid: "uidA", clientIds: ["cGone"], at: new Date(ago(1)).toISOString(),
+      reason: "erasure request", requestAt: 0, sessionPurged: true, researchCopyChecked: true },
+  ] } };
+  const r = erase(before, ["--client-id", "cGone", "--session", "LIVE-1"], LIVE);
+  assert.strictEqual(r.code, 3, r.out);
+  assert.deepStrictEqual(r.tree, before);
+  assert.deepStrictEqual(r.writes, []);
+  assert.match(r.out, /written for a purged session does not count/);
+});
+
+test("the ledger as Firebase stores it (records and clientIds as keyed objects) is matched", () => {
+  const before = leftoverTree();
+  before.erasures = { e0: { at: new Date(ago(1)).toISOString(), records: {
+    0: { locationKey: "LIVE-1", uid: "uidA", clientIds: { 0: "cOther", 1: "cGone" },
+         at: new Date(ago(1)).toISOString(), reason: "erasure request", requestAt: 0 },
+  } } };
+  const r = erase(before, ["--client-id", "cGone", "--session", "LIVE-1"], LIVE);
+  assert.strictEqual(r.code, 0, r.out);
+  assert.strictEqual(at(r.tree, "consents/LIVE-1/cGone"), null);
+  assert.match(r.out, /erasures\/e0 names this client id/);
+});
+
+test("a record under a different-case or prefix-sharing location key does not match", () => {
+  for (const key of ["orgs/Uni-X/ORG-1", "orgs/uni-x/ORG-10", "orgs/uni-x/ORG-", "orgs/uni-x-2/ORG-1",
+                     "orgs/uni/ORG-1", "ORG-1", "orgs/uni-x/org-1"]) {
+    const before = leftoverTree();
+    before.erasures = { e0: { at: new Date(ago(1)).toISOString(), records: [
+      { locationKey: key, uid: "uidA", clientIds: ["cGone"], at: new Date(ago(1)).toISOString(),
+        reason: "erasure request", requestAt: 0 },
+    ] } };
+    const r = erase(before, ["--client-id", "cGone", "--session", "orgs/uni-x/ORG-1"], LIVE);
+    assert.strictEqual(r.code, 3, key + ":\n" + r.out);
+    assert.deepStrictEqual(r.tree, before, key + ": something was deleted");
+  }
+});
+
+test("a dry run with ordinary uid work and a refused leftover: the plan, the refusal, the DRY RUN line, exit 3", () => {
+  const before = leftoverTree();
+  before.sessions["LIVE-1"].clientMapping.c1 = "uidA";
+  before.sessions["LIVE-1"].pool.c1 = { name: "Asker" };
+  before.sessions["LIVE-1"].poll.cStray = { q1: "z" };
+  const r = erase(before, ["--uid", "uidA", "--client-id", "cStray", "--session", "LIVE-1"]);
+  assert.strictEqual(r.code, 3, r.out);
+  assert.match(r.out, /PLAN/);
+  assert.match(r.out, /LIVE-1: \d+ path\(s\) — uid=uidA/);
+  assert.match(r.out, /NOT ACTED ON — LIVE-1: 1 path\(s\) under client id cStray/);
+  assert.match(r.out, /DRY RUN — nothing was written/);
+  assert.deepStrictEqual(r.tree, before);
+  assert.deepStrictEqual(r.writes, []);
+});
+
 // --------------------------------------------- --client-id without --session (review 4)
 
-test("--client-id alone, resolving nowhere, does nothing else: not looked for, said, exit 3", () => {
+test("--client-id alone, resolving nowhere: not looked for, said — and the exit code it always had (0)", () => {
+  /* Before this change the invocation answered "Nothing to erase", exit 0.
+     The exit code of an invocation that existed is not changed; the note is
+     what keeps it from being silent. */
   const before = leftoverTree();
   const r = erase(before, ["--client-id", "cGone"], LIVE);
-  assert.strictEqual(r.code, 3, r.out);
+  assert.strictEqual(r.code, 0, r.out);
+  assert.match(r.out, /Nothing to erase/);
   assert.match(r.out, /NOT CHECKED/);
   assert.match(r.out, /not global/);
   assert.doesNotMatch(r.out, /ERASED/);
+  assert.deepStrictEqual(r.tree, before);
+});
+
+test("--uid with nothing anywhere and a --client-id resolving nowhere, no --session: exit 0, as before this change", () => {
+  const before = leftoverTree();
+  const r = erase(before, ["--uid", "uidNobody", "--client-id", "cNowhere"], LIVE);
+  assert.strictEqual(r.code, 0, r.out);
+  assert.match(r.out, /Nothing to erase/);
+  assert.match(r.out, /NOT CHECKED/);
   assert.deepStrictEqual(r.tree, before);
 });
 

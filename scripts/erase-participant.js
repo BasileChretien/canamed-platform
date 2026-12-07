@@ -61,8 +61,11 @@
  * id in that one session (the private consent record, and nodes keyed by it or
  * entries carrying it as `cid` inside the session — never a display name), but
  * ONLY when `erasures/` already holds a record for that session naming that
- * client id. That record proves the id was erased, and it is already what makes
- * a restore strip the id, so the cleanup writes no new record and adds the id
+ * client id among ids RESOLVED INSIDE THE SESSION — a record written for a
+ * purged session (`sessionPurged`) does not count: its client ids are the
+ * ones typed beside --uid, never checked. That record proves the id was
+ * erased, and it is already what makes a restore strip the id, so the
+ * cleanup writes no new record and adds the id
  * to nobody's: it only deletes, and names the record that covers it. With no
  * such record the run deletes nothing under the id, says why, and exits 3 —
  * "no pool row and no mapping" is also what a mistyped id matching a stranger's
@@ -117,11 +120,10 @@
  *
  * EXIT  0 done (or dry run) · 1 failed · 2 refused, nothing written ·
  *       3 a request was found that this tool could not act on; or a leftover
- *         was found under a --client-id that no erasure record names (not
- *         deleted); or a --client-id resolved in no session, no --session was
- *         given, AND the run did nothing else. A run that erased something
- *         keeps the code it would have had otherwise (it still prints the
- *         NOT CHECKED note).
+ *         was found under a --client-id (with --session) that no erasure
+ *         record names (not deleted). That is the only exit code this
+ *         leftover handling adds: a --client-id that resolves nowhere without
+ *         --session prints a NOT CHECKED note and exits as it always did.
  */
 
 "use strict";
@@ -345,8 +347,16 @@ async function planLeftover(db, loc, args, identity) {
 }
 
 /** The key of the first `erasures/<key>` entry holding a record for this
- *  location that names this client id, or null. Keys only: the caller prints
- *  the key, never a record. */
+ *  location (exact key) that names this client id, or null. Keys only: the
+ *  caller prints the key, never a record.
+ *
+ *  ONLY A RECORD WHOSE CLIENT IDS WERE RESOLVED INSIDE A SESSION COUNTS. The
+ *  live path's records carry ids resolveIdentity() found in the session's pool
+ *  or mapping (so has every version of this tool since it first wrote one).
+ *  A purged-session record (`sessionPurged: true`, since 2026-10-08, the only
+ *  other kind) carries whatever --client-id the operator typed beside --uid:
+ *  nothing checked it, and counting it would let a mistyped id prove itself
+ *  on the second run. This tool is the only writer of `erasures/`. */
 function erasureNaming(erasures, locationKey, clientId) {
   const isMap = (v) => v !== null && typeof v === "object";
   for (const key of Object.keys(isObj(erasures) ? erasures : {}).sort()) {
@@ -354,6 +364,7 @@ function erasureNaming(erasures, locationKey, clientId) {
     if (!isObj(entry)) continue;
     for (const rec of isMap(entry.records) ? Object.values(entry.records) : []) {
       if (!isObj(rec) || rec.locationKey !== locationKey) continue;
+      if (rec.sessionPurged) continue;
       if ((isMap(rec.clientIds) ? Object.values(rec.clientIds) : []).includes(clientId)) return key;
     }
   }
@@ -508,8 +519,10 @@ function printRefusedLeftovers(refused) {
     printLeftoverPaths(l);
     console.log("  No erasure record names this client id under this session; this tool " +
                 "does not delete under an id that was never erased. Nothing was deleted " +
-                "under it. If it was erased, check the id and the session; if it was " +
-                "not, this is not a leftover of an erasure.");
+                "under it. Only a record whose client ids were resolved inside the " +
+                "session counts: a record written for a purged session does not count " +
+                "(its client ids were typed, not resolved). If it was erased, check the " +
+                "id and the session; if it was not, this is not a leftover of an erasure.");
     console.log("");
   }
 }
@@ -759,14 +772,13 @@ async function main() {
   const erasedFrom = new Set(live ? live.report.map((r) => r.session) : []);
   const liveNothing = gone.liveRequests.filter((key) => !erasedFrom.has(key));
   /* A --client-id that resolved in no session in the database, with no
-     --session to look for a leftover in. Always said. It decides the exit
-     code (3) only when the run does nothing else: an invocation that erased
-     something keeps the exit code it had before leftovers were looked for. */
+     --session to look for a leftover in. Always said, and never a change of
+     exit code: the invocation existed before leftovers were looked for, and
+     it exits as it did then. */
   const cidUnchecked = !!args.clientId && !args.session &&
     !(live && live.report.some((r) => r.identity.clientIds.includes(args.clientId)));
-  const didNothingElse = !live && !gone.closable.length;
   const leftOpen = (gone.noMarker.length || gone.needsUid || liveNothing.length ||
-                    refusedLeftovers.length || (cidUnchecked && didNothingElse))
+                    refusedLeftovers.length)
     ? EXIT_NOT_ACTED_ON : EXIT_OK;
   const printCidUnchecked = () => {
     if (!cidUnchecked) return;
