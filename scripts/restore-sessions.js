@@ -228,6 +228,12 @@ async function main() {
   console.log(`Applied to this archive: ${applied.length} record(s), ${removed} path(s) removed.`);
   for (const a of applied) {
     console.log(`  ${a.locationKey}: ${a.removed} path(s) — uid=${a.identity.uid || "-"}`);
+    for (const n of a.notUsed || []) {
+      console.log(`    NOT USED — ${n.kind === "clientId" ? "client id" : "stable id"} ${n.id}: the erasure ` +
+                  "record was written after the session was purged, with this id typed beside the " +
+                  "uid, and this archive binds it to a different account. That person is restored " +
+                  "untouched. If the id was the erased person's after all, erase them again once restored.");
+    }
   }
   if (skipped.length) {
     console.log(`Not applicable to this archive: ${skipped.length} record(s) ` +

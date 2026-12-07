@@ -31,7 +31,7 @@
 
 "use strict";
 
-const { resolveIdentity, planSessionErasure, applyPlan } = require("./erasure");
+const { resolveIdentity, seedAccounts, planSessionErasure, applyPlan } = require("./erasure");
 const { asKeyed } = require("./keyed");
 
 /* A record's list of ids, as an array or a keyed object (lib/keyed.js);
@@ -192,7 +192,8 @@ function buildRecord({ locationKey, identity, at, reason, requestAt, sessionPurg
  *
  * @returns {{payload: object, applied: object[], skipped: object[]}}
  *   `applied` records what each suppression actually removed, so a restore can
- *   report it rather than assert it. `skipped` are records whose session is not
+ *   report it rather than assert it. Its `notUsed` lists the ids of a
+ *   purged-session record that this snapshot binds to another account. `skipped` are records whose session is not
  *   in this snapshot — expected and harmless (a snapshot predating the session,
  *   or a different location), reported so a run that suppressed NOTHING is
  *   visibly different from one that had nothing to suppress.
@@ -219,8 +220,27 @@ function applySuppression(payload, records) {
     /* The ledger is read with .val(): a list of ids may come back as an array
        or, as #515's erasureNaming() already allows, a keyed object; any other
        value throws (idList). */
-    const recClientIds = idList(rec.clientIds, "clientIds");
-    const recStableIds = idList(rec.stableIds, "stableIds");
+    const typedClientIds = idList(rec.clientIds, "clientIds");
+    const typedStableIds = idList(rec.stableIds, "stableIds");
+    /* A RECORD FOR A PURGED SESSION CARRIES IDS NOBODY CHECKED. The session was
+       gone when it was written, so the client and stable ids in it are what
+       the operator typed beside --uid. This snapshot is the first place they
+       can be read against: an id it binds to a DIFFERENT account is someone
+       else's, and seeding from it would strip that person from the restored
+       copy. It is left out and reported (`notUsed`). An id the snapshot binds
+       to nobody is kept: that is the case the typed ids exist for (a row left
+       by a join that never got its binding). Ids in any other record were
+       resolved inside the session when it was written, and are used as they are. */
+    const notUsed = [];
+    const mine = (flag, id) => {
+      if (rec.sessionPurged !== true || !rec.uid) return true;
+      const account = seedAccounts(sessions[key], { [flag]: id })[flag];
+      if (account === null || account === rec.uid) return true;
+      notUsed.push({ kind: flag, id });
+      return false;
+    };
+    const recClientIds = typedClientIds.filter((id) => mine("clientId", id));
+    const recStableIds = typedStableIds.filter((id) => mine("stableId", id));
     const seeds = [
       rec.uid ? { uid: rec.uid } : null,
       ...recClientIds.map((clientId) => ({ clientId })),
@@ -249,6 +269,7 @@ function applySuppression(payload, records) {
       removed: plan.deletes.length,
       paths: plan.deletes,
       ambiguous: plan.ambiguous,
+      notUsed,
     });
   }
 
