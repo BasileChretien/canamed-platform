@@ -62,7 +62,13 @@ const ROOM_BY_UID = ["uidMembers"];
 const ROOM_BALLOTS = "votes/*/ballots";
 
 /* Room-level collections of authored entries that carry `cid`. Entries without
-   one are matched on nothing but a name, so they are only reported. */
+   one are matched on nothing but a name, so they are only reported.
+   In answersDeleted the `cid` is the DELETER's (see DELETED_ANSWER_REASON). An
+   entry carrying the participant's cid is deleted all the same: the rules let
+   a participant remove only an answer whose cid maps to their own account, so
+   the text was theirs; and if the archive was pushed but the removal refused
+   (deleteAnswer pushes first), the answer is still live in the room, so no
+   text is lost that the room does not still hold. */
 const ROOM_AUTHORED = [
   "moduleA/hypotheses",
   "sections/*/hypotheses",
@@ -83,9 +89,12 @@ const ROOM_CLIENT_ID_IN_BY = ["moduleB/roleAssign", "sections/*/roleAssign"];
 
 /* Collections whose entries record their author by display name only, and a
    single record that does. Reported as AMBIGUOUS, never deleted. The `edits`
-   logs sit inside shared group answers: any room member may edit one, and the
-   log keeps the superseded text under the editor's NAME. An edit inside an
-   entry this plan deletes goes with the entry and is not reported. */
+   logs sit inside answer and hypothesis entries and keep the superseded text
+   under the editor's NAME. The rules let only the entry's author (its `cid`
+   mapped to the writer's account), or a facilitator in the room, write an
+   entry and so its log; an edit by the participant's name on another's entry
+   is a namesake's, a facilitator's, or the author's under a changed name. An
+   edit inside an entry this plan deletes goes with the entry, unreported. */
 const ROOM_NAME_ONLY = [
   "moduleA/revealed", "sections/*/revealed", "sections/*/triage",
   "answers/moduleA/*/edits", "answers/moduleB/*/edits", "answers/moduleBranched/*/edits",
@@ -97,6 +106,16 @@ const NAME_ONLY_REASON = "attributed by display name only; no cid to confirm ide
 const UNRESOLVED_BALLOT_REASON =
   "ballot under a stable id the participant's pool row declares, which no stableIdMapping " +
   "row binds to anyone; nobody resolvable owns it, so it is not deleted";
+const UNRESOLVED_ACCOUNT_REASON =
+  "stable id declared by this participant's pool row, bound to an account this run did not " +
+  "resolve: run again with --uid if it is theirs";
+/* deleteAnswer() (script.js) copies the answer's text into answersDeleted with
+   the DELETER's name and client id (`by`, `cid`) and nothing that names the
+   author (bulletKey and university are not identities). A facilitator who
+   deletes a participant's answer leaves that participant's words under the
+   facilitator's id. So in every room the participant left a trace in, each
+   entry not carrying their client id is reported: it may hold their words. */
+const DELETED_ANSWER_REASON = "deleted answer; its author is not recorded";
 
 const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 const hasOwn = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
@@ -203,8 +222,8 @@ function planRoom(room, base, who, deletes, ambiguous) {
   /* Ballots: under every client id AND every stable id of the participant. */
   keyedBy(ROOM_BALLOTS, [...cids, ...sids]);
   for (const [rel, ballots] of nodesAt(room, ROOM_BALLOTS)) {
-    for (const sid of unresolved) {
-      if (has(ballots, sid)) ambiguous.push({ path: `${base}/${rel}/${sid}`, reason: UNRESOLVED_BALLOT_REASON });
+    for (const [sid, reason] of unresolved) {
+      if (has(ballots, sid)) ambiguous.push({ path: `${base}/${rel}/${sid}`, reason });
     }
   }
 
@@ -251,6 +270,17 @@ function planRoom(room, base, who, deletes, ambiguous) {
   }
 }
 
+/* answersDeleted entries in a room the participant was in that the plan does
+   not delete and has not already reported (DELETED_ANSWER_REASON). */
+function reportDeletedAnswers(room, base, deletes, ambiguous) {
+  const map = keyed(room.answersDeleted);
+  for (const id of Object.keys(map)) {
+    const path = `${base}/answersDeleted/${id}`;
+    if (!isObj(map[id]) || deletes.includes(path) || ambiguous.some((a) => a.path === path)) continue;
+    ambiguous.push({ path, reason: DELETED_ANSWER_REASON });
+  }
+}
+
 /**
  * Build the erasure plan for one session subtree.
  *
@@ -289,17 +319,34 @@ function planSessionErasure(session, identity) {
     if (isObj(entry) && typeof entry.name === "string") names.add(entry.name);
     if (isObj(entry) && typeof entry.stableId === "string") declared.add(entry.stableId);
   }
-  /* Declared, not resolved, and bound to NOBODY. A stable id bound to someone
-     belongs to that someone: erasing them reaches it, erasing this participant
-     must not touch it or name it as theirs. */
-  const unresolved = new Set([...declared].filter(
-    (sid) => !sids.has(sid) && !cids.has(sid) && !has(s.stableIdMapping, sid)));
+  /* Declared by a pool row and not resolved: never deleted, reported when
+     - bound to NOBODY (no stableIdMapping row): nobody resolvable owns it;
+     - bound to an account while this run resolved NONE (seeded by a client id
+       with no clientMapping row): it may be theirs, and --uid would say.
+     Bound to an account other than the one this run resolved, it is that
+     account's: not touched, not named as this participant's. The uid is never
+     put in the report. */
+  const unresolved = new Map();
+  for (const sid of declared) {
+    if (sids.has(sid) || cids.has(sid)) continue;
+    if (!has(s.stableIdMapping, sid)) unresolved.set(sid, UNRESOLVED_BALLOT_REASON);
+    else if (!uid) {
+      unresolved.set(sid, UNRESOLVED_ACCOUNT_REASON);
+      ambiguous.push({ path: `stableIdMapping/${sid}`, reason: UNRESOLVED_ACCOUNT_REASON });
+    }
+  }
 
   const who = { cids, sids, uid, names, unresolved };
+  const roomOfMine = uid ? child(s, `roomOf/${uid}`) : undefined;
   const rooms = keyed(s.rooms);
   for (const roomId of Object.keys(rooms)) {
     const room = asKeyed(rooms[roomId]);
-    if (room) planRoom(room, `rooms/${roomId}`, who, deletes, ambiguous);
+    if (!room) continue;
+    const base = `rooms/${roomId}`;
+    const before = deletes.length;
+    planRoom(room, base, who, deletes, ambiguous);
+    const wasHere = deletes.length > before || (isObj(roomOfMine) && roomOfMine.room === roomId);
+    if (wasHere) reportDeletedAnswers(room, base, deletes, ambiguous);
   }
 
   /* NB there is no `unerasable` field here on purpose. The one thing that

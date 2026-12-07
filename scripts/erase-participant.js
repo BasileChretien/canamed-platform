@@ -15,6 +15,7 @@
  *   rosters/...                    name, e-mail, university
  *   certIds/...                    and the credentials/<certId> records they name
  *   users/<uid>                    profile + history
+ *   reports/scenarios/<s>/<uid>    scenario moderation reports (free-text reason)
  *   erasures/<id>                  the suppression record written for the archive
  *
  *   roomChat/…                     via the roomChatAuthors index (below)
@@ -259,6 +260,17 @@ async function planLive(db, locations, args) {
       outside.push(`${loc.rosterPath}/${uid}`);
     }
     outside.push(`users/${uid}`);
+    /* reports/scenarios/<shareId>/<uid>: a moderation report, written by any
+       signed-in account (a participant's anonymous one included: the Report
+       button is in the create form, behind an ungated link on the entry page)
+       with an optional free-text reason. Keyed by the account, so it goes with
+       it; the shared scenario and other accounts' reports stay. */
+    const reportsSnap = await db.ref("reports/scenarios").get();
+    const shares = asKeyed(reportsSnap.exists() ? reportsSnap.val() : null) || {};
+    for (const shareId of Object.keys(shares)) {
+      const byAccount = asKeyed(shares[shareId]) || {};
+      if (Object.prototype.hasOwnProperty.call(byAccount, uid)) outside.push(`reports/scenarios/${shareId}/${uid}`);
+    }
   }
   /* certIds/<session>/<cid> holds the published certificate id, and
      credentials/<certId> is the world-readable record it names. Deleting the
@@ -495,10 +507,10 @@ function printLivePlan(live) {
   if (live.allAmbiguous.length) {
     console.log(`AMBIGUOUS — ${live.allAmbiguous.length} entry(ies) NOT deleted:`);
     for (const a of live.allAmbiguous) console.log(`  ${a.session}/${a.path}  (${a.reason})`);
-    console.log("  These are attributed by display name with no id beside them, or are " +
-                "ballots under a stable id that no stableIdMapping row binds. Deleting " +
-                "them could destroy someone else's work, so they are left for a human " +
-                "to decide.");
+    console.log("  Each line gives its reason: attributed by display name only; a deleted " +
+                "answer whose author is not recorded; or a stable id this run could not tie " +
+                "to the participant. Deleting them could destroy someone else's work, so " +
+                "they are left for a human to decide.");
     console.log("");
   }
 

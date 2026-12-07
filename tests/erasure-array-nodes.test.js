@@ -466,6 +466,10 @@ test("PROPERTY: the plan does not depend on whether integer-keyed nodes arrive a
         assert.deepStrictEqual(resolveIdentity(arr, seed), idObj, label);
         const pObj = planSessionErasure(s, idObj);
         assert.deepStrictEqual(planSessionErasure(arr, idObj), pObj, label);
+        /* GUARD: the database refuses an update with a path below another. */
+        for (const d of pObj.deletes) {
+          assert.ok(!pObj.deletes.some((e) => e.startsWith(d + "/")), `${label}: ${d} is an ancestor of another delete`);
+        }
         assert.deepStrictEqual(canonical(applyPlan(arr, pObj)), canonical(applyPlan(s, pObj)), label);
         compared++;
       }

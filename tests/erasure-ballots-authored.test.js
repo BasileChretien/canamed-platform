@@ -196,8 +196,10 @@ test("LEGACY per-prompt reply lists (rules removed 2026-07-24, keyed $promptIdx/
 });
 
 test("an edit by the participant's NAME on someone else's entry is AMBIGUOUS; on their own entry it goes with the entry", () => {
-  /* Group answers are shared: any room member may edit one, and the edit log
-     records the superseded text with the editor's display name only. */
+  /* The edit log records the superseded text with the editor's display name
+     only. The rules let only the entry's author, or a facilitator in the room,
+     write an entry (and so its log): "Ann" on Ben's entry is therefore a
+     namesake, a facilitator, or Ben under a changed name. Never deleted. */
   const s = session();
   s.rooms.r1.answers.sections[2].e2.edits = { x1: { text: "older", by: "Ann", at: 3 }, x2: { text: "o", by: "Ben", at: 4 } };
   s.rooms.r1.answers.sections[2].e1.edits = { x3: { text: "mine", by: "Ann", at: 5 } };
@@ -207,4 +209,94 @@ test("an edit by the participant's NAME on someone else's entry is AMBIGUOUS; on
   assert.ok(!amb.includes("rooms/r1/answers/sections/2/e2/edits/x2"), "Ben's edit reported as Ann's");
   assert.ok(!amb.some((a) => a.startsWith("rooms/r1/answers/sections/2/e1/")), "reported inside an entry being deleted");
   assert.ok(!p.deletes.some((d) => d.includes("/edits/")), "an edit deleted on a name");
+});
+
+// ============================================== review round 2 additions
+
+/* deleteAnswer() (script.js) pushes {text, by: myName, cid: clientId, module,
+   at, bulletKey, university}: the DELETER's name and client id, the original
+   text, and nothing that names the original author. */
+test("answersDeleted: an entry whose author is not recorded is AMBIGUOUS in the rooms the participant was in, never deleted", () => {
+  const s = session();
+  s.rooms.r1.answersDeleted.d4 = { cid: "cF", by: "Facilitator", module: "moduleA", text: "Ann's words", at: 6 };
+  s.rooms.r2 = { answersDeleted: { z1: { cid: "cZ", by: "Zed", module: "moduleA", text: "elsewhere", at: 1 } } };
+  const p = planFor(s, { uid: "uA" });
+  const reasons = Object.fromEntries(p.ambiguous.map((a) => [a.path, a.reason]));
+  for (const k of ["d2", "d4"]) {
+    assert.match(reasons[`rooms/r1/answersDeleted/${k}`] || "", /deleted answer; its author is not recorded/, k);
+    assert.ok(!p.deletes.includes(`rooms/r1/answersDeleted/${k}`), k + " was deleted");
+  }
+  assert.ok("rooms/r1/answersDeleted/d3" in reasons, "the old entry without cid is still reported");
+  assert.ok(!("rooms/r2/answersDeleted/z1" in reasons), "reported in a room the participant left no trace in");
+  /* The participant's own deletion record (their cid): deleted. */
+  assert.ok(p.deletes.includes("rooms/r1/answersDeleted/d1"));
+  assert.ok(!("rooms/r1/answersDeleted/d1" in reasons));
+});
+
+test("a pool-declared stable id bound to an account the run did not resolve is AMBIGUOUS, never deleted, and names no uid", () => {
+  const s = session();
+  delete s.clientMapping.cA;                      // seeded by --client-id; no mapping row
+  s.pool.cA.stableId = "sA";                      // bound to uA by stableIdMapping
+  const p = planFor(s, { clientId: "cA" });
+  assert.strictEqual(resolveIdentity(s, { clientId: "cA" }).uid, null, "fixture: the uid must not resolve");
+  for (const path of ["stableIdMapping/sA", "rooms/r1/votes/v1/ballots/sA"]) {
+    const a = p.ambiguous.find((x) => x.path === path);
+    assert.ok(a, path + " not reported: " + JSON.stringify(p.ambiguous));
+    assert.match(a.reason, /bound to an account this run did not resolve.*--uid/);
+    assert.ok(!JSON.stringify(a).includes("uA"), "the uid was printed");
+    assert.ok(!p.deletes.includes(path), path + " deleted");
+  }
+});
+
+/* The database refuses a multi-path update in which one path is an ancestor of
+   another, and applies none of it. */
+function assertNoNested(paths, label) {
+  const sorted = [...paths].sort();
+  for (const a of sorted) {
+    for (const b of sorted) assert.ok(a === b || !b.startsWith(a + "/"), `${label}: ${a} is an ancestor of ${b}`);
+  }
+}
+
+test("GUARD: no planned delete is an ancestor of another, on every fixture and seed here", () => {
+  const variants = [session()];
+  const withLegacy = session();
+  withLegacy.rooms.r1.moduleA.promptReplies = [{ cA: { text: "x" } }];
+  withLegacy.rooms.r1.answers.sections[2].e1.edits = { x3: { text: "mine", by: "Ann", at: 5 } };
+  variants.push(withLegacy);
+  const unmapped = session();
+  delete unmapped.clientMapping.cA; delete unmapped.stableIdMapping.sA;
+  variants.push(unmapped);
+  for (const [i, s] of variants.entries()) {
+    for (const seed of [{ uid: "uA" }, { uid: "uB" }, { clientId: "cA" }, { clientId: "cB" }, { stableId: "sA" }, { stableId: "sB" }]) {
+      assertNoNested(planFor(s, seed).deletes, `variant ${i} ${JSON.stringify(seed)}`);
+    }
+  }
+});
+
+test("GUARD: the multi-path update the REAL erase-participant sends holds no path that is an ancestor of another", () => {
+  const r = runOpsScript("erase-participant.js", { tree: { sessions: { "LIVE-1": session() } }, now: NOW,
+    args: ["--uid", "uA", "--session", "LIVE-1"], env: { ERASE_CONFIRM: "1" } });
+  assert.strictEqual(r.code, 0, r.out);
+  assert.ok(r.writes.length >= 1);
+  for (const w of r.writes) assertNoNested(w.paths, "erase-participant update");
+});
+
+/* reports/scenarios/<shareId>/<uid>: any signed-in account may write its own,
+   with a free-text reason (rules), and the "Report" button sits in the create
+   form behind the entry page's ungated "I'm a facilitator" link, which a
+   participant's anonymous account can open. So it is a participant's node. */
+test("REAL erase-participant: the participant's scenario reports go; another account's stay", () => {
+  const tree = { sessions: { "LIVE-1": session() }, reports: { scenarios: {
+    sh1: { uA: { at: 1, reason: "free text by A" }, uB: { at: 2 } },
+    sh2: { uA: { at: 3 } },
+  } } };
+  const r = runOpsScript("erase-participant.js", { tree, now: NOW,
+    args: ["--uid", "uA", "--session", "LIVE-1"], env: { ERASE_CONFIRM: "1" } });
+  assert.strictEqual(r.code, 0, r.out);
+  const paths = r.writes[0].paths;
+  assert.ok(paths.includes("reports/scenarios/sh1/uA"), r.out);
+  assert.ok(paths.includes("reports/scenarios/sh2/uA"), r.out);
+  assert.ok(!paths.some((p) => p.endsWith("/uB")), "another account's report was deleted");
+  assert.strictEqual(at(r.tree, "reports/scenarios/sh1/uA"), null);
+  assert.deepStrictEqual(at(r.tree, "reports/scenarios/sh1/uB"), { at: 2 });
 });
