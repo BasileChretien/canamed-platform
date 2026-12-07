@@ -398,34 +398,24 @@ test("GUARD: the multi-path update the REAL erase-participant sends holds no pat
    with a free-text reason (rules), and the "Report" button sits in the create
    form behind the entry page's ungated "I'm a facilitator" link, which a
    participant's anonymous account can open. So it is a participant's node. */
-test("REAL erase-participant: the participant's scenario reports go; another account's stay", () => {
+/* Owner's decision, 2026-12-07: a moderation report is evidence about content
+   that may still be published, so an erasure KEEPS the reports the account
+   filed, as the retention job does, and names each one for a hand check. */
+test("REAL erase-participant: the account's moderation reports are kept and named; their text is never printed", () => {
   const tree = { sessions: { "LIVE-1": session() }, reports: { scenarios: {
     sh1: { uA: { at: 1, reason: "free text by A" }, uB: { at: 2 } },
     sh2: { uA: { at: 3 } },
   } } };
-  const r = runOpsScript("erase-participant.js", { tree, now: NOW,
-    args: ["--uid", "uA", "--session", "LIVE-1"], env: { ERASE_CONFIRM: "1" } });
-  assert.strictEqual(r.code, 0, r.out);
-  const paths = r.writes[0].paths;
-  assert.ok(paths.includes("reports/scenarios/sh1/uA"), r.out);
-  assert.ok(paths.includes("reports/scenarios/sh2/uA"), r.out);
-  assert.ok(!paths.some((p) => p.endsWith("/uB")), "another account's report was deleted");
-  assert.strictEqual(at(r.tree, "reports/scenarios/sh1/uA"), null);
-  assert.deepStrictEqual(at(r.tree, "reports/scenarios/sh1/uB"), { at: 2 });
-});
-
-/* The retention job keeps moderation reports as evidence; an erasure deletes
-   them. The operator is told which ones before confirming. */
-test("REAL erase-participant: the dry run names the moderation reports it would delete, and no other account's", () => {
-  const tree = { sessions: { "LIVE-1": session() }, reports: { scenarios: {
-    sh1: { uA: { at: 1, reason: "free text by A" }, uB: { at: 2 } },
-  } } };
-  const dry = runOpsScript("erase-participant.js", { tree, now: NOW, args: ["--uid", "uA", "--session", "LIVE-1"] });
-  assert.strictEqual(dry.writes.length, 0, "a dry run wrote");
-  assert.match(dry.out, /1 moderation report\(s\) this account filed.*reviewed or not/s);
-  assert.match(dry.out, /^\s+reports\/scenarios\/sh1\/uA$/m);
-  assert.doesNotMatch(dry.out, /sh1\/uB/);
-  assert.doesNotMatch(dry.out, /free text by A/, "the report's text was printed");
+  for (const env of [{}, { ERASE_CONFIRM: "1" }]) {
+    const r = runOpsScript("erase-participant.js", { tree, now: NOW, args: ["--uid", "uA", "--session", "LIVE-1"], env });
+    assert.strictEqual(r.code, 0, r.out);
+    assert.ok(!r.writes.some((w) => w.paths.some((p) => p.startsWith("reports/"))), "a report was deleted");
+    assert.match(r.out, /KEPT — 2 moderation report\(s\) this account filed/);
+    assert.match(r.out, /^\s+reports\/scenarios\/sh1\/uA$/m);
+    assert.match(r.out, /^\s+reports\/scenarios\/sh2\/uA$/m);
+    assert.doesNotMatch(r.out, /sh1\/uB|free text by A/);
+    assert.deepStrictEqual(at(r.tree, "reports/scenarios/sh1"), tree.reports.scenarios.sh1);
+  }
   const none = runOpsScript("erase-participant.js", { tree: { sessions: { "LIVE-1": session() } }, now: NOW,
     args: ["--uid", "uA", "--session", "LIVE-1"] });
   assert.doesNotMatch(none.out, /moderation report/);
