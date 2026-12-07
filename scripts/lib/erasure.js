@@ -243,6 +243,28 @@ function resolveIdentity(session, seed) {
   };
 }
 
+/**
+ * The identifiers of one request that this session binds to DIFFERENT
+ * accounts: `--uid` beside a client id or stable id bound to someone else, or
+ * a client id and a stable id bound to two people. resolveIdentity() takes
+ * every seed as the same person's, so such a request would erase two people.
+ * An identifier the session binds to nobody conflicts with nothing.
+ *
+ * @returns {string[]} the conflicting seeds' names ("uid", "clientId",
+ *   "stableId"), empty when they agree. No account id is returned.
+ */
+function seedConflict(session, seed) {
+  const s = keyed(session);
+  const str = (v) => (typeof v === "string" && v !== "" ? v : null);
+  const accounts = {
+    uid: str(seed.uid),
+    clientId: seed.clientId ? str(child(s, `clientMapping/${seed.clientId}`)) : null,
+    stableId: seed.stableId ? str(child(s, `stableIdMapping/${seed.stableId}`)) : null,
+  };
+  const named = Object.keys(accounts).filter((k) => accounts[k] !== null);
+  return new Set(named.map((k) => accounts[k])).size > 1 ? named : [];
+}
+
 /* One room's share of the plan, pushed onto `deletes` and `ambiguous`. */
 function planRoom(room, base, who, deletes, ambiguous) {
   const { cids, sids, uid, names, unresolved } = who;
@@ -333,9 +355,8 @@ function planDeletedAnswers(s, room, base, who, wasHere, deletes, ambiguous) {
          alone: --uid and --client-id typed together may name two people. */
       const account = child(s, `clientMapping/${cid}`);
       const bound = typeof account === "string" && account !== "";
-      if ((bound && facilitators.has(account)) || (uid && facilitators.has(uid))) {
-        ambiguous.push({ path, reason: DELETED_BY_FACILITATOR_REASON });
-      } else if (!uid || account !== uid) ambiguous.push({ path, reason: DELETED_UNBOUND_REASON });
+      if (bound && facilitators.has(account)) ambiguous.push({ path, reason: DELETED_BY_FACILITATOR_REASON });
+      else if (!uid || account !== uid) ambiguous.push({ path, reason: DELETED_UNBOUND_REASON });
       else deletes.push(path);
     } else if (cid === null && typeof e.by === "string" && names.has(e.by)) {
       /* No id at all, and the participant's display name: reported in every
@@ -502,6 +523,7 @@ function applyPlan(session, plan) {
 
 module.exports = {
   resolveIdentity,
+  seedConflict,
   planSessionErasure,
   planLeftoverClientId,
   applyPlan,

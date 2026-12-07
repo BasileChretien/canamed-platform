@@ -139,7 +139,7 @@ const {
   readSessionLocations, withdrawalLocations, purgedMarkers, locationForKey,
   PURGED_MARKERS_BACKFILLED_PATH,
 } = require("./lib/session-trees");
-const { resolveIdentity, planSessionErasure, planLeftoverClientId } = require("./lib/erasure");
+const { resolveIdentity, seedConflict, planSessionErasure, planLeftoverClientId } = require("./lib/erasure");
 const { buildRecord, canonicalReason, describeReasons } = require("./lib/suppression");
 const { answeredIndex, flattenErasures, requestKey } = require("./lib/data-rights");
 const { isOpenRequest } = require("./lib/withdrawal-retention");
@@ -559,7 +559,8 @@ function printLeftoverPaths(l) {
     console.log(`    KEPT — ${l.kept.length} deleted-answer record(s) archived under that id. No account ` +
                 "is bound to it, so nothing shows whose text they hold: this tool never deletes them. " +
                 (l.coveredBy ? "Read each and delete by hand what is the erased person's:"
-                  : "No erasure record names this id here, so they may be nobody's who was erased. " +
+                  : "No erasure record that counts names this id here (one written for a purged " +
+                    "session does not), so they may be nobody's who was erased. " +
                     "Check the id first, then read each:"));
     for (const p of l.kept) console.log(`      ${p}`);
   }
@@ -822,6 +823,21 @@ async function main() {
      throws: nothing is assumed either way. */
   const backfilled = (await db.ref(PURGED_MARKERS_BACKFILLED_PATH).get()).exists();
   if (args.dismiss) return dismiss(db, locations, args, backfilled);
+
+  /* TWO PEOPLE IN ONE REQUEST. Every identifier given is taken as the same
+     person's. If a session binds two of them to different accounts, the run
+     would erase both people: refused before anything is planned. */
+  const FLAG = { uid: "--uid", clientId: "--client-id", stableId: "--stable-id" };
+  const conflicts = locations.filter((loc) => !args.session || loc.key === args.session)
+    .map((loc) => [loc.key, seedConflict(loc.data, args)]).filter(([, names]) => names.length);
+  if (conflicts.length) {
+    for (const [key, names] of conflicts) {
+      console.error(`REFUSED — ${key}: ${names.map((n) => FLAG[n]).join(" and ")} are bound to ` +
+                    "different accounts in this session. They name more than one person.");
+    }
+    console.error("Run once per person, with that person's identifiers only. Nothing was written.");
+    return EXIT_REFUSED;
+  }
 
   const { live, refusedLeftovers } = await planLive(db, locations, args);
   const gone = await planPurged(db, locations, args);

@@ -30,7 +30,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 
-const { resolveIdentity, planSessionErasure, applyPlan } = require("../scripts/lib/erasure");
+const { resolveIdentity, seedConflict, planSessionErasure, applyPlan } = require("../scripts/lib/erasure");
 const { runOpsScript, at } = require("./fixtures/run-ops-script");
 
 const NOW = Date.UTC(2026, 11, 7, 12);
@@ -429,4 +429,41 @@ test("REAL erase-participant: the dry run names the moderation reports it would 
   const none = runOpsScript("erase-participant.js", { tree: { sessions: { "LIVE-1": session() } }, now: NOW,
     args: ["--uid", "uA", "--session", "LIVE-1"] });
   assert.doesNotMatch(none.out, /moderation report/);
+});
+
+/* Review round 5. resolveIdentity() takes every seed as one person's, so
+   --uid uA --client-id cB planned Ben's rows, answers and mapping in Ann's
+   erasure. The run is refused before anything is planned. */
+test("seedConflict: identifiers a session binds to different accounts conflict; unbound ones and agreeing ones do not", () => {
+  const s = session();
+  assert.deepStrictEqual(seedConflict(s, { uid: "uA", clientId: "cB" }), ["uid", "clientId"]);
+  assert.deepStrictEqual(seedConflict(s, { uid: "uA", stableId: "sB" }), ["uid", "stableId"]);
+  assert.deepStrictEqual(seedConflict(s, { clientId: "cA", stableId: "sB" }), ["clientId", "stableId"]);
+  assert.deepStrictEqual(seedConflict(s, { uid: "uA", clientId: "cA", stableId: "sA" }), []);
+  assert.deepStrictEqual(seedConflict(s, { uid: "uA", clientId: "cNobody", stableId: "toString" }), []);
+  assert.deepStrictEqual(seedConflict(s, { clientId: "cA" }), []);
+});
+
+test("REAL erase-participant: --uid beside another person's --client-id is refused, nothing written, no account id printed", () => {
+  const tree = { sessions: { "LIVE-1": session(), "LIVE-2": session() } };
+  const r = runOpsScript("erase-participant.js", { tree, now: NOW,
+    args: ["--uid", "uA", "--client-id", "cB", "--session", "LIVE-1"], env: { ERASE_CONFIRM: "1" } });
+  assert.strictEqual(r.code, 2, r.out);
+  assert.strictEqual(r.writes.length, 0, r.out);
+  assert.match(r.out, /REFUSED — LIVE-1: --uid and --client-id are bound to different accounts/);
+  assert.doesNotMatch(r.out, /LIVE-2|uB/);
+  assert.deepStrictEqual(at(r.tree, "sessions/LIVE-1/pool/cB"), { name: "Ben", stableId: "sB" });
+  /* The same person's identifiers together still run. */
+  const ok = runOpsScript("erase-participant.js", { tree, now: NOW,
+    args: ["--uid", "uA", "--client-id", "cA", "--session", "LIVE-1"], env: { ERASE_CONFIRM: "1" } });
+  assert.strictEqual(ok.code, 0, ok.out);
+});
+
+test("answersDeleted: a facilitator's --uid beside a participant's id gives the true reason, in the planner", () => {
+  const s = session();
+  s.creatorUid = "uF";
+  const p = planSessionErasure(s, resolveIdentity(s, { uid: "uF", clientId: "cB" }));
+  const a = p.ambiguous.find((x) => x.path === "rooms/r1/answersDeleted/d2");
+  assert.ok(a && !p.deletes.includes("rooms/r1/answersDeleted/d2"));
+  assert.match(a.reason, /not bound to the account being erased/);
 });
