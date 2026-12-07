@@ -365,11 +365,12 @@ test("DEEP: session-level records with an author field are planned or acknowledg
    and an organisation session, sends a deletion matching that rules path — or
    acknowledged with the reason. */
 const OUTSIDE_ID = /^\$(uid|clientId|cid|stableId|reporterUid)$/;
-const OUTSIDE_REACHED = ["users", "rosters", "certIds", "consents", "reports"];
+const OUTSIDE_REACHED = ["users", "rosters", "certIds", "consents"];
 const OUTSIDE_ACK = {
   withdrawals: "the request itself: kept so the monitor can see it answered; the nightly sweep removes it",
   rateLimits: "LLM proxy counters by uid: swept by scripts/lib/rate-limit-retention.js",
   adminSecrets: "facilitator recovery proof by uid, not participant data",
+  reports: "moderation reports by reporter uid: KEPT as evidence (owner's decision 2026-12-07); the run names each one",
   facilitatorGate: "facilitator allow-list",
   moderators: "moderator allow-list",
 };

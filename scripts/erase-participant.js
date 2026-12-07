@@ -15,7 +15,6 @@
  *   rosters/...                    name, e-mail, university
  *   certIds/...                    and the credentials/<certId> records they name
  *   users/<uid>                    profile + history
- *   reports/scenarios/<s>/<uid>    scenario moderation reports (free-text reason)
  *   erasures/<id>                  the suppression record written for the archive
  *
  *   roomChat/…                     via the roomChatAuthors index (below)
@@ -76,6 +75,16 @@
  * A certificate pointer (`certIds/<code>/<cid>`) cannot be left this way —
  * only a browser bound to the id by its mapping may write one — and is not
  * looked for.
+ *
+ * WHAT IT KEEPS ON PURPOSE:
+ *   reports/scenarios/<shareId>/<uid> — the moderation reports the account
+ *                filed on shared scenarios (owner's decision, 2026-12-07). A
+ *                report is evidence about content that may still be published
+ *                and that nobody may have reviewed; the retention job keeps
+ *                it for the same reason (lib/anonymous-retention.js). It is
+ *                keyed by the account id and may hold a free-text reason, so
+ *                the run NAMES each one: the operator reads it and deletes by
+ *                hand what the request covers once it has been dealt with.
  *
  * WHAT IT STILL CANNOT REACH:
  *   the nightly archive — snapshots are not rewritten. A suppression record is
@@ -258,6 +267,7 @@ async function planLive(db, locations, args) {
      identity resolved. A leftover alone reaches no account. */
   const uid = suppressed.length ? ((identityForRecord && identityForRecord.uid) || args.uid || null) : null;
   const outside = [];
+  const keptReports = [];
   if (uid) {
     for (const loc of locations) {
       if (args.session && loc.key !== args.session) continue;
@@ -267,13 +277,12 @@ async function planLive(db, locations, args) {
     /* reports/scenarios/<shareId>/<uid>: a moderation report, written by any
        signed-in account (a participant's anonymous one included: the Report
        button is in the create form, behind an ungated link on the entry page)
-       with an optional free-text reason. Keyed by the account, so it goes with
-       it; the shared scenario and other accounts' reports stay. */
+       with an optional free-text reason. KEPT (see the header), and named. */
     const reportsSnap = await db.ref("reports/scenarios").get();
     const shares = asKeyed(reportsSnap.exists() ? reportsSnap.val() : null) || {};
     for (const shareId of Object.keys(shares)) {
       const byAccount = asKeyed(shares[shareId]) || {};
-      if (Object.prototype.hasOwnProperty.call(byAccount, uid)) outside.push(`reports/scenarios/${shareId}/${uid}`);
+      if (Object.prototype.hasOwnProperty.call(byAccount, uid)) keptReports.push(`reports/scenarios/${shareId}/${uid}`);
     }
   }
   /* certIds/<session>/<cid> holds the published certificate id, and
@@ -330,7 +339,7 @@ async function planLive(db, locations, args) {
   }
 
   return {
-    live: { updates, report, allAmbiguous, suppressed, outside, chatTurns, legacyTurns, leftovers },
+    live: { updates, report, allAmbiguous, suppressed, outside, keptReports, chatTurns, legacyTurns, leftovers },
     refusedLeftovers,
   };
 }
@@ -498,17 +507,13 @@ function printLivePlan(live) {
                 `cids=[${r.identity.clientIds.join(",")}] sids=[${r.identity.stableIds.join(",")}]`);
   }
   if (live.report.length) {
-    console.log(`  outside sessions: ${live.outside.length} path(s) (rosters, certIds, users, scenario reports)`);
-    /* Said on its own line: the retention job keeps these on purpose
-       (lib/anonymous-retention.js), as evidence about content that may still
-       be published. An erasure request outweighs that, and the operator
-       should know what goes before confirming. */
-    const modReports = live.outside.filter((p) => p.startsWith("reports/scenarios/"));
-    if (modReports.length) {
-      console.log(`  of which ${modReports.length} moderation report(s) this account filed on shared ` +
-                  "scenarios: deleted with it, reviewed or not. If one is still pending, " +
-                  "read it before confirming:");
-      for (const p of modReports) console.log(`    ${p}`);
+    console.log(`  outside sessions: ${live.outside.length} path(s) (rosters, certIds, users)`);
+    if (live.keptReports.length) {
+      console.log(`  KEPT — ${live.keptReports.length} moderation report(s) this account filed on shared ` +
+                  "scenarios. They are evidence about content that may still be published, so " +
+                  "this tool does not delete them. Each is keyed by the account id and may hold " +
+                  "a free-text reason: read it, and delete it by hand once it has been dealt with.");
+      for (const p of live.keptReports) console.log(`    ${p}`);
     }
     console.log(`  roomChat: ${live.chatTurns} turn(s) (+ their author rows)`);
   }
