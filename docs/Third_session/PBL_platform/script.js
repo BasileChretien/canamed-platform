@@ -3740,21 +3740,46 @@ function writeRoster() {
 }
 
 /* The record goes to consents/<code>/<cid> only. Refused: no copy anywhere
-   else; the screen on view says so with a retry, and the workshop goes on.
-   A success clears that notice (tests/consent-record.test.js). */
-let consentNotice = null, consentRefusedIn = "";
+   else, and the workshop goes on. Until it lands (consentUnsaved) it is
+   written again by itself, CONSENT_AUTO_TRIES times per join at most: once
+   the tab's id is shown to be this account's (ensureOwnMapping after the
+   refusal, a pool row that landed) and on entering the room. Meanwhile a
+   notice with Try again stays on the screen the participant is on, the room
+   included. A success clears it (tests/consent-record.test.js). */
+const CONSENT_AUTO_TRIES = 3;
+let consentNotice = null, consentRefusedIn = "", consentUnsaved = "", consentAutoTries = 0;
+function clearConsentNotice() {
+  if (consentNotice) recordBlocked(consentNotice, null, "consent");
+  consentNotice = null;
+}
+function showConsentNotice() {
+  clearConsentNotice();
+  consentNotice = (myRoom && el("app")) || screenOnView();
+  recordBlocked(consentNotice, writeConsentRecord, "consent", true);
+}
 function writeConsentRecord() {
   if (!myConsent) return Promise.resolve();
   const code = sessionNum, cid = clientId;
-  const clear = () => { if (consentNotice) recordBlocked(consentNotice, null, "consent"); consentNotice = null; };
-  return db.ref(consentBasePath(code) + "/" + cid).set(myConsent).then(clear, e => {
+  return db.ref(consentBasePath(code) + "/" + cid).set(myConsent).then(() => {
+    if (consentUnsaved === code) consentUnsaved = "";
+    clearConsentNotice();
+  }, e => {
     try { consentRefusedIn === code || CanamedTelemetry.record("consent-record-refused", { code: String(e && e.code) }); } catch (_) {}
     consentRefusedIn = code;
     if (!joined || code !== sessionNum || cid !== clientId) return;
-    clear();
-    consentNotice = screenOnView();
-    recordBlocked(consentNotice, writeConsentRecord, "consent", true);
+    consentUnsaved = code;
+    if (consentAutoTries >= CONSENT_AUTO_TRIES) return showConsentNotice();
+    return ensureOwnMapping(1).then(st => st === "ok" ? retryConsentRecord() : showConsentNotice(),
+      () => showConsentNotice());
   });
+}
+/* Writes the record again if it is still unsaved in this session; past the
+   budget, only moves the notice to the screen in view. */
+function retryConsentRecord() {
+  if (!joined || consentUnsaved !== sessionNum) return Promise.resolve();
+  if (consentAutoTries >= CONSENT_AUTO_TRIES) { showConsentNotice(); return Promise.resolve(); }
+  consentAutoTries++;
+  return writeConsentRecord();
 }
 
 function _joinParticipantWireUp() {
@@ -3772,6 +3797,7 @@ function _joinParticipantWireUp() {
   // so a stale server-side remove cannot wipe the entry we are about to write
   try { refMyPool.onDisconnect().cancel(); } catch (e) {}
   resetPoolRowState();
+  consentAutoTries = 0;
   writeOwnPoolRow(resumeRoom);
   writeConsentRecord();
   // Under the signed-in user's history; a no-op for anonymous joiners (#347).
@@ -3824,7 +3850,8 @@ function screenOnView() {
 function writeOwnPoolRow(room) {
   const j = poolJoin, mine = () => j === poolJoin;
   poolRowState = "writing";
-  const done = () => { if (mine()) { poolRowState = ""; recordBlocked(screenOnView()); } };
+  // a row that landed shows the id is this account's: an unsaved consent record can go now
+  const done = () => { if (mine()) { poolRowState = ""; recordBlocked(screenOnView()); retryConsentRecord(); } };
   return refMyPool.set(poolRow(room)).then(done, () =>
     ensureOwnMapping(3).then(st => st === "ok" ? refMyPool.set(poolRow(room)).then(done) : Promise.reject(st))
       .catch(st => {
@@ -5135,6 +5162,8 @@ function enterRoom(roomName, asAdmin) {
   el("leave-btn").classList.toggle("hidden", asAdmin);
 
   if (!asAdmin) saveResume(roomName);
+  // an unsaved consent record: written again, its notice brought into the room
+  if (!asAdmin) retryConsentRecord();
   if (!wired) { wireRoomUI(); wired = true; }
   setHeaderBadge();
   startRoom();

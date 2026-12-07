@@ -27,8 +27,12 @@
  * everything the pool copy said (effectiveConsent(poolCopy, record) is the
  * record itself, so removing the pool copy changes no reader's answer). Only
  * then is the pool copy removed, by a transaction that removes it only if it
- * is still the copy that was read. A check that fails, or a pool copy that
- * changed meanwhile, is counted, left in place, and makes the run exit 1. A
+ * is still the copy that was read. The node is then read once more: if it
+ * changed between the read-back and the removal and no longer holds what the
+ * pool copy said, the removed copy's flags are merged back into it, so a
+ * false is never lost (settleAfterRemove(); if that cannot be shown, the pool
+ * copy is put back and counted as failed). A check that fails, or a pool copy
+ * that changed meanwhile, is counted, left in place, and makes the run exit 1. A
  * run that stops halfway has lost nothing: a record is never removed from
  * the pool row before it is at its node, and the two copies then agree. Run
  * again: a record already at its node is found there, and only the pool copy
@@ -124,7 +128,39 @@ async function moveOne(deps, poolPath, nodePath, poolCopy) {
   if (!isMovable(poolCopy, now)) return false;
   const res = await deps.transaction(poolPath,
     (cur) => (cur === null || isDeepStrictEqual(cur, poolCopy) ? null : undefined));
-  return !!(res && res.committed);
+  if (!(res && res.committed)) return false;
+  return settleAfterRemove(deps, poolPath, nodePath, poolCopy);
+}
+
+/* Merges after the removal, at most. */
+const SETTLE_TRIES = 3;
+
+/**
+ * The node can change between the read-back above and the removal of the
+ * pool copy (the participant's client rewriting its record), and RTDB has no
+ * transaction over two paths to close that window. So the node is read again
+ * AFTER the removal: if it no longer says everything the removed pool copy
+ * said, that copy's flags are merged back into it (a transaction, against
+ * what is there then), so a false the pool copy held is never lost. A record
+ * that is gone is left gone: it was erased, and no record grants nothing.
+ * If the node still cannot be shown to hold it after SETTLE_TRIES merges, the
+ * pool copy is put back (only into a row that still exists), where readers'
+ * effectiveConsent() fallback reads it, and the record counts as failed.
+ * A write after the last read here is the participant's own later choice.
+ * @returns {Promise<boolean>} true when the node holds what the pool copy said
+ */
+async function settleAfterRemove(deps, poolPath, nodePath, poolCopy) {
+  for (let i = 0; i <= SETTLE_TRIES; i++) {
+    const now = await deps.io.value(encodeRestPath(nodePath));
+    if (now === null || isMovable(poolCopy, now)) return true;
+    if (i === SETTLE_TRIES) break;
+    await deps.transaction(nodePath, (cur) => (isMap(cur) ? planMove(poolCopy, cur).record : undefined));
+  }
+  const rowPath = poolPath.slice(0, -"/consent".length);
+  if (isMap(await deps.io.shallow(encodeRestPath(rowPath)))) {
+    await deps.transaction(poolPath, (cur) => (cur === null ? poolCopy : undefined));
+  }
+  return false;
 }
 
 /**

@@ -321,3 +321,169 @@ test("joining: a consent record the database refuses is said on the waiting scre
   await expect(page.locator("#waiting .record-blocked")).toHaveCount(0);
   expect((await localTree(page)).row.consent, "still nothing in the pool row").toBeUndefined();
 });
+
+/* Review fix 1 (#512): a refused record is no longer left to the Try again
+   button alone, and its notice follows the participant.
+     - it is written again by itself, a bounded number of times per join
+       (CONSENT_AUTO_TRIES): when the check after the refusal finds the id is
+       this account's, when a pool row lands (the mapping is the participant's
+       own then), and on entering the room;
+     - while it is unsaved, the notice is on the screen in view, the room after
+       the start included (the waiting screen is hidden there).
+   A facilitator tab starts the session, as in dashboard-after-room-visit.spec.js;
+   the tabs share LocalDB's store. ensureOwnMapping() is "ok" at once in LOCAL
+   mode; "missing" stands in for a mapping that has not landed yet. */
+async function adminWithSession(page) {
+  await page.addInitScript(() => {
+    window.confirm = () => true;
+    window.alert = () => {};
+    const tryAccept = () => {
+      const dlg = document.getElementById("canamed-modal");
+      // @ts-ignore
+      if (dlg && dlg.open) {
+        const ok = document.getElementById("canamed-modal-confirm");
+        if (ok) ok.click();
+      }
+    };
+    document.addEventListener("DOMContentLoaded", () => setInterval(tryAccept, 200));
+  });
+  page.on("dialog", (d) => { try { d.accept(); } catch (_) {} });
+  page.on("download", (d) => { try { d.cancel(); } catch (_) {} });
+  await page.goto("/");
+  await page.locator("#splash-go-create").click();
+  await page.locator("#splash-create-name").fill("E2E Fac");
+  await page.locator("#splash-create-label").fill("consent notice in the room");
+  await page.locator("#splash-create-pass").fill("e2e-consent-pw-long");
+  await page.locator("#splash-create-submit").click();
+  const codeNode = page.locator("#splash-shown-code");
+  await expect(codeNode).toHaveText(/^[A-Z0-9]{3}-[A-Z0-9]{3}$/i, { timeout: 15_000 });
+  const code = (await codeNode.textContent()).trim();
+  await page.locator("#splash-go-admin").click();
+  await expect(page.locator("#admin-app")).toBeVisible({ timeout: 10_000 });
+  return code;
+}
+
+async function joinRefusingConsent(context, code, mapping) {
+  const tab = await context.newPage();
+  tab.on("dialog", (d) => { try { d.accept(); } catch (_) {} });
+  await tab.addInitScript(() => {
+    try {
+      localStorage.removeItem("canamed_session");
+      localStorage.removeItem("canamed_resume");
+      localStorage.removeItem("canamed_name");
+      localStorage.setItem("canamed_tour_student_done", "v1");
+      localStorage.setItem("canamed_tour_student_moda_done", "v1");
+    } catch (e) {}
+    function pin(name, value) {
+      Object.defineProperty(window, name, { get: () => value, set: () => {}, configurable: true, enumerable: true });
+    }
+    pin("CANAMED_FIREBASE", null);
+    pin("CANAMED_RECAPTCHA_SITE_KEY", null);
+  });
+  await tab.goto("/");
+  await tab.locator("#splash-code").fill(code);
+  await tab.locator("#splash-enter").click();
+  await expect(tab.locator("#name-input")).toBeVisible({ timeout: 15_000 });
+  await tab.evaluate((m) => {
+    const set = window.LocalRef.prototype.set;
+    // @ts-ignore — kept to put back, and the refused writes counted
+    window.__realSet = set;
+    // @ts-ignore
+    window.__consentWrites = 0;
+    window.LocalRef.prototype.set = function (v) {
+      if (!/^consents\//.test(this._path)) return set.call(this, v);
+      // @ts-ignore
+      window.__consentWrites++;
+      return Promise.reject(Object.assign(new Error("denied"), { code: "PERMISSION_DENIED" }));
+    };
+    // @ts-ignore — classic-script global, looked up by bare name at call time
+    if (m) window.ensureOwnMapping = () => Promise.resolve(m);
+  }, mapping || null);
+  await tab.locator("#name-input").fill("Aiko");
+  await tab.locator("#uni-input").selectOption("Caen");
+  for (const id of ["#consent-workshop", "#consent-research"]) {
+    await tab.locator(id).evaluate((box) => {
+      box.checked = true;
+      box.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+  }
+  await tab.locator("#join-btn").dispatchEvent("click");
+  await expect(tab.locator("#waiting")).toBeVisible({ timeout: 15_000 });
+  return tab;
+}
+
+const consentNoticeOn = (p, screen) => p.locator("#" + screen + ' > .record-blocked[data-kind="consent"]');
+const anyConsentNotice = (p) => p.locator('.record-blocked[data-kind="consent"]');
+// @ts-ignore
+const allowConsent = (p) => p.evaluate(() => { window.LocalRef.prototype.set = window.__realSet; });
+// @ts-ignore
+const consentWrites = (p) => p.evaluate(() => window.__consentWrites);
+
+async function startSession(page, tab) {
+  await expect(page.locator("#prestart-count")).not.toHaveText("0", { timeout: 15_000 });
+  await page.locator("#start-session-btn").click();
+  await expect(tab.locator("#app")).toBeVisible({ timeout: 20_000 });
+}
+
+test("after the start: a consent record still refused is said in the room, the screen the participant is on", async ({ page, context }) => {
+  /* Two tabs and a start: slow on the WebKit projects. */
+  test.setTimeout(240_000);
+  const code = await adminWithSession(page);
+  const tab = await joinRefusingConsent(context, code);
+  await expect(consentNoticeOn(tab, "waiting")).toBeVisible({ timeout: 10_000 });
+  expect(await consentWrites(tab), "the join's write and three automatic ones, no more").toBe(4);
+
+  await startSession(page, tab);
+  const box = consentNoticeOn(tab, "app");
+  await expect(box, "the notice did not follow the participant into the room").toBeVisible({ timeout: 10_000 });
+  await expect(box).toHaveAttribute("role", "alert");
+  await expect(box).toContainText(/consent choice could not be saved/i);
+  await expect(tab.locator('#waiting .record-blocked[data-kind="consent"]'), "left behind on the hidden waiting screen").toHaveCount(0);
+  await expect(box, "brought into view").toBeInViewport();
+  const btn = box.locator("button");
+  await expect(btn).toHaveText(/try again/i);
+  expect(parseInt(await btn.evaluate((b) => getComputedStyle(b).minHeight), 10) || 0).toBeGreaterThanOrEqual(44);
+  expect(await consentWrites(tab), "the spent budget is not renewed by entering the room").toBe(4);
+
+  /* Try again in the room, once the database takes it. */
+  await allowConsent(tab);
+  await btn.dispatchEvent("click");
+  await expect.poll(async () => ((await localTree(tab)).rec || {}).research, { timeout: 10_000 }).toBe(true);
+  await expect(anyConsentNotice(tab)).toHaveCount(0);
+  expect((await localTree(tab)).row.consent, "nothing in the pool row").toBeUndefined();
+});
+
+test("the mapping becomes the participant's own: the record is written again and lands, with no click", async ({ page, context }) => {
+  test.setTimeout(240_000);
+  const code = await adminWithSession(page);
+  const tab = await joinRefusingConsent(context, code, "missing");
+  await expect(consentNoticeOn(tab, "waiting")).toBeVisible({ timeout: 10_000 });
+  expect(await consentWrites(tab), "no automatic write while the id is not this account's").toBeLessThanOrEqual(2);
+  expect((await localTree(tab)).rec).toBeNull();
+
+  /* The mapping lands (the database takes the record now), and so does the
+     next pool row: nobody presses anything. */
+  await allowConsent(tab);
+  await tab.evaluate(() => {
+    // @ts-ignore
+    window.ensureOwnMapping = () => Promise.resolve("ok");
+    // @ts-ignore
+    window.writeOwnPoolRow(null);
+  });
+  await expect.poll(async () => ((await localTree(tab)).rec || {}).research, { timeout: 10_000 }).toBe(true);
+  await expect(anyConsentNotice(tab), "the notice outlived the saved record").toHaveCount(0);
+  expect((await localTree(tab)).row.consent).toBeUndefined();
+});
+
+test("entering the room writes an unsaved record again: it lands with no click, and no notice comes into the room", async ({ page, context }) => {
+  test.setTimeout(240_000);
+  const code = await adminWithSession(page);
+  const tab = await joinRefusingConsent(context, code, "missing");
+  await expect(consentNoticeOn(tab, "waiting")).toBeVisible({ timeout: 10_000 });
+  await allowConsent(tab);
+  expect((await localTree(tab)).rec, "saved before the room").toBeNull();
+
+  await startSession(page, tab);
+  await expect.poll(async () => ((await localTree(tab)).rec || {}).research, { timeout: 10_000 }).toBe(true);
+  await expect(anyConsentNotice(tab)).toHaveCount(0);
+});

@@ -87,6 +87,13 @@
  *     it is (a rewrite of the row that carries it), have `research` lowered to
  *     false (withdrawResearchConsent()), or be deleted. Section 7 states the
  *     strings and runs them on every case; the emulator spec runs them for real.
+ *   - Review fix 1 (#512): the record is also written again by itself, at
+ *     most CONSENT_AUTO_TRIES times per join (after the refusal when the id
+ *     is found to be this account's, when a pool row lands, on entering the
+ *     room), and while it is unsaved its notice is on the screen in view, the
+ *     room included. Section 5.
+ *   - Shells v208 to v213 are affected on one path: see the comment above the
+ *     first "PHASE 2 rules, run" test in section 7.
  *   - Readers keep effectiveConsent()'s pool-row fallback: the records still in
  *     pool rows are moved by scripts/ops/move-pool-consent.js, run by hand
  *     after these rules are deployed (tests/move-pool-consent.test.js).
@@ -621,11 +628,14 @@ const CLIENT = "c0ffee0000000001";
 function joinPage(o) {
   const writes = [];
   const blocked = [];
+  const mappingChecks = [];
   let refuse = (o && o.refuse) || null;
+  let mapping = (o && o.mapping) || "missing";
   const ref = (p) => ({
     set: (v) => {
       writes.push({ path: p, value: plain(v) });
-      return refuse && refuse.test(p)
+      const no = typeof refuse === "function" ? refuse(p, writes.length) : refuse && refuse.test(p);
+      return no
         ? Promise.reject(Object.assign(new Error("denied"), { code: "PERMISSION_DENIED" }))
         : Promise.resolve();
     },
@@ -636,21 +646,24 @@ function joinPage(o) {
     db: { ref }, sessionNum: "abc-def", clientId: CLIENT, currentOrg: (o && o.org) || "caen-nagoya",
     DEFAULT_ORG: "caen-nagoya", myName: "Aiko", myUniversity: "Nagoya", myYear: 3, myEnglish: "B2",
     stableId: "s0123456789abcdef", sessionPurpose: "research", serverNow: () => 1000,
-    myConsent: plain(YES), joined: true, onView: "waiting",
+    myConsent: plain(YES), joined: true, onView: "waiting", myRoom: null,
+    el: (id) => screens[id] || null,
     recordBlocked: (card, retry, why, atTop) => blocked.push({ card: card && card.id, retry, why, atTop }),
-    screenOnView: () => screens[s.onView]
+    screenOnView: () => screens[s.onView],
+    ensureOwnMapping: (tries) => { mappingChecks.push(tries); return Promise.resolve(mapping); }
   };
   vm.createContext(s);
-  const decl = SCRIPT.match(/\nlet consentNotice = null, consentRefusedIn = "";\n/);
+  const decl = SCRIPT.match(/\nconst CONSENT_AUTO_TRIES = 3;\nlet consentNotice = null, consentRefusedIn = "", consentUnsaved = "", consentAutoTries = 0;\n/);
   assert.ok(decl, "the notice's state is no longer declared as the harness expects");
-  vm.runInContext(decl[0].replace("let ", "var ") + ["_sessionPrefix", "oPath", "sPath", "consentBasePath", "linkId", "poolRow",
-    "writeConsentRecord"].map((n) => extractFn(SCRIPT, n)).join("\n") +
+  vm.runInContext(decl[0].replace(/\b(const|let) /g, "var ") + ["_sessionPrefix", "oPath", "sPath", "consentBasePath", "linkId", "poolRow",
+    "clearConsentNotice", "showConsentNotice", "writeConsentRecord", "retryConsentRecord"].map((n) => extractFn(SCRIPT, n)).join("\n") +
     "\nvar refMyPool = db.ref(sPath('pool/' + clientId));", s);
   return {
-    s, writes, blocked, run: (code) => vm.runInContext(code, s),
-    setRefuse: (r) => { refuse = r; }
+    s, writes, blocked, mappingChecks, run: (code) => vm.runInContext(code, s),
+    setRefuse: (r) => { refuse = r; }, setMapping: (m) => { mapping = m; }
   };
 }
+const consentWrites = (page) => page.writes.filter((w) => w.path.startsWith("consents/")).length;
 
 test("the join writes the record to consents/<code>/<cid>, and the pool row carries none", async () => {
   const page = joinPage();
@@ -658,6 +671,7 @@ test("the join writes the record to consents/<code>/<cid>, and the pool row carr
   await page.run("writeConsentRecord()");
   assert.deepStrictEqual(page.writes, [{ path: "consents/abc-def/" + CLIENT, value: YES }]);
   assert.deepStrictEqual(page.blocked, [], "a record that landed raises no notice");
+  assert.deepStrictEqual(page.mappingChecks, [], "a record that landed checks nothing");
   assert.ok(!("consent" in page.run("poolRow('Room 1')")));
 });
 
@@ -667,30 +681,90 @@ test("org sessions: consents/orgs/<slug>/<code>/<cid>", async () => {
   assert.deepStrictEqual(page.writes.map((w) => w.path), ["consents/orgs/partner/abc-def/" + CLIENT]);
 });
 
-test("PHASE 2 — refused by the node: nothing goes into the pool row; the participant is told, with a retry", async () => {
+test("PHASE 2 — refused, the id not this account's: nothing goes into the pool row; the participant is told, with a retry", async () => {
   const page = joinPage({ refuse: /^consents\// });
   await page.run("writeConsentRecord()");
   assert.deepStrictEqual(page.writes, [{ path: "consents/abc-def/" + CLIENT, value: YES }],
     "the refused record was written somewhere else");
   assert.ok(!("consent" in page.run("poolRow('Room 1')")), "a later pool write carries the record");
+  assert.deepStrictEqual(page.mappingChecks, [1], "the binding is checked (and claimed) once");
   /* The notice: on the screen in view, of the consent kind, at the top, and
      its retry is the same write. */
   assert.strictEqual(page.blocked.length, 1);
   const n = page.blocked[0];
   assert.deepStrictEqual([n.card, n.why, n.atTop], ["waiting", "consent", true]);
   assert.strictEqual(n.retry, page.s.writeConsentRecord, "the retry is not the record write");
-  /* Retry, still refused: the notice is replaced (cleared, shown again). */
-  await n.retry();
-  assert.deepStrictEqual(page.blocked.slice(1).map((b) => [b.card, b.why, typeof b.retry]),
-    [["waiting", "consent", "object"], ["waiting", "consent", "function"]]);
-  /* Retry once the node accepts it: the notice is cleared from the card it
-     was put on, even when the participant has moved on to their room. */
+  assert.strictEqual(page.s.consentUnsaved, "abc-def");
+  /* Try again once the node accepts it: the notice is cleared from the card
+     it was put on, even when the participant has moved on to their room. */
   page.setRefuse(null);
   page.s.onView = "app";
   await n.retry();
   const last = page.blocked[page.blocked.length - 1];
   assert.deepStrictEqual([last.card, last.retry, last.why], ["waiting", null, "consent"]);
+  assert.strictEqual(page.s.consentUnsaved, "");
   assert.strictEqual(page.writes.filter((w) => !w.path.startsWith("consents/")).length, 0);
+});
+
+test("review fix 1 — refused, then the id is found to be this account's: written again by itself, no click, no notice", async () => {
+  /* The mapping was late at the join: the node refused the record; the check
+     that follows finds (or claims) the binding, and the record lands. */
+  const page = joinPage({ refuse: (p, n) => n === 1, mapping: "ok" });
+  await page.run("writeConsentRecord()");
+  assert.strictEqual(consentWrites(page), 2);
+  assert.deepStrictEqual(page.blocked, [], "a notice for a record that landed on its own");
+  assert.strictEqual(page.s.consentUnsaved, "");
+});
+
+test("review fix 1 — the automatic writes are bounded: three per join, then the notice; no loop", async () => {
+  const page = joinPage({ refuse: /^consents\//, mapping: "ok" });
+  await page.run("writeConsentRecord()");
+  assert.strictEqual(consentWrites(page), 1 + 3, "the join's write and three automatic ones");
+  assert.deepStrictEqual(page.blocked.filter((b) => b.retry).map((b) => b.card), ["waiting"], "one notice, once the budget is spent");
+  /* Later prompts (a pool row that landed, the room) write nothing more:
+     they bring the notice to the screen in view. */
+  page.s.myRoom = "Room 1";
+  page.s.onView = "app";
+  await page.run("retryConsentRecord()");
+  assert.strictEqual(consentWrites(page), 4);
+  const shown = page.blocked.filter((b) => b.retry).map((b) => b.card);
+  assert.deepStrictEqual(shown, ["waiting", "app"], "the notice did not follow the participant into the room");
+  assert.deepStrictEqual(page.blocked.slice(-2).map((b) => [b.card, b.retry && "retry"]), [["waiting", null], ["app", "retry"]],
+    "the waiting screen's notice was left behind");
+  /* Try again still writes (it is the participant's, not the budget's). */
+  await page.blocked[page.blocked.length - 1].retry();
+  assert.strictEqual(consentWrites(page), 5);
+});
+
+test("review fix 1 — entering the room writes an unsaved record again, and the notice goes to the room", async () => {
+  /* The facilitator starts before the participant pressed Try again: the
+     waiting screen, where the notice was, is hidden. */
+  const page = joinPage({ refuse: /^consents\// });   // mapping "missing": no automatic write at the join
+  await page.run("writeConsentRecord()");
+  assert.strictEqual(consentWrites(page), 1);
+  page.s.myRoom = "Room 1";             // enterRoom() sets it before it calls retryConsentRecord()
+  await page.run("retryConsentRecord()");
+  assert.strictEqual(consentWrites(page), 2, "entering the room did not write the record again");
+  const shown = page.blocked.filter((b) => b.retry).map((b) => b.card);
+  assert.strictEqual(shown[shown.length - 1], "app", "the notice stayed on the hidden waiting screen");
+  /* …and if the node takes it by then, the notice is gone. */
+  page.setRefuse(null);
+  await page.run("retryConsentRecord()");
+  assert.strictEqual(page.s.consentUnsaved, "");
+  assert.deepStrictEqual(page.blocked[page.blocked.length - 1], { card: "app", retry: null, why: "consent", atTop: undefined });
+  /* Nothing unsaved: entering the room writes nothing. */
+  await page.run("retryConsentRecord()");
+  assert.strictEqual(consentWrites(page), 3);
+});
+
+test("review fix 1 — the prompts: after the refusal, on a pool row that landed, on entering the room; the budget is reset per join", () => {
+  assert.match(extractFn(SCRIPT, "writeConsentRecord"),
+    /return ensureOwnMapping\(1\)\.then\(st => st === "ok" \? retryConsentRecord\(\) : showConsentNotice\(\),/);
+  assert.match(extractFn(SCRIPT, "writeOwnPoolRow"),
+    /const done = \(\) => \{ if \(mine\(\)\) \{ poolRowState = ""; recordBlocked\(screenOnView\(\)\); retryConsentRecord\(\); \} \};/);
+  assert.match(extractFn(SCRIPT, "enterRoom"), /\n  if \(!asAdmin\) retryConsentRecord\(\);\n/);
+  assert.match(extractFn(SCRIPT, "_joinParticipantWireUp"), /consentAutoTries = 0;/);
+  assert.match(extractFn(SCRIPT, "showConsentNotice"), /consentNotice = \(myRoom && el\("app"\)\) \|\| screenOnView\(\);/);
 });
 
 test("PHASE 2 — a refusal after the participant left, or for another session, shows nothing", async () => {
@@ -703,6 +777,7 @@ test("PHASE 2 — a refusal after the participant left, or for another session, 
   moved.s.sessionNum = "bbb-222";
   await p;
   assert.deepStrictEqual(moved.blocked, [], "a notice for session A shown in session B");
+  assert.strictEqual(consentWrites(moved), 1, "session A's record written again from session B");
 });
 
 test("the join calls it once, after the pool row; poolRow() never carries the record", () => {
@@ -811,7 +886,13 @@ test("joining and placement never read `consent` from the pool row", () => {
   }
   for (const fn of ["renderWaitingList", "maybeSelfAssign", "bestRoomFor", "ownClientId",
     "_joinParticipantAfterAuth", "claimClientMapping", "enterRoom"]) {
-    assert.doesNotMatch(extractFn(SCRIPT, fn), /consent/i, fn + "() reads the consent record");
+    /* The one sanctioned mention: enterRoom() writes an unsaved record again
+       (review fix 1). It writes the participant's own record to its node; it
+       reads nothing, and placement does not depend on it. */
+    const sanctioned = "\n  // an unsaved consent record: written again, its notice brought into the room\n  if (!asAdmin) retryConsentRecord();\n";
+    const src = extractFn(SCRIPT, fn);
+    if (fn === "enterRoom") assert.ok(src.includes(sanctioned), "enterRoom()'s retry is no longer the sanctioned line");
+    assert.doesNotMatch(fn === "enterRoom" ? src.replace(sanctioned, "\n") : src, /consent/i, fn + "() reads the consent record");
   }
   assert.doesNotMatch(extractFn(LIB_SRC, "assignRooms"), /consent/i);
   assert.doesNotMatch(extractFn(ADMIN, "startSession"), /consent/i);
@@ -949,6 +1030,21 @@ const poolConsentVerdict = (() => {
   };
 })();
 
+/* What this refusal does to shells v208 to v213 (review item 3, #512). They
+   write the pool row, then the record to its node, and fall back to the pool
+   row only when the node refuses the record. On that path, and only on it:
+   the fallback write (pool/<cid>/consent) is refused by this rule, AND it has
+   set `consentInPool`, so from then on every poolRow() of that page carries
+   the record. Each such row write (refMyPool.set: the retry after a refused
+   row, the pool listener's re-write of a row that went missing) adds a `consent` child that was not there, so this rule
+   refuses the whole row write. The join's first row was written before the
+   refusal and does land; but once that participant's row has to be written
+   again, they are MISSING from the waiting list (and from placement) until a
+   v214 shell loads: a reload, or the service worker's next update. Their room
+   assignment (a write of pool/<cid>/room only) is not refused. A v208-v213
+   participant whose record the node took is not affected: their rows carry
+   no record. Before v208 every row carries one, so every such participant is
+   refused (section 8 of tests/teaching-mode.test.js). */
 test("PHASE 2 rules, run: a new record in a pool row is refused, however it is written", () => {
   for (const rec of [YES, NO, OLD_YES, { research: false }, Object.assign({}, YES, { purpose: "teaching" })]) {
     assert.strictEqual(poolConsentVerdict(null, rec), false, JSON.stringify(rec));

@@ -700,6 +700,55 @@ test("PHASE 2 — the node refuses the record: the participant is told, the pool
   await ann.ctx.close();
 });
 
+/* Review fix 1 (#512), with the real client and the real rules: the record is
+   still refused when the facilitator starts. The waiting screen is hidden in
+   the room, so the notice must come with the participant into #app; the
+   automatic writes are spent by then (the mapping is this account's here, so
+   each refusal was retried, three times), so entering the room writes
+   nothing more and the notice is what is left. Try again in the room saves
+   it once the node takes it. The no-click recovery (a mapping that lands
+   after the refusal) needs a mapping that has not landed, which a real join
+   does not leave behind: it is covered in LOCAL mode
+   (tests-e2e/record-blocked-notice.spec.js) and by the unit tests. */
+test("review fix 1 — refused until the start: the notice is in the room, and Try again there saves the record", async ({ page, browser }) => {
+  test.setTimeout(180_000);
+  let ann, base, recs;
+  await withBaseRules(async () => {
+    const code = await createThroughForm(page, "consent-refused-room", "emu-pw-long-enough-Room1");
+    await page.locator("#splash-go-admin").click();
+    await expect(page.locator("#admin-app")).toBeVisible({ timeout: 15_000 });
+    // @ts-ignore — script.js bindings
+    base = await page.evaluate(() => sPath(""));
+    // @ts-ignore
+    recs = await page.evaluate(() => consentBasePath(sessionNum));
+    ann = await joinThroughLobby(browser, code, "Ann Inroom", true);
+    await expect(ann.page.locator('#waiting > .record-blocked[data-kind="consent"]')).toBeVisible({ timeout: 15_000 });
+    expect(await dbReadAsOwner(`${recs}/${ann.cid}`), "the node refused it").toBeNull();
+    await expect(page.locator("#prestart-count")).toHaveText(/1/, { timeout: 15_000 });
+    await page.locator("#start-session-btn").click();
+    await expect.poll(async () => ((await dbReadAsOwner(`${base}/pool/${ann.cid}`)) || {}).room,
+      { message: "placed in a room with the record refused", timeout: 20_000 }).toBeTruthy();
+    await expect(ann.page.locator("#app")).toBeVisible({ timeout: 20_000 });
+    const box = ann.page.locator('#app > .record-blocked[data-kind="consent"]');
+    await expect(box, "the notice did not follow the participant into the room").toBeVisible({ timeout: 15_000 });
+    await expect(box).toHaveAttribute("role", "alert");
+    await expect(ann.page.locator('#waiting .record-blocked[data-kind="consent"]')).toHaveCount(0);
+    expect(await dbReadAsOwner(`${recs}/${ann.cid}`)).toBeNull();
+    expect(await ann.page.evaluate(() => {
+      // @ts-ignore — telemetry global
+      return window.CanamedTelemetry.getErrors().filter((e) => e.kind === "consent-record-refused").length;
+    }), "one refusal signal for the session, however many writes").toBe(1);
+  });
+
+  await ann.page.locator('#app > .record-blocked[data-kind="consent"] button').click();
+  await expect.poll(() => dbReadAsOwner(`${recs}/${ann.cid}`),
+    { message: "Try again in the room must land the record at its node", timeout: 15_000 }).not.toBeNull();
+  expect(await dbReadAsOwner(`${recs}/${ann.cid}`)).toMatchObject({ workshop: true, research: true });
+  expect((await dbReadAsOwner(`${base}/pool/${ann.cid}`)).consent, "nothing in the pool row").toBeUndefined();
+  await expect(ann.page.locator('.record-blocked[data-kind="consent"]')).toHaveCount(0);
+  await ann.ctx.close();
+});
+
 /* ── PHASE 2: the real join, both trees ────────────────────────────────────
    The current client joins with the record at its node and nothing in the
    pool row, in the default tree and in an organisation's, with no notice. */

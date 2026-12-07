@@ -13,6 +13,11 @@
  *     checked to hold everything the pool copy said, and only then is the pool
  *     copy removed; a check that fails, or a write that throws, leaves the
  *     pool copy where it is;
+ *   - the node read once more after the removal (review fix 2): a node that
+ *     changed meanwhile gets the removed copy's flags merged back, so a false
+ *     is never lost; an erased node stays erased; a node that keeps changing
+ *     gets a bounded number of merges, then the pool copy back (in a row
+ *     that still exists) and a failed count;
  *   - a run that stops halfway loses nothing, and a second run finishes it;
  *     a third finds nothing to do;
  *   - every session in both trees, open AND closed; a dry run writes nothing;
@@ -222,7 +227,8 @@ test("--apply: the private record is written and read back BEFORE the pool copy 
     "write consents/OPEN01/cB",
     "read consents/OPEN01/cB",
     "remove sessions/OPEN01/pool/cB/consent",
-  ]);
+    "read consents/OPEN01/cB",
+  ], "and read once more after the removal");
 });
 
 test("a check that fails after the write leaves the pool copy in place, and the run fails", async () => {
@@ -288,6 +294,94 @@ test("the node transaction merges against what is there at write time, not at re
   const out = await run({ apply: true }, deps(db, []));
   assert.strictEqual(out.failed, 0);
   assert.deepStrictEqual(db.tree.consents.OPEN01.cA, effectiveConsent(YES, NO));
+});
+
+/* Review fix 2 (#512): between the read-back and the removal of the pool copy
+   the node can change, and RTDB has no transaction over two paths. The node
+   is read again after the removal; if it no longer holds what the removed
+   copy said, the copy's flags are merged back in. */
+function changeNodeAtRemoval(db, nodePath, poolPath, change) {
+  const realTx = db.transaction;
+  let removed = false;
+  db.transaction = async (p, update) => {
+    if (p === poolPath && !removed) { removed = true; change(); }   // after the read-back, before the removal
+    return realTx(p, update);
+  };
+}
+
+test("review fix 2 — the node rewritten with research: true after the read-back: the removed copy's false is merged back", async () => {
+  /* cB: pool NO, node YES -> merged (research false), verified; then the
+     participant's client writes YES again before the pool copy goes. */
+  const db = fakeDb(tree());
+  changeNodeAtRemoval(db, "consents/OPEN01/cB", "sessions/OPEN01/pool/cB/consent",
+    () => { db.tree.consents.OPEN01.cB = clone(YES); });
+  const out = await run({ apply: true }, deps(db, []));
+  assert.strictEqual(out.failed, 0);
+  assert.strictEqual(out.moved, 4);
+  assert.ok(!("consent" in db.tree.sessions.OPEN01.pool.cB), "the pool copy is gone");
+  assert.strictEqual(db.tree.consents.OPEN01.cB.research, false, "the pool copy's false was lost");
+  assert.deepStrictEqual(db.tree.consents.OPEN01.cB, effectiveConsent(NO, YES));
+  const seq = db.ops.filter((x) => /cB/.test(x[1])).map((x) => x[0] + " " + x[1]);
+  assert.deepStrictEqual(seq.slice(-4), [
+    "remove sessions/OPEN01/pool/cB/consent",
+    "read consents/OPEN01/cB",
+    "write consents/OPEN01/cB",
+    "read consents/OPEN01/cB",
+  ], "read again after the removal, merged, checked");
+});
+
+test("review fix 2 — the node erased after the read-back: left erased, nothing re-created", async () => {
+  const db = fakeDb(tree());
+  changeNodeAtRemoval(db, "consents/OPEN01/cB", "sessions/OPEN01/pool/cB/consent",
+    () => { delete db.tree.consents.OPEN01.cB; });
+  const out = await run({ apply: true }, deps(db, []));
+  assert.strictEqual(out.failed, 0);
+  assert.ok(!("cB" in db.tree.consents.OPEN01), "an erased record was written back");
+  assert.ok(!("consent" in db.tree.sessions.OPEN01.pool.cB));
+});
+
+test("review fix 2 — a node that keeps changing: bounded merges, then the pool copy is put back and the run fails", async () => {
+  const db = fakeDb(tree(), {
+    /* After every write of cB's node (ours included), it is set to YES again. */
+    tamper: (p, put) => { if (p === "consents/OPEN01/cB" && removedB) put(p, YES); },
+  });
+  let removedB = false;
+  const realTx = db.transaction;
+  db.transaction = async (p, update) => {
+    const res = await realTx(p, update);
+    if (p === "sessions/OPEN01/pool/cB/consent" && !removedB) { removedB = true; db.tree.consents.OPEN01.cB = clone(YES); }
+    return res;
+  };
+  const lines = [];
+  const out = await run({ apply: true }, deps(db, lines));
+  assert.strictEqual(out.failed, 1);
+  assert.strictEqual(out.moved, 3);
+  const merges = db.ops.filter((x) => x[0] === "write" && x[1] === "consents/OPEN01/cB").length;
+  assert.strictEqual(merges, 1 + 3, "the first write and three merges after the removal, no more");
+  assert.deepStrictEqual(db.tree.sessions.OPEN01.pool.cB.consent, NO, "the pool copy was not put back");
+  assert.strictEqual(effectiveConsent(db.tree.sessions.OPEN01.pool.cB.consent, db.tree.consents.OPEN01.cB).research, false,
+    "a reader would see research: true");
+  assert.ok(lines.some((l) => /not verified/.test(l)));
+});
+
+test("review fix 2 — a pool copy is put back only into a row that still exists", async () => {
+  const db = fakeDb(tree(), {
+    tamper: (p, put) => { if (p === "consents/OPEN01/cB" && removedB) put(p, YES); },
+  });
+  let removedB = false;
+  const realTx = db.transaction;
+  db.transaction = async (p, update) => {
+    const res = await realTx(p, update);
+    if (p === "sessions/OPEN01/pool/cB/consent" && !removedB) {
+      removedB = true;
+      db.tree.consents.OPEN01.cB = clone(YES);
+      delete db.tree.sessions.OPEN01.pool.cB;   // the participant left meanwhile
+    }
+    return res;
+  };
+  const out = await run({ apply: true }, deps(db, []));
+  assert.strictEqual(out.failed, 1);
+  assert.ok(!("cB" in db.tree.sessions.OPEN01.pool), "a stub row holding only the consent copy was created");
 });
 
 test("a client id the database cannot hold as a key is skipped, not written", async () => {

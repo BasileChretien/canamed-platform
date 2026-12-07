@@ -1009,7 +1009,10 @@ const TTI_LIMIT_MS = onCI ? 6000 : 3000;
 //     is said with a notice of its own kind (writeConsentRecord,
 //     recordBlocked). Measured as deployed (the build, LF, gzip 9, the 15
 //     eager assets), on #508's branch at v213 -> v214: 156.89 -> 157.05 KB
-//     (+0.16 KB, script.js). MARGIN ~1.95 KB.
+//     (+0.16 KB, script.js). Review fix 1 (#512): the refused record is
+//     written again by itself, bounded (retryConsentRecord), and its notice
+//     follows the participant into the room: 157.05 -> 157.21 KB (+0.16 KB,
+//     script.js). MARGIN ~1.79 KB.
 const FIRST_PARTY_BYTES_LIMIT_KB = 159;
 
 test.describe("Perf budget — splash", () => {
