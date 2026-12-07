@@ -3611,7 +3611,8 @@ function claimClientMapping(fresh, joining) {
   /* JOIN PATH ONLY (`joining`), before any ref is built on the id: a claim
      refused because this id already has a waiting-list row and no binding (an
      older shell's join whose binding failed) can never succeed, so the join
-     takes a fresh id. The old row stays (the facilitator may remove it), and
+     takes a fresh id. The old row stays (the facilitator may remove it once the
+     ops script has locked its id), and
      records made under the old id stay with it: unbound, they were never in
      the research export (tests/record-mapping-guard.test.js). Anywhere else
      the id never changes mid-session. */

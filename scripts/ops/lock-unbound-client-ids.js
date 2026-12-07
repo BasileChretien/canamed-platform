@@ -4,7 +4,7 @@
  * rules (#508) are deployed; not scheduled.
  *
  * WHY. Under #508 a participant's `rooms/<r>/tests/<cid>`,
- * `rooms/<r>/survey/<cid>` and `rooms/<r>/poll/<cid>` are readable by the
+ * `rooms/<r>/survey/<cid>` and the session's `poll/<cid>` are readable by the
  * account that `clientMapping/<cid>` names. A mapping can be claimed by any
  * member while it is empty and the cid has no pool row. A join on an older
  * shell whose binding failed leaves records under a cid with no mapping; once
@@ -14,7 +14,7 @@
  *
  * WHAT IT DOES. For every OPEN session (no `closed`) in both trees, it lists
  * the client ids that appear as a key under `pool`, `rooms/<r>/tests`,
- * `rooms/<r>/survey` or `rooms/<r>/poll`, or as the `cid` of an answer entry
+ * `rooms/<r>/survey` or the session's `poll`, or as the `cid` of an answer entry
  * (`rooms/<r>/answers/sections/<slot>/<entry>`, and the legacy
  * `answers/moduleA|moduleB|moduleBranched/<entry>`), and that have no
  * `clientMapping` row. A cid that still has a pool row is locked too: the row
@@ -29,14 +29,18 @@
  * the session grant.
  *
  * WHAT IT READS. The session list (shallow), and per open session: `closed`,
- * the `clientMapping` table, the keys of `pool`, the keys of each room's
- * `tests`, `survey` and `poll` (shallow), and each room's `answers` (the entries'
+ * the `clientMapping` table, the keys of `pool` and `poll`, the keys of each room's
+ * `tests` and `survey` (shallow), and each room's `answers` (the entries'
  * `cid` is inside the entry, so these are read whole). No answer text is
  * logged or kept.
  *
  * WHEN. Run it while no session is in progress. A participant who is in a
  * session on an older shell and whose id is not bound yet would be locked out
  * of that id (they would have to reload and join again).
+ * Run it as close to the rules deploy as possible, and again after it: it is
+ * safe to repeat. An unbound row made after the last run cannot be removed by
+ * the facilitator (the dashboard says the database refused it) until a run
+ * has locked its id.
  *
  * DRY RUN BY DEFAULT — pass --apply to write.
  *
@@ -93,8 +97,8 @@ function answerCids(answers) {
 
 /**
  * The client ids to lock in one session. Pure.
- * @param {{clientMapping: object|null, poolKeys: string[],
- *          rooms: Object<string, {testKeys: string[], surveyKeys: string[], pollKeys: string[], answers: object|null}>}} s
+ * @param {{clientMapping: object|null, poolKeys: string[], pollKeys: string[],
+ *          rooms: Object<string, {testKeys: string[], surveyKeys: string[], answers: object|null}>}} s
  * @returns {string[]} sorted
  */
 function planLocks(s) {
@@ -102,10 +106,10 @@ function planLocks(s) {
   /* A pool row protects its cid only while the row is there (Leave removes
      it), so a rowed cid is locked like any other. */
   const seen = new Set(s.poolKeys || []);
+  for (const k of s.pollKeys || []) seen.add(k);   // <session>/poll/<cid>, not per room
   for (const r of Object.values(s.rooms || {})) {
     for (const k of r.testKeys || []) seen.add(k);
     for (const k of r.surveyKeys || []) seen.add(k);
-    for (const k of r.pollKeys || []) seen.add(k);
     for (const c of answerCids(r.answers)) seen.add(c);
   }
   return [...seen]
@@ -123,17 +127,17 @@ async function readSession(io, loc) {
   if ((await io.value(p("/closed"))) != null) return null;
   const clientMapping = await io.value(p("/clientMapping"));
   const poolKeys = shallowKeysOf(await io.shallow(p("/pool")), "pool");
+  const pollKeys = shallowKeysOf(await io.shallow(p("/poll")), "poll");
   const rooms = {};
   for (const room of shallowKeysOf(await io.shallow(p("/rooms")), "rooms")) {
     const rp = (rest) => encodeRestPath(loc.path + "/rooms/" + room + rest);
     rooms[room] = {
       testKeys: shallowKeysOf(await io.shallow(rp("/tests")), "tests"),
       surveyKeys: shallowKeysOf(await io.shallow(rp("/survey")), "survey"),
-      pollKeys: shallowKeysOf(await io.shallow(rp("/poll")), "poll"),
       answers: await io.value(rp("/answers")),
     };
   }
-  return { clientMapping, poolKeys, rooms };
+  return { clientMapping, poolKeys, pollKeys, rooms };
 }
 
 /**

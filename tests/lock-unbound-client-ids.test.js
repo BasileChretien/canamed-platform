@@ -55,13 +55,14 @@ test("planLocks: an unmapped id is locked even when it still has a pool row", ()
 });
 
 test("planLocks: the retired end-poll's keys count as records", () => {
-  assert.deepStrictEqual(planLocks({ clientMapping: {}, poolKeys: [],
-    rooms: { r: { testKeys: [], surveyKeys: [], pollKeys: ["X"], answers: null } } }), ["X"]);
+  /* The poll is a child of the SESSION (`<session>/poll/<cid>`), not of a room. */
+  assert.deepStrictEqual(planLocks({ clientMapping: {}, poolKeys: [], pollKeys: ["X"],
+    rooms: { r: { testKeys: [], surveyKeys: [], answers: null } } }), ["X"]);
 });
 
 test("planLocks: nothing to lock when every id is bound", () => {
-  assert.deepStrictEqual(planLocks({ clientMapping: { a: "u", b: "v" }, poolKeys: ["b"],
-    rooms: { r: { testKeys: ["a", "b"], surveyKeys: [], pollKeys: ["a"], answers: {} } } }), []);
+  assert.deepStrictEqual(planLocks({ clientMapping: { a: "u", b: "v" }, poolKeys: ["b"], pollKeys: ["a"],
+    rooms: { r: { testKeys: ["a", "b"], surveyKeys: [], answers: {} } } }), []);
 });
 
 test("answerCids reads the slot buckets and the three legacy buckets", () => {
@@ -79,8 +80,8 @@ function fakeIo(tree) {
 
 const TREE = {
   sessions: {
-    open1: { clientMapping: { cA: "uA" }, pool: { cA: {}, cRow: {} },
-      rooms: { "Room 1": { tests: { cA: {}, cX: {} }, survey: { cY: {} }, poll: { cP: {} } } } },
+    open1: { clientMapping: { cA: "uA" }, pool: { cA: {}, cRow: {} }, poll: { cP: {} },
+      rooms: { "Room 1": { tests: { cA: {}, cX: {} }, survey: { cY: {} } } } },
     shut1: { closed: { at: 1 }, rooms: { "Room 1": { tests: { cZ: {} } } } },
   },
   orgs: { org1: { sessions: { open2: { rooms: { "Room 1": { answers: { sections: { 1: { e: { cid: "cW" } } } } } } } } } },
