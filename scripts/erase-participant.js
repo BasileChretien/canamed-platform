@@ -846,8 +846,8 @@ async function main() {
     console.error("REFUSED — the identifiers given are bound to different accounts:");
     let n = 0;
     for (const where of groups.values()) console.error(`  account ${++n}: ${[...where].join(", ")}`);
-    console.error("That is two people, or one person's two accounts (a visitor who signed in " +
-                  "later has both). Run once per account, with that account's identifiers only; " +
+    console.error("That is two people, or one person's two accounts (a visitor who signed in to an " +
+                  "account that already existed can have both). Run once per account, with that account's identifiers only; " +
                   "--session narrows a run to one session. Nothing was written.");
     return EXIT_REFUSED;
   }
