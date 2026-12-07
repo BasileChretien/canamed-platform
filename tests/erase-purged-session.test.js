@@ -899,7 +899,7 @@ test("RESTORE: a typed client id the snapshot binds to ANOTHER account is not us
   assert.deepStrictEqual(Object.keys(s.pool), ["c3"], "the bystander was stripped, or the erased person came back");
   assert.deepStrictEqual(s.clientMapping, { c3: "uidB" });
   assert.deepStrictEqual(s.members, { uidB: true });
-  assert.deepStrictEqual(applied[0].notUsed, [{ kind: "clientId", id: "c3" }]);
+  assert.deepStrictEqual(applied[0].notUsed, [{ kind: "clientId", id: "c3", claimed: false }]);
   assert.ok(!applied[0].identity.clientIds.includes("c3"));
 });
 
@@ -916,7 +916,8 @@ test("RESTORE: the same for a typed stable id, and for a client id whose pool ro
   assert.deepStrictEqual(Object.keys(s.pool).sort(), ["c3", "cLoose"]);
   assert.deepStrictEqual(s.stableIdMapping, { sB: "uidB" });
   assert.deepStrictEqual(s.rooms.r1.votes.v1.ballots, { sB: { choice: 1, at: 1 } });
-  assert.deepStrictEqual(applied[0].notUsed, [{ kind: "clientId", id: "cLoose" }, { kind: "stableId", id: "sB" }]);
+  assert.deepStrictEqual(applied[0].notUsed,
+    [{ kind: "clientId", id: "cLoose", claimed: true }, { kind: "stableId", id: "sB", claimed: false }]);
 });
 
 test("RESTORE: a typed id the snapshot binds to NOBODY, or to the erased account, is still used", () => {
@@ -963,6 +964,42 @@ test("REAL restore: the id that was not used is named, the bystander is restored
     assert.doesNotMatch(r.out, /uidB/, "the other account's id was printed");
     assert.deepStrictEqual(Object.keys(at(r.tree, "sessions/GONE-1/pool")), ["c3"]);
     assert.deepStrictEqual(at(r.tree, "sessions/GONE-1/clientMapping"), { c3: "uidB" });
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+/* Review of #519. A purged-session record always has a uid (buildRecord
+   refuses one without), but the ledger is read as stored: a record without
+   one must not turn a typed id into "erase whoever holds it". */
+test("RESTORE: a purged-session record with no uid does not use an id bound to any account", () => {
+  const rec = { locationKey: "GONE-1", uid: null, clientIds: ["c3"], at: new Date(NOW).toISOString(),
+                reason: "erasure request", requestAt: 0, sessionPurged: true };
+  const { payload, applied } = applySuppression(archiveOf(sessionAsArchived()), [rec]);
+  assert.deepStrictEqual(payload.sessions["GONE-1"].members, { uidA: true, uidB: true });
+  assert.deepStrictEqual(applied[0].notUsed, [{ kind: "clientId", id: "c3", claimed: false }]);
+});
+
+test("REAL restore: an id left out on a waiting-list row's claim is said to be possibly the erased person's", () => {
+  const fs = require("node:fs");
+  const os = require("node:os");
+  const path = require("node:path");
+  const session = sessionAsArchived();
+  session.stableIdMapping = { sB: "uidB" };
+  session.pool.cLoose = { name: "Whose?", stableId: "sB" };
+  const erased = typedRecord(["--client-id", "cLoose"]);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "canamed-restore-claimed-"));
+  try {
+    const file = path.join(dir, "snapshot.json");
+    fs.writeFileSync(file, JSON.stringify(Object.assign(archiveOf(session),
+      { databaseUrl: "https://fake-rtdb.example.test" })));
+    const r = runOpsScript("restore-sessions.js", {
+      tree: erased.tree, now: NOW, args: ["--file", file], env: { RESTORE_CONFIRM: "1" },
+    });
+    assert.strictEqual(r.code, 0, r.out);
+    assert.match(r.out, /NOT USED — client id cLoose: .*not proof.*MAY BE THE ERASED PERSON'S/);
+    assert.doesNotMatch(r.out, /That person is restored untouched/);
+    assert.notStrictEqual(at(r.tree, "sessions/GONE-1/pool/cLoose"), null);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

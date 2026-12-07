@@ -225,18 +225,25 @@ function applySuppression(payload, records) {
     /* A RECORD FOR A PURGED SESSION CARRIES IDS NOBODY CHECKED. The session was
        gone when it was written, so the client and stable ids in it are what
        the operator typed beside --uid. This snapshot is the first place they
-       can be read against: an id it binds to a DIFFERENT account is someone
-       else's, and seeding from it would strip that person from the restored
-       copy. It is left out and reported (`notUsed`). An id the snapshot binds
-       to nobody is kept: that is the case the typed ids exist for (a row left
-       by a join that never got its binding). Ids in any other record were
-       resolved inside the session when it was written, and are used as they are. */
+       can be read against: an id it binds to a DIFFERENT account (any account,
+       for a record with no uid) is someone else's, and seeding from it would
+       strip that person from the restored copy. It is left out and reported
+       (`notUsed`). `claimed`: the only sign is the stable id the id's own
+       waiting-list row declares, which is its writer's word; the row is then
+       restored and said, as an ambiguous entry is kept and said by a live
+       erasure, and it may be the erased person's.
+       WHAT THIS DOES NOT CATCH: an id the snapshot binds to nobody is used.
+       That is the case typed ids exist for (a row left by a join that never
+       got its binding), and a mistyped id landing on someone else's such row
+       strips it, as before. Ids in any other record were resolved inside the
+       session when it was written, and are used as they are. */
     const notUsed = [];
     const mine = (flag, id) => {
-      if (rec.sessionPurged !== true || !rec.uid) return true;
-      const account = seedAccounts(sessions[key], { [flag]: id })[flag];
+      if (rec.sessionPurged !== true) return true;
+      const accounts = seedAccounts(sessions[key], { [flag]: id });
+      const account = accounts[flag];
       if (account === null || account === rec.uid) return true;
-      notUsed.push({ kind: flag, id });
+      notUsed.push({ kind: flag, id, claimed: flag === "clientId" && accounts.claimed });
       return false;
     };
     const recClientIds = typedClientIds.filter((id) => mine("clientId", id));
