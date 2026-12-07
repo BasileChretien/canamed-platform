@@ -275,3 +275,15 @@ test("live erasure and archive suppression produce the SAME removals", () => {
 
   assert.deepStrictEqual(applied[0].paths, livePlan.deletes);
 });
+
+/* Review of #515: `in` and a bare lookup read the prototype chain, so
+   `--client-id toString` "resolved" in a session that holds no such id, and
+   the uid became a function. Only the session's own keys count. */
+test("resolveIdentity: an id that is only a prototype property does not resolve", () => {
+  for (const key of ["toString", "constructor", "hasOwnProperty", "__proto__"]) {
+    const byCid = resolveIdentity({ pool: {}, clientMapping: {} }, { clientId: key });
+    assert.deepStrictEqual(byCid, { uid: null, clientIds: [], stableIds: [] }, key);
+    const bySid = resolveIdentity({ stableIdMapping: {} }, { stableId: key });
+    assert.deepStrictEqual(bySid, { uid: null, clientIds: [], stableIds: [] }, key);
+  }
+});
