@@ -33,6 +33,10 @@
  * applyWithdrawals() makes (scripts/lib/pseudonymise.js). Everything
  * downstream (research-inclusion.js, pseudonymise.js, the archive) keeps
  * reading `pool/<cid>/consent` and needs to know nothing about the new node.
+ * The fold is in memory only, never written back to the database: the one
+ * script that writes an archive back, restore-sessions.js, takes every copy
+ * out of the pool rows again and writes it to the new node
+ * (lib/restore-consent.js).
  *
  * A RECORD WITH NO POOL ROW IS NOT FOLDED. Inclusion needs a pool row (the
  * name, the room, the stableId the filter works from); inventing one from a

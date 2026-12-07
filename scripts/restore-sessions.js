@@ -22,12 +22,42 @@
  * restore at all: the erasure has already been reported as done to the person
  * who asked for it.
  *
+ * CONSENT RECORDS GO BACK TO THEIR PRIVATE NODE, never to the pool row. The
+ * archive holds each one inside its pool row (`pool/<cid>/consent`: folded
+ * there by the backup, or there anyway in a snapshot from before shell v208),
+ * and every member of a session reads its pool. So, after the suppression,
+ * each copy is taken out of its row and written to `consents/<code>/<cid>`
+ * (organisation sessions: `consents/orgs/<slug>/<code>/<cid>`), readable by
+ * its owner and the facilitators only (lib/restore-consent.js):
+ *   - IN THE SAME multi-path update as the sessions, which the database
+ *     applies all or nothing: there is no moment where a session is back and
+ *     its records are not, or the other way round;
+ *   - a record ALREADY in the database is combined with the archived one by
+ *     effectiveConsent(), so a restore can narrow a consent, never widen it;
+ *     a live record the archive does not hold is left as it is;
+ *   - an erased participant gets no record, and a live record of theirs is
+ *     removed in the same update;
+ *   - the update is checked for a pool consent path right before it is sent,
+ *     and refused if it holds one.
+ * The live records are read before anything is written, in the dry run too;
+ * a node that cannot be read stops the run (exit 4): unreadable looks exactly
+ * like empty, and "empty" would let an archived yes stand over a withdrawal.
+ * A participant who changes their consent between that read and the write is
+ * not seen: restore while the session is not in use.
+ *
  * DRY RUN BY DEFAULT — set RESTORE_CONFIRM=1 to write.
  *
  * USAGE
  *   node scripts/restore-sessions.js --file backup-2026-09-01.json
  *   node scripts/restore-sessions.js --file b.json --session <locationKey>
  *   RESTORE_CONFIRM=1 node scripts/restore-sessions.js --file b.json
+ *
+ * EXIT CODES
+ *   0  restored, or a dry run, or nothing selected
+ *   1  the write (or anything else unexpected) failed; nothing was written
+ *   2  no --file, or the file is not a backup payload
+ *   3  the suppression list could not be read
+ *   4  a session's consent records could not be read
  */
 
 "use strict";
@@ -39,6 +69,7 @@ const { getDatabase } = require("firebase-admin/database");
 const { applySuppression } = require("./lib/suppression");
 const { locationForKey } = require("./lib/session-trees");
 const { withoutLegacyResetFlag } = require("./lib/reset-flag");
+const { unfoldConsent, planConsentWrites, assertNoPoolConsent } = require("./lib/restore-consent");
 
 const DB_URL = process.env.FIREBASE_DATABASE_URL
   || "https://canamed-69785-default-rtdb.europe-west1.firebasedatabase.app";
@@ -150,11 +181,52 @@ async function main() {
     bodies[k] = flagless.session;
   }
 
+  /* Consent records: out of the pool rows, into their private node (see the
+     header). AFTER the suppression, so an erased participant's row, and the
+     copy in it, are already gone; the client ids the list names are passed
+     as well, so none of them gets a record whatever the archive holds. */
+  const erasedByKey = {};
+  for (const a of applied) {
+    const set = erasedByKey[a.locationKey] || (erasedByKey[a.locationKey] = new Set());
+    for (const cid of a.identity.clientIds || []) set.add(cid);
+  }
+  const consentUpdates = {};
+  const consentTally = { written: 0, combined: 0, withheld: 0, leftoversRemoved: 0, notRecords: 0 };
+  for (const k of keys) {
+    const loc = locationForKey(k);
+    const unfolded = unfoldConsent(bodies[k]);
+    bodies[k] = unfolded.session;
+    consentTally.notRecords += unfolded.notRecords;
+    let live;
+    try {
+      const snap = await db.ref(loc.consentsPath).get();
+      live = snap.exists() ? snap.val() : null;
+    } catch (e) {
+      console.error(`FATAL: could not read the consent records of ${k} (${(e && e.code) || "read failed"}).`);
+      console.error("Refusing to restore. An unreadable node looks exactly like an empty one, and " +
+                    "restoring on that assumption could put back a consent the participant has " +
+                    "since withdrawn.");
+      process.exit(4);
+    }
+    const plan = planConsentWrites({ consentsPath: loc.consentsPath, records: unfolded.records,
+      live, erasedClientIds: erasedByKey[k] });
+    Object.assign(consentUpdates, plan.updates);
+    for (const t of ["written", "combined", "withheld", "leftoversRemoved"]) consentTally[t] += plan[t];
+  }
+
   console.log(`Would restore ${keys.length} session(s):`);
   for (const k of keys) console.log(`  ${k}`);
   if (flagsWithheld) {
     console.log(`A leftover password-reset flag is withheld from ${flagsWithheld} of them.`);
   }
+  /* Counts only: never a name, a client id or what a record says. */
+  console.log(`Consent records: ${consentTally.written} to their private node ` +
+              `(${consentTally.combined} combined with a record already there), none to a pool row; ` +
+              `${consentTally.withheld} withheld (erased); ` +
+              `${consentTally.leftoversRemoved} leftover record${consentTally.leftoversRemoved === 1 ? "" : "s"} ` +
+              `of an erased participant removed; ` +
+              `${consentTally.notRecords} pool ${consentTally.notRecords === 1 ? "copy that was" : "copies that were"} ` +
+              "not a record dropped.");
   console.log("");
 
   if (!CONFIRM) {
@@ -168,12 +240,18 @@ async function main() {
      "orgs/<slug>/<code>", whose FIRST segment is the literal "orgs": every
      organisation session was restored to orgs/orgs/sessions/<slug>/<code>,
      which nothing reads. Nothing had ever restored one. */
-  const updates = {};
+  /* ONE update for the sessions and their consent records: the database
+     applies a multi-path update all or nothing, so a failure leaves neither
+     behind. The two sets of paths never overlap (sessions/…, orgs/<slug>/
+     sessions/… against consents/…). */
+  const updates = Object.assign({}, consentUpdates);
   for (const k of keys) {
     updates[locationForKey(k).path] = bodies[k];
   }
+  assertNoPoolConsent(updates);
   await db.ref().update(updates);
-  console.log(`RESTORED ${keys.length} session(s), with ${removed} erased path(s) withheld.`);
+  console.log(`RESTORED ${keys.length} session(s), with ${removed} erased path(s) withheld, ` +
+              `and ${consentTally.written} consent record(s) at their private node.`);
 }
 
 main()

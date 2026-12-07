@@ -26,6 +26,8 @@ const PRELOAD = path.join(__dirname, "fake-rtdb-preload.js");
  * @param {object} [opts.env]  extra environment for the script
  * @param {string[]} [opts.args]
  * @param {string} [opts.throwOn] a path whose read fails
+ * @param {string[]} [opts.preloads] more `node -r` files, loaded after the
+ *   database (e.g. failing-update-preload.js, to make its writes fail)
  * @returns {{code: number, out: string, tree: object, writes: Array<{op: string, paths: string[]}>}}
  *   `writes` is every write CALL the script made, in order — one entry per
  *   update()/set()/remove(), with the paths it named.
@@ -41,7 +43,7 @@ function runOpsScript(script, opts) {
        would otherwise get different results from CI. */
     const env = {};
     for (const key of Object.keys(process.env)) {
-      if (!/^(CLEANUP_|ERASE_|DATA_RIGHTS_|BACKFILL_|FAKE_RTDB_|GOOGLE_APPLICATION_CREDENTIALS)/.test(key)) {
+      if (!/^(CLEANUP_|ERASE_|DATA_RIGHTS_|BACKFILL_|RESTORE_|FAKE_RTDB_|FAKE_DB_|GOOGLE_APPLICATION_CREDENTIALS)/.test(key)) {
         env[key] = process.env[key];
       }
     }
@@ -52,7 +54,8 @@ function runOpsScript(script, opts) {
       FIREBASE_DATABASE_URL: "https://fake-rtdb.example.test"
     }, opts.throwOn ? { FAKE_RTDB_THROW_ON: opts.throwOn } : {}, opts.env || {});
     const r = spawnSync(process.execPath,
-      ["-r", PRELOAD, path.join(ROOT, "scripts", script), ...(opts.args || [])],
+      ["-r", PRELOAD, ...(opts.preloads || []).flatMap((p) => ["-r", p]),
+        path.join(ROOT, "scripts", script), ...(opts.args || [])],
       { env, encoding: "utf8", timeout: 30000 });
     /* A script that returns from main() without process.exit() hangs on the
        preload's keep-alive, as it would on a real connection, and ends here. */
