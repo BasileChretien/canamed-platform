@@ -143,6 +143,16 @@ async function standInAuth(page) {
     { message: "premise: the visitor starts out anonymous" }).toBe(true);
 }
 
+/* Opens the sign-in view and waits until it has settled. splashShowView()
+   moves focus to the view's heading on a timer; a fill() that starts before
+   that lands types into nothing (Firefox, a slow runner: the e-mail field was
+   left empty and the page answered "Enter your email and password."). */
+async function openAccountView(page) {
+  await page.locator("#splash-go-account").click();
+  await expect(page.locator("#splash-view-account")).toBeVisible();
+  await expect(page.locator("#splash-view-account .splash-label-big").first()).toBeFocused();
+}
+
 async function frontPage(page) {
   await page.goto("/");
   await standInAuth(page);
@@ -639,7 +649,7 @@ test("F: the sign-in form keeps nobody's e-mail address or password", async ({ p
         — but "Back" must empty it: it only switched the view, and the address
         and the near-miss password stayed in the hidden form for the next
         person to open "Sign in" (review round 2). */
-  await page.locator("#splash-go-account").click();
+  await openAccountView(page);
   await expect(page.locator("#splash-view-account")).toBeVisible();
   await page.locator("#splash-email-input").fill(ALICE.email);
   await page.locator("#splash-password-input").fill("Correct-Horse-8");
@@ -652,7 +662,7 @@ test("F: the sign-in form keeps nobody's e-mail address or password", async ({ p
   expect(await signInFields(page), "after Back").toEqual(NOTHING);
 
   // 1. Alice signs in through the form itself.
-  await page.locator("#splash-go-account").click();
+  await openAccountView(page);
   await expect(page.locator("#splash-view-account")).toBeVisible();
   await page.locator("#splash-email-input").fill(ALICE.email);
   await page.locator("#splash-password-input").fill(PASSWORD);
@@ -662,7 +672,7 @@ test("F: the sign-in form keeps nobody's e-mail address or password", async ({ p
 
   /* 1b. She signs in AGAIN while still signed in. Same uid, so the SDK reports
          nothing and only the sign-in's own success can empty the form. */
-  await page.locator("#splash-go-account").click();
+  await openAccountView(page);
   await page.locator("#splash-email-input").fill(ALICE.email);
   await page.locator("#splash-password-input").fill(PASSWORD);
   await page.locator("#splash-email-submit").click();
@@ -891,7 +901,7 @@ test("I: an account created with the e-mail form is on the page at once: profile
   // What the visitor has typed in the lobby's join form, behind the front page.
   await page.evaluate(() => { /** @type {HTMLInputElement} */ (document.getElementById("name-input")).value = "Typed Name"; });
 
-  await page.locator("#splash-go-account").click();
+  await openAccountView(page);
   await page.locator("#splash-email-mode-signup").click();
   await page.locator("#splash-email-input").fill(NEW);
   await page.locator("#splash-password-input").fill(PASSWORD);
@@ -918,7 +928,7 @@ test("I: so is an account made with the Google button, and a popup that is close
   const errors = collectErrors(page);
   await frontPage(page);
   const uid = await page.evaluate(() => currentUser.uid);
-  await page.locator("#splash-go-account").click();
+  await openAccountView(page);
   await expect(page.locator("#splash-view-account")).toBeVisible();
 
   /* 1. An address and a password typed first, then the Google button instead —
@@ -963,7 +973,7 @@ test("I: a sign-up that turns out to be another account is reported by the SDK a
   await frontPage(page);
   await page.evaluate(({ who, password }) => { window.__register(who, password); }, { who: ALICE, password: PASSWORD });
   await seed(page, "users/u_alice/profile", ALICE_PROFILE);
-  await page.locator("#splash-go-account").click();
+  await openAccountView(page);
   await page.locator("#splash-email-mode-signup").click();
   await page.locator("#splash-email-input").fill(ALICE.email);
   await page.locator("#splash-password-input").fill(PASSWORD);
@@ -995,7 +1005,7 @@ test("I: an account created in another tab is shown here as soon as somebody sig
     { email: NEW, password: PASSWORD });
   expect(await page.evaluate(() => auth.currentUser.isAnonymous), "premise: the user is an account already").toBe(false);
   await expect(page.locator("#splash-signed-in"), "premise: and the page, told nothing, shows nobody").toBeHidden();
-  await page.locator("#splash-go-account").click();
+  await openAccountView(page);
   await page.locator("#splash-email-input").fill(NEW);
   await page.locator("#splash-password-input").fill(PASSWORD);
   let since = await mark(page);
@@ -1017,7 +1027,7 @@ test("I: an account created in another tab is shown here as soon as somebody sig
   expect(uid2).not.toBe(uid);
   await page.evaluate(() => { window.__otherTabUpgrades("otto@example.test", undefined, "Otto Example"); });
   await expect(page.locator("#splash-signed-in")).toBeHidden();
-  await page.locator("#splash-go-account").click();
+  await openAccountView(page);
   await expect(page.locator("#splash-view-account")).toBeVisible();
   since = await mark(page);
   await page.evaluate(() => { window.__popup = { email: "otto@example.test" }; });
