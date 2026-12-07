@@ -77,9 +77,13 @@ function resolveIdentity(session, seed) {
   const clientMapping = isObj(s.clientMapping) ? s.clientMapping : {};
   const stableMapping = isObj(s.stableIdMapping) ? s.stableIdMapping : {};
 
+  /* Own keys only: `in` and a bare lookup read the prototype chain, so an id
+     such as "toString" would resolve in a session that does not hold it. */
+  const own = (node, key) => isObj(node) && Object.prototype.hasOwnProperty.call(node, key);
+
   let uid = seed.uid || null;
-  if (!uid && seed.clientId) uid = clientMapping[seed.clientId] || null;
-  if (!uid && seed.stableId) uid = stableMapping[seed.stableId] || null;
+  if (!uid && seed.clientId && own(clientMapping, seed.clientId)) uid = clientMapping[seed.clientId] || null;
+  if (!uid && seed.stableId && own(stableMapping, seed.stableId)) uid = stableMapping[seed.stableId] || null;
 
   const clientIds = new Set();
   const stableIds = new Set();
@@ -88,11 +92,10 @@ function resolveIdentity(session, seed) {
      exists yet — the join chain writes `pool` before `clientMapping`, so a
      participant who dropped out mid-join has the former and not the latter.
      Erasing only what is mapped would leave exactly those rows behind. */
-  if (seed.clientId && (s.pool && seed.clientId in s.pool ||
-                        seed.clientId in clientMapping)) {
+  if (seed.clientId && (own(s.pool, seed.clientId) || own(clientMapping, seed.clientId))) {
     clientIds.add(seed.clientId);
   }
-  if (seed.stableId && seed.stableId in stableMapping) {
+  if (seed.stableId && own(stableMapping, seed.stableId)) {
     stableIds.add(seed.stableId);
   }
 
@@ -208,6 +211,40 @@ function planSessionErasure(session, identity) {
 }
 
 /**
+ * What is left under a client id that no longer resolves in this session.
+ *
+ * resolveIdentity() takes a seeded clientId only while `pool/<cid>` or
+ * `clientMapping/<cid>` exists, and an erasure removes both. Something that
+ * writes under the id AFTER the erasure — the consent migration putting a
+ * record back at `consents/<code>/<cid>`, or a browser still open on the erased
+ * participant writing `poll/<cid>` (the rules accept a write under an unmapped
+ * id) — leaves a node no ordinary run can find. This plans those, and only
+ * those: nodes KEYED BY the id, or entries carrying it as `cid`. Never a name:
+ * with no pool row there is no name to recognise, and none is looked for.
+ *
+ * Nodes keyed by uid or stableId (rosters, users, roomChat authors, members)
+ * are out of reach: with no mapping nothing joins the id to them.
+ *
+ * @param {object} session the session subtree
+ * @param {string} clientId a database key (no / . # $ [ ])
+ * @param {{consentRecord: boolean}} outside whether `<consentsPath>/<cid>`
+ *   exists (the caller reads it; this module does no I/O)
+ * @returns {null | {clientId: string, sessionDeletes: string[], consentRecord: boolean}}
+ *   null when the id still resolves (the ordinary plan owns it) or when
+ *   nothing is left under it. `sessionDeletes` are relative to the session.
+ */
+function planLeftoverClientId(session, clientId, outside) {
+  if (typeof clientId !== "string" || clientId === "" || /[/.#$\[\]]/.test(clientId)) {
+    throw new Error("a client id is a database key: it must not be empty or contain / . # $ [ ]");
+  }
+  if (resolveIdentity(session, { clientId }).clientIds.length) return null;
+  const { deletes } = planSessionErasure(session, { uid: null, clientIds: [clientId], stableIds: [] });
+  const consentRecord = !!(outside && outside.consentRecord === true);
+  if (!deletes.length && !consentRecord) return null;
+  return { clientId, sessionDeletes: deletes, consentRecord };
+}
+
+/**
  * Apply a plan to a plain object (an archived session subtree). Returns a NEW
  * object; the input is not mutated, so a caller cannot half-erase a snapshot
  * and then fail.
@@ -231,6 +268,7 @@ function applyPlan(session, plan) {
 module.exports = {
   resolveIdentity,
   planSessionErasure,
+  planLeftoverClientId,
   applyPlan,
   /* exported for tests and for the runner's reporting */
   BY_CLIENT_ID,
