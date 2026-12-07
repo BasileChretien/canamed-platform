@@ -15,10 +15,14 @@
  * asKeyed() is the one reading of that shape, shared by every script that
  * walks such a node (lib/erasure.js, lib/suppression.js, lib/session-trees.js,
  * lib/restore-consent.js, …):
- *   plain object  -> itself
+ *   plain object  -> itself; or, if an entry is null or undefined, a NEW
+ *                    object without those entries
  *   array         -> a NEW object of its entries that are not null or
  *                    undefined, keyed by index string ("0", "3"); holes skipped
  *   anything else -> null (not a tree)
+ * A null entry is absent in either form: the database stores no nulls (a null
+ * write is a delete), so `{3: null}` in a JSON file and a null slot in an
+ * array say the same thing, and neither is a participant.
  * Look keys up in the result with hasOwnProperty, never on the array itself:
  * "length" is an own property of every array, and a lookup through the
  * prototype chain finds "toString" in every object.
@@ -30,7 +34,12 @@ function asKeyed(v) {
     v.forEach((child, i) => { if (child !== null && child !== undefined) out[String(i)] = child; });
     return out;
   }
-  return v !== null && typeof v === "object" ? v : null;
+  if (v === null || typeof v !== "object") return null;
+  const keys = Object.keys(v);
+  if (keys.every((k) => v[k] !== null && v[k] !== undefined)) return v;
+  const out = {};
+  for (const k of keys) if (v[k] !== null && v[k] !== undefined) out[k] = v[k];
+  return out;
 }
 
 module.exports = { asKeyed };

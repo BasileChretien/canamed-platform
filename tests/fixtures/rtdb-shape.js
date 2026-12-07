@@ -27,7 +27,10 @@ function asRtdbWould(tree) {
   const keys = Object.keys(out);
   if (!keys.length || !keys.every((k) => INTEGER_KEY.test(k))) return out;
   const max = Math.max(...keys.map(Number));
-  if (keys.length * 2 <= max + 1) return out;
+  /* The SDK's own test (@firebase/database ChildrenNode.val):
+     `allIntegerKeys && maxKey < 2 * numKeys`. Until 2026-12-07 this read
+     `max + 1 < 2 * numKeys`, one short: a lone key "1" is an array to the SDK. */
+  if (!(max < 2 * keys.length)) return out;
   const arr = [];
   arr.length = max + 1;
   for (const k of keys) arr[Number(k)] = out[k];

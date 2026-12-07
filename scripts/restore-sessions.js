@@ -97,7 +97,7 @@ const fs = require("fs");
 const { initializeApp, cert, getApps } = require("firebase-admin/app");
 const { getDatabase } = require("firebase-admin/database");
 
-const { applySuppression } = require("./lib/suppression");
+const { applySuppression, isList } = require("./lib/suppression");
 const { locationForKey } = require("./lib/session-trees");
 const { withoutLegacyResetFlag } = require("./lib/reset-flag");
 const { unfoldConsent, planConsentWrites, assertNoPoolConsent } = require("./lib/restore-consent");
@@ -123,16 +123,42 @@ function initAdmin() {
   else initializeApp({ databaseURL: DB_URL });
 }
 
-/** Flatten `erasures/<pushId>.records[]` into one list. `records` is read as
- *  an array or as a keyed object (lib/keyed.js): iterating an object threw,
- *  and the restore stopped on a ledger it could have applied. */
+/** Flatten `erasures/<pushId>.records[]` into one list.
+ *
+ *  `records`, and each record's `clientIds` / `stableIds`, are read as an
+ *  array or as a keyed object (the two shapes .val() gives a list): iterating
+ *  an object threw, and the restore stopped on a ledger it could have applied.
+ *  A value that is present and is NEITHER throws, naming the erasures key and
+ *  the field but never the value: such a record names somebody nobody can
+ *  tell, and the restore stops before writing rather than restore them.
+ *  An entry of the list that is not a record (a hole, a string) is kept, so
+ *  applySuppression() counts it and lists it as not applicable, as it always
+ *  did; it is never dropped without a word. */
 function collectRecords(node) {
   const out = [];
   const entries = asKeyed(node) || {};
   for (const id of Object.keys(entries)) {
     const entry = entries[id];
     if (!entry || typeof entry !== "object") continue;
-    for (const rec of Object.values(asKeyed(entry.records) || {})) out.push(rec);
+    const recs = entry.records;
+    if (recs === undefined || recs === null) continue;
+    if (!isList(recs)) {
+      throw new Error(`erasures/${id}: \`records\` is neither a list nor a map (malformed ledger)`);
+    }
+    const keys = Array.isArray(recs) ? Array.from(recs.keys(), String) : Object.keys(recs);
+    for (const k of keys) {
+      const rec = recs[k];
+      if (rec && typeof rec === "object") {
+        for (const field of ["clientIds", "stableIds"]) {
+          const v = rec[field];
+          if (v !== undefined && v !== null && !isList(v)) {
+            throw new Error(`erasures/${id}: the record at records/${k} has a \`${field}\` that is neither ` +
+                            "a list nor a map (malformed ledger)");
+          }
+        }
+      }
+      out.push(rec);
+    }
   }
   return out;
 }

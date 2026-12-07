@@ -33,7 +33,7 @@ const { applySuppression } = require("../scripts/lib/suppression");
 const { planRectification } = require("../scripts/lib/data-rights");
 const { applyConsentRecords } = require("../scripts/lib/consent-record");
 const { asKeyed } = require("../scripts/lib/keyed");
-const { asArraysEverywhere, holdsArray } = require("./fixtures/rtdb-shape");
+const { asRtdbWould, asArraysEverywhere, holdsArray } = require("./fixtures/rtdb-shape");
 const { runOpsScript, at } = require("./fixtures/run-ops-script");
 
 const NOW = Date.UTC(2026, 11, 7, 12);
@@ -44,23 +44,14 @@ const YES0 = Object.assign({}, YES, { transcript: false });
 
 /* What `.val()` returns for a tree, by the SDK's own rule (see the header):
    an array when every key is an integer and the largest is below twice their
-   number. Missing indices are holes. tests/fixtures/rtdb-shape.js asRtdbWould
-   uses `max + 1 < 2n`, one short of the SDK (a lone key "1" is an array to
-   the SDK, an object to it), so this file carries the exact rule. */
-const INTEGER_KEY = /^(0|[1-9]\d*)$/;
-function asFirebaseVal(tree) {
-  if (Array.isArray(tree)) return tree.map(asFirebaseVal);
-  if (!tree || typeof tree !== "object") return tree;
-  const out = {};
-  for (const k of Object.keys(tree)) out[k] = asFirebaseVal(tree[k]);
-  const keys = Object.keys(out);
-  if (!keys.length || !keys.every((k) => INTEGER_KEY.test(k))) return out;
-  const max = Math.max(...keys.map(Number));
-  if (!(max < 2 * keys.length)) return out;
-  const arr = [];
-  for (const k of keys) arr[Number(k)] = out[k];
-  return arr;
-}
+   number, holes where a key is missing (tests/fixtures/rtdb-shape.js). */
+const asFirebaseVal = asRtdbWould;
+test("asRtdbWould is the SDK's rule exactly (max < 2n): {1} and {0, 3} are arrays, {0, 4} and {2} are not", () => {
+  assert.ok(Array.isArray(asRtdbWould({ 1: "x" })));
+  assert.ok(Array.isArray(asRtdbWould({ 0: "a", 3: "b" })));
+  assert.ok(!Array.isArray(asRtdbWould({ 0: "a", 4: "b" })));
+  assert.ok(!Array.isArray(asRtdbWould({ 2: "x" })));
+});
 
 /* Arrays read as the keyed maps they are, nulls dropped: two trees that the
    database would store identically compare equal. */
@@ -445,4 +436,79 @@ test("PROPERTY: the plan does not depend on whether integer-keyed nodes arrive a
     }
   }
   assert.ok(compared > 40, "too few comparisons: " + compared);
+});
+
+// ============================================== review round 1 additions
+
+const SDK = { FAKE_RTDB_SDK_SHAPE: "1" };
+
+test("a null-valued key is absent, the same in object and array form (RTDB stores no nulls)", () => {
+  const obj = { pool: { 0: { name: "a" }, 3: null }, clientMapping: { 0: "u0", 3: null }, poll: { 3: null } };
+  const arr = { pool: [{ name: "a" }, null, null, null], clientMapping: ["u0", null, null, null], poll: [null, null, null, null] };
+  for (const s of [obj, arr]) {
+    assert.deepStrictEqual(resolveIdentity(s, { clientId: "3" }), { uid: null, clientIds: [], stableIds: [] });
+    assert.deepStrictEqual(planSessionErasure(s, { uid: null, clientIds: ["3"], stableIds: [] }),
+      { deletes: [], ambiguous: [] });
+    assert.strictEqual(planLeftoverClientId(s, "3", { consentRecord: false }), null);
+  }
+  assert.deepStrictEqual(asKeyed({ a: 1, b: null, c: undefined }), { a: 1 });
+  const same = { a: 1 };
+  assert.strictEqual(asKeyed(same), same, "an object with no null entry is read as itself");
+});
+
+test("REAL erase-participant --dismiss: a chat turn under an array-shaped roomChatAuthors room is a trace (hasTraceIn)", () => {
+  const tree = {
+    sessions: { "LIVE-1": { created: { at: NOW - 5 * DAY }, pool: { cB: { name: "B" } }, clientMapping: { cB: "uB" } } },
+    withdrawals: { "LIVE-1": { u9: { erasure: true, research: false, at: NOW - DAY } } },
+    roomChat: { "LIVE-1": { r1: [{ role: "user", content: "hi", at: 1 }] } },
+    roomChatAuthors: { "LIVE-1": { r1: ["u9"] } },
+    ops: { purgedMarkersBackfilledAt: NOW - 30 * DAY },
+  };
+  const r = runOpsScript("erase-participant.js", { tree, now: NOW,
+    args: ["--uid", "u9", "--session", "LIVE-1", "--dismiss", "--reason", "x"], env: { ERASE_CONFIRM: "1" } });
+  assert.strictEqual(r.code, 2, "the request was dismissed although the person spoke in the room:\n" + r.out);
+  assert.match(r.out, /REFUSED/);
+  assert.deepStrictEqual(r.writes, []);
+  assert.deepStrictEqual(at(r.tree, "withdrawals/LIVE-1/u9"), tree.withdrawals["LIVE-1"].u9);
+});
+
+test("REAL erase-participant, SDK-shaped reads: an object-written integer-keyed session is read back as arrays and erased", () => {
+  /* The tree is written as keyed objects; the fake hands back what .val() would. */
+  const tree = liveIntTree();
+  tree.sessions["LIVE-1"] = intSession();
+  tree.consents["LIVE-1"] = { 0: YES0, 1: YES, 2: YES };
+  const r = runOpsScript("erase-participant.js", { tree, now: NOW,
+    args: ["--uid", "u1", "--session", "LIVE-1"], env: Object.assign({ ERASE_CONFIRM: "1" }, SDK) });
+  assert.strictEqual(r.code, 0, r.out);
+  const paths = r.writes[0].paths;
+  for (const rel of plan(intSession(), { uid: "u1" }).deletes) assert.ok(paths.includes("sessions/LIVE-1/" + rel), rel);
+  assert.ok(paths.includes("consents/LIVE-1/1") && !paths.includes("consents/LIVE-1/0"));
+  assert.deepStrictEqual(at(r.tree, "sessions/LIVE-1/pool/0"), { name: "Ann", room: "0" });
+});
+
+test("REAL restore then erase, SDK-shaped reads: a shape that appears only after the restore's write is erased by the next run", () => {
+  withDir((dir) => {
+    /* A snapshot keyed by "c…" ids plus integer ids: the pool is an object in
+       the archive, but after the erasure strips cX the restored pool is all
+       integers, and the next read returns it as an array. */
+    const file = snapshotFile(dir, { "LIVE-1": {
+      created: { at: NOW - 10 * DAY },
+      pool: { 0: { name: "Ann" }, 1: { name: "Ben" }, cX: { name: "Xan" } },
+      clientMapping: { 0: "u0", 1: "u1", cX: "uX" },
+      rooms: { r1: { presence: { 0: 1, 1: 1, cX: 1 } } },
+    } });
+    const erasures = { e0: { records: [{ locationKey: "LIVE-1", uid: "uX" }] } };
+    const restored = runOpsScript("restore-sessions.js", { tree: { erasures }, now: NOW,
+      args: ["--file", file], env: Object.assign({ RESTORE_CONFIRM: "1" }, SDK) });
+    assert.strictEqual(restored.code, 0, restored.out);
+    assert.strictEqual(at(restored.tree, "sessions/LIVE-1/pool/cX"), null);
+    const r = runOpsScript("erase-participant.js", { tree: restored.tree, now: NOW,
+      args: ["--uid", "u1", "--session", "LIVE-1"], env: Object.assign({ ERASE_CONFIRM: "1" }, SDK) });
+    assert.strictEqual(r.code, 0, r.out);
+    for (const p of ["sessions/LIVE-1/pool/1", "sessions/LIVE-1/clientMapping/1", "sessions/LIVE-1/rooms/r1/presence/1"]) {
+      assert.ok(r.writes[0].paths.includes(p), p + "\n" + r.out);
+      assert.strictEqual(at(r.tree, p), null);
+    }
+    assert.deepStrictEqual(at(r.tree, "sessions/LIVE-1/pool/0"), { name: "Ann" });
+  });
 });
