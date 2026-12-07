@@ -33,7 +33,7 @@ const { applySuppression } = require("../scripts/lib/suppression");
 const { planRectification } = require("../scripts/lib/data-rights");
 const { applyConsentRecords } = require("../scripts/lib/consent-record");
 const { asKeyed } = require("../scripts/lib/keyed");
-const { asRtdbWould, asArraysEverywhere, holdsArray } = require("./fixtures/rtdb-shape");
+const { asRtdbWould, asArraysEverywhere, holdsArray, INTEGER_KEY } = require("./fixtures/rtdb-shape");
 const { runOpsScript, at } = require("./fixtures/run-ops-script");
 
 const NOW = Date.UTC(2026, 11, 7, 12);
@@ -46,11 +46,38 @@ const YES0 = Object.assign({}, YES, { transcript: false });
    an array when every key is an integer and the largest is below twice their
    number, holes where a key is missing (tests/fixtures/rtdb-shape.js). */
 const asFirebaseVal = asRtdbWould;
-test("asRtdbWould is the SDK's rule exactly (max < 2n): {1} and {0, 3} are arrays, {0, 4} and {2} are not", () => {
+test("asRtdbWould uses val()'s array condition (max < 2n; keys pinned below): {1} and {0, 3} are arrays, {0, 4} and {2} are not", () => {
   assert.ok(Array.isArray(asRtdbWould({ 1: "x" })));
   assert.ok(Array.isArray(asRtdbWould({ 0: "a", 3: "b" })));
   assert.ok(!Array.isArray(asRtdbWould({ 0: "a", 4: "b" })));
   assert.ok(!Array.isArray(asRtdbWould({ 2: "x" })));
+});
+
+/* "Exactly" is checked against the SDK the Admin scripts load, not asserted.
+   ChildrenNode.val() treats a key as an integer only if it matches
+   /^(0|[1-9]\d*)$/: no leading zero, no sign, and NO int32 bound (that bound
+   is tryParseInt's, which orders keys and plays no part in val()). So every
+   key of an array .val() returns is the canonical decimal of its index:
+   String(i) IS the database key, and asKeyed() can never rename "01" to "1". */
+test("asRtdbWould follows the installed @firebase/database's val() rule; leading zeros and signs never make an array", () => {
+  const sdkFile = require.resolve("@firebase/database",
+    { paths: [path.dirname(require.resolve("@firebase/database-compat"))] });
+  const src = fs.readFileSync(sdkFile, "utf8");
+  const val = src.slice(src.indexOf("    val(exportFormat) {"), src.indexOf("convert to array"));
+  assert.match(val, /ChildrenNode\.INTEGER_REGEXP_\.test\(key\)/, "val() no longer tests keys this way: re-read it");
+  assert.match(val, /!exportFormat && allIntegerKeys && maxKey < 2 \* numKeys/, "val()'s array condition changed");
+  const m = src.match(/ChildrenNode\.INTEGER_REGEXP_ = (\/[^;]*\/);/);
+  assert.ok(m, "ChildrenNode.INTEGER_REGEXP_ not found");
+  assert.strictEqual(m[1], String(INTEGER_KEY), "the fixture's integer-key test differs from the SDK's");
+  for (const tree of [{ "01": "a", 0: "b" }, { "-1": "a", 0: "b" }, { "00": "a" }, { "0": "a", "1.0": "b" }]) {
+    assert.ok(!Array.isArray(asRtdbWould(tree)), JSON.stringify(tree));
+  }
+  /* Beyond int32 is still an integer to val(); only the 2n test keeps it a map. */
+  assert.ok(!Array.isArray(asRtdbWould({ 0: "a", 2147483648: "b" })));
+  for (const tree of [{ 0: "a", 1: "b", 3: "c" }, { 1: "x" }]) {
+    const arr = asRtdbWould(tree);
+    assert.deepStrictEqual(Object.keys(asKeyed(arr)).sort(), Object.keys(tree).sort(), "a key was renamed");
+  }
 });
 
 /* Arrays read as the keyed maps they are, nulls dropped: two trees that the

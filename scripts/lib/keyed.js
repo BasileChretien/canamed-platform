@@ -23,6 +23,12 @@
  * A null entry is absent in either form: the database stores no nulls (a null
  * write is a delete), so `{3: null}` in a JSON file and a null slot in an
  * array say the same thing, and neither is a participant.
+ * THE INDEX STRING IS THE DATABASE KEY. val() makes an array only when every
+ * key matches /^(0|[1-9]\d*)$/ (ChildrenNode.INTEGER_REGEXP_: no leading zero,
+ * no sign), so String(i) is exactly the key the database holds; a node with a
+ * key such as "01" or "-1" comes back as a plain object, keys untouched. A
+ * path built from the result therefore never names a different node than the
+ * one read (pinned by tests/erasure-array-nodes.test.js).
  * Look keys up in the result with hasOwnProperty, never on the array itself:
  * "length" is an own property of every array, and a lookup through the
  * prototype chain finds "toString" in every object.
