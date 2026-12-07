@@ -977,7 +977,28 @@ test("RESTORE: a purged-session record with no uid does not use an id bound to a
                 reason: "erasure request", requestAt: 0, sessionPurged: true };
   const { payload, applied } = applySuppression(archiveOf(sessionAsArchived()), [rec]);
   assert.deepStrictEqual(payload.sessions["GONE-1"].members, { uidA: true, uidB: true });
-  assert.deepStrictEqual(applied[0].notUsed, [{ kind: "clientId", id: "c3", claimed: false }]);
+  assert.deepStrictEqual(applied[0].notUsed, [{ kind: "clientId", id: "c3", claimed: false, noUid: true }]);
+
+  /* And the restore does not call that account a bystander. */
+  const fs = require("node:fs");
+  const os = require("node:os");
+  const path = require("node:path");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "canamed-restore-nouid-"));
+  try {
+    const file = path.join(dir, "snapshot.json");
+    fs.writeFileSync(file, JSON.stringify(Object.assign(archiveOf(sessionAsArchived()),
+      { databaseUrl: "https://fake-rtdb.example.test" })));
+    const tree = purgedTree();
+    tree.erasures = { e0: { at: rec.at, records: [rec] } };
+    const r = runOpsScript("restore-sessions.js", {
+      tree, now: NOW, args: ["--file", file], env: { RESTORE_CONFIRM: "1" },
+    });
+    assert.strictEqual(r.code, 0, r.out);
+    assert.match(r.out, /NOT USED — client id c3: .*names no account.*MAY BE THE ERASED PERSON'S/);
+    assert.doesNotMatch(r.out, /typed beside the uid|restored untouched/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test("REAL restore: an id left out on a waiting-list row's claim is said to be possibly the erased person's", () => {

@@ -243,7 +243,11 @@ function applySuppression(payload, records) {
       const accounts = seedAccounts(sessions[key], { [flag]: id });
       const account = accounts[flag];
       if (account === null || account === rec.uid) return true;
-      notUsed.push({ kind: flag, id, claimed: flag === "clientId" && accounts.claimed });
+      const entry = { kind: flag, id, claimed: flag === "clientId" && accounts.claimed };
+      /* No uid in the record: nothing says the bound account is NOT the
+         erased person's. Said differently by the restore. */
+      if (!rec.uid) entry.noUid = true;
+      notUsed.push(entry);
       return false;
     };
     const recClientIds = typedClientIds.filter((id) => mine("clientId", id));
