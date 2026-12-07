@@ -237,7 +237,7 @@ test("planLeftoverClientId: an integer client id with no pool row and no mapping
   });
   assert.ok(Array.isArray(s.poll) && Array.isArray(s.rooms.r1.presence));
   assert.deepStrictEqual(planLeftoverClientId(s, "3", { consentRecord: true }),
-    { clientId: "3", sessionDeletes: ["poll/3", "rooms/r1/presence/3"], consentRecord: true });
+    { clientId: "3", sessionDeletes: ["poll/3", "rooms/r1/presence/3"], consentRecord: true, kept: [] });
   assert.strictEqual(planLeftoverClientId(s, "1", { consentRecord: true }), null, "a resolving id is not a leftover");
 });
 
