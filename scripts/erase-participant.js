@@ -124,6 +124,9 @@
  *         record names (not deleted). That is the only exit code this
  *         leftover handling adds: a --client-id that resolves nowhere without
  *         --session prints a NOT CHECKED note and exits as it always did.
+ *         With --session it can follow real work: `--uid U --client-id C
+ *         --session S` erases U's data in S and still exits 3 when a
+ *         leftover under C was refused (before, C was ignored and it was 0).
  */
 
 "use strict";
@@ -517,12 +520,14 @@ function printRefusedLeftovers(refused) {
     console.log(`NOT ACTED ON — ${l.session}: ${l.paths.length} path(s) under client id ${l.clientId}, ` +
                 "which has no pool row and no mapping in this session:");
     printLeftoverPaths(l);
-    console.log("  No erasure record names this client id under this session; this tool " +
-                "does not delete under an id that was never erased. Nothing was deleted " +
-                "under it. Only a record whose client ids were resolved inside the " +
-                "session counts: a record written for a purged session does not count " +
+    console.log("  No erasure record that counts names this client id under this session; " +
+                "this tool does not delete under an id it cannot show was erased. Nothing " +
+                "was deleted under it. Only a record whose client ids were resolved inside " +
+                "the session counts: a record written for a purged session does not count " +
                 "(its client ids were typed, not resolved). If it was erased, check the " +
-                "id and the session; if it was not, this is not a leftover of an erasure.");
+                "id and the session; if it was not, this is not a leftover of an erasure. " +
+                "If only a purged-session record names it, this tool will never delete " +
+                "these paths: check them and delete them by hand.");
     console.log("");
   }
 }

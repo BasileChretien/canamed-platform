@@ -77,9 +77,13 @@ function resolveIdentity(session, seed) {
   const clientMapping = isObj(s.clientMapping) ? s.clientMapping : {};
   const stableMapping = isObj(s.stableIdMapping) ? s.stableIdMapping : {};
 
+  /* Own keys only: `in` and a bare lookup read the prototype chain, so an id
+     such as "toString" would resolve in a session that does not hold it. */
+  const own = (node, key) => isObj(node) && Object.prototype.hasOwnProperty.call(node, key);
+
   let uid = seed.uid || null;
-  if (!uid && seed.clientId) uid = clientMapping[seed.clientId] || null;
-  if (!uid && seed.stableId) uid = stableMapping[seed.stableId] || null;
+  if (!uid && seed.clientId && own(clientMapping, seed.clientId)) uid = clientMapping[seed.clientId] || null;
+  if (!uid && seed.stableId && own(stableMapping, seed.stableId)) uid = stableMapping[seed.stableId] || null;
 
   const clientIds = new Set();
   const stableIds = new Set();
@@ -88,11 +92,10 @@ function resolveIdentity(session, seed) {
      exists yet — the join chain writes `pool` before `clientMapping`, so a
      participant who dropped out mid-join has the former and not the latter.
      Erasing only what is mapped would leave exactly those rows behind. */
-  if (seed.clientId && (s.pool && seed.clientId in s.pool ||
-                        seed.clientId in clientMapping)) {
+  if (seed.clientId && (own(s.pool, seed.clientId) || own(clientMapping, seed.clientId))) {
     clientIds.add(seed.clientId);
   }
-  if (seed.stableId && seed.stableId in stableMapping) {
+  if (seed.stableId && own(stableMapping, seed.stableId)) {
     stableIds.add(seed.stableId);
   }
 

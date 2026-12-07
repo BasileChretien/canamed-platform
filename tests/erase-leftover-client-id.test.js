@@ -199,8 +199,8 @@ test("no erasure record names the id: nothing is deleted, the run says why, exit
     assert.strictEqual(r.code, 3, r.out);
     assert.deepStrictEqual(r.tree, before);
     assert.deepStrictEqual(r.writes, []);
-    assert.match(r.out, /No erasure record names this client id under this session/);
-    assert.match(r.out, /does not delete under an id that was never erased/);
+    assert.match(r.out, /No erasure record that counts names this client id under this session/);
+    assert.match(r.out, /does not delete under an id it cannot show was erased/);
     assert.doesNotMatch(r.out, /after it was erased/);
     assert.doesNotMatch(r.out, /ERASED/);
     assert.ok(!r.out.includes(SECRET));
@@ -360,7 +360,7 @@ for (const prior of [false, true]) {
       assert.strictEqual(r.code, 3, r.out);
       assert.deepStrictEqual(at(r.tree, "sessions/GONE-1/poll"), { cX: { q1: "a" } },
         "an uncovered leftover was deleted");
-      assert.match(r.out, /never erased/);
+      assert.match(r.out, /cannot show was erased/);
       /* The same command again. The first run wrote a purged-session record
          carrying cX — copied from the command line, never resolved in a
          session — so it must not count as proof that cX was erased. */
@@ -434,7 +434,7 @@ test("a dry run with ordinary uid work and a refused leftover: the plan, the ref
 
 test("--client-id alone, resolving nowhere: not looked for, said — and the exit code it always had (0)", () => {
   /* Before this change the invocation answered "Nothing to erase", exit 0.
-     The exit code of an invocation that existed is not changed; the note is
+     The exit code of an invocation WITHOUT --session is not changed; the note is
      what keeps it from being silent. */
   const before = leftoverTree();
   const r = erase(before, ["--client-id", "cGone"], LIVE);
