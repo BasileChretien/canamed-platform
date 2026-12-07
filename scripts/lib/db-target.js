@@ -4,6 +4,8 @@
  *
  * PRODUCTION is the default and is unchanged: FIREBASE_DATABASE_URL or the
  * built-in URL, and the service account / application default credentials.
+ * A FIREBASE_DATABASE_URL that does not parse as an https URL is refused,
+ * and never echoed (it can carry a token); the target line names the host only.
  *
  * THE EMULATOR branch can only be reached by setting
  * FIREBASE_DATABASE_EMULATOR_HOST, the variable firebase-admin itself honours
@@ -40,7 +42,12 @@ function dbTarget(env, productionUrl) {
       throw new Error("refusing to run: FIREBASE_DATABASE_EMULATOR_NS is set but FIREBASE_DATABASE_EMULATOR_HOST is not " +
         "(set both for the emulator, neither for production)");
     }
-    return { databaseURL: env.FIREBASE_DATABASE_URL || productionUrl, emulator: null };
+    const databaseURL = env.FIREBASE_DATABASE_URL || productionUrl;
+    if (!hostOf(databaseURL, "https:")) {
+      /* Never echoed: a URL can carry a token (?auth=...). */
+      throw new Error("refusing to run: FIREBASE_DATABASE_URL is not a valid https URL (not shown)");
+    }
+    return { databaseURL, emulator: null };
   }
   if (!LOOPBACK_HOST.test(host)) {
     throw new Error("FIREBASE_DATABASE_EMULATOR_HOST must be a loopback host:port, got: " + host);
@@ -62,7 +69,17 @@ function dbTarget(env, productionUrl) {
    production line names the database host only (no credential, no path). */
 function describeTarget(target) {
   if (target.emulator) return "TARGET: LOCAL EMULATOR " + target.emulator.host + " ns=" + target.emulator.ns + " -- not production";
-  return "TARGET: production database " + new URL(target.databaseURL).host;
+  return "TARGET: production database " + (hostOf(target.databaseURL) || "(unreadable URL)");
+}
+
+/* The host of a URL (no credentials, path or query), or "" when it does not
+   parse, has no host or, given `protocol`, uses another one. Never throws:
+   URL's own error carries the input. */
+function hostOf(url, protocol) {
+  let u;
+  try { u = new URL(String(url)); } catch (_) { return ""; }
+  if (protocol && u.protocol !== protocol) return "";
+  return u.host;
 }
 
 /* The emulator accepts "owner" as an admin token; production rejects it. */

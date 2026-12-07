@@ -41,6 +41,39 @@ test("round 4 — the target line: the emulator unmistakable, production with it
     "TARGET: production database other.example");
 });
 
+test("round 5 — a production URL that does not parse, or is not https, is refused without echoing it", () => {
+  const secret = "auth=SECRET-TOKEN-123";
+  for (const url of ["canamed.example/x?" + secret, "http://canamed.example/?" + secret, "https://?" + secret]) {
+    let err;
+    try { dbTarget({ FIREBASE_DATABASE_URL: url }, PROD); } catch (e) { err = e; }
+    assert.ok(err, url + " was accepted");
+    assert.match(err.message, /refusing to run: FIREBASE_DATABASE_URL/, url);
+    assert.ok(!err.message.includes("SECRET") && !err.message.includes("canamed.example"), "the message echoes the URL: " + err.message);
+    assert.ok(!String(err.stack).includes("SECRET"), "the stack echoes the URL");
+    assert.ok(!("input" in err), "the error carries the input");
+  }
+  /* The target line itself never throws, and names the host only. */
+  assert.strictEqual(describeTarget({ databaseURL: "https://u:p@db.example/x?" + secret, emulator: null }),
+    "TARGET: production database db.example");
+  assert.strictEqual(describeTarget({ databaseURL: "not a url ?" + secret, emulator: null }), "TARGET: production database (unreadable URL)");
+});
+
+test("round 5 — both scripts, run with an unparsable FIREBASE_DATABASE_URL: exit 2, and the URL is not printed", () => {
+  /* Refused in dbTarget(), before any credential, app or read. */
+  const { spawnSync } = require("node:child_process");
+  const env = {};
+  for (const k of ["PATH", "Path", "SYSTEMROOT", "SystemRoot", "TEMP", "TMP", "HOME", "USERPROFILE"]) if (process.env[k]) env[k] = process.env[k];
+  env.FIREBASE_DATABASE_URL = "canamed.example/x?auth=SECRET-TOKEN-123";
+  for (const f of ["move-pool-consent.js", "lock-unbound-client-ids.js"]) {
+    const r = spawnSync(process.execPath, [path.join(__dirname, "..", "scripts", "ops", f)], { env, encoding: "utf8", timeout: 30000 });
+    assert.strictEqual(r.status, 2, f + ": " + r.stdout + r.stderr);
+    assert.ok(!(r.stdout + r.stderr).includes("SECRET"), f + " printed the URL's query: " + r.stdout + r.stderr);
+    assert.ok(!(r.stdout + r.stderr).includes("canamed.example"), f + " printed the URL: " + r.stdout + r.stderr);
+    assert.match(r.stderr, /refusing to run: FIREBASE_DATABASE_URL/, f);
+    assert.strictEqual(r.stdout, "", f + " printed a target or counts");
+  }
+});
+
 test("round 4 — both scripts print the target line first, before anything is read", () => {
   for (const f of ["move-pool-consent.js", "lock-unbound-client-ids.js"]) {
     const src = fs.readFileSync(path.join(__dirname, "..", "scripts", "ops", f), "utf8").replace(/\r\n/g, "\n");

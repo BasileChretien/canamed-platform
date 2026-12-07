@@ -61,13 +61,21 @@
  *      each lock is its own transaction, and a lock is never wrong to keep)
  *   2  refused before anything was read: an unknown argument, or the
  *      database target (scripts/lib/db-target.js: an emulator variable set
- *      without the other, a non-loopback emulator host, or the emulator
- *      combined with a production credential or URL)
+ *      without the other, a non-loopback emulator host, the emulator
+ *      combined with a production credential or URL, or a
+ *      FIREBASE_DATABASE_URL that is not a valid https URL; never echoed)
  */
 
 "use strict";
 
 const { LOCKED_CLIENT_MAPPING } = require("../lib/locked-mapping");
+
+/* The lock's update: an empty mapping -> the lock; the lock itself -> kept
+   (the SDK re-runs an update after a commit whose acknowledgement was lost,
+   with the committed value: the lock is still this run's, counted locked);
+   anything else (bound meanwhile) -> abort. The SDK calls it first with its
+   cached null, which reaches the server. */
+const lockUpdate = (cur) => (cur === null || cur === LOCKED_CLIENT_MAPPING ? LOCKED_CLIENT_MAPPING : undefined);
 const {
   readSessionLocationsShallow, shallowKeysOf, encodeRestPath, safeLabel,
   makeRestShallowReader, makeRestValueReader,
@@ -201,7 +209,7 @@ async function main() {
       locations: () => readSessionLocationsShallow(where),
       io,
       lock: (loc, cid) => db.ref(loc.path + "/clientMapping/" + cid)
-        .transaction((cur) => (cur === null ? LOCKED_CLIENT_MAPPING : undefined))
+        .transaction(lockUpdate)
         .then((r) => r.committed),
     });
   } catch (e) {
@@ -213,4 +221,4 @@ async function main() {
 
 if (require.main === module) main();
 
-module.exports = { planLocks, answerCids, readSession, run, parseArgs };
+module.exports = { planLocks, answerCids, readSession, run, parseArgs, lockUpdate };

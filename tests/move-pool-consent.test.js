@@ -35,7 +35,7 @@ const assert = require("node:assert");
 const fs = require("node:fs");
 const path = require("node:path");
 
-const { planMove, isMovable, run, parseArgs } = require("../scripts/ops/move-pool-consent");
+const { planMove, isMovable, run, parseArgs, updates: moveUpdates } = require("../scripts/ops/move-pool-consent");
 const { effectiveConsent } = require("../docs/Third_session/PBL_platform/lib.js");
 
 const YES = { workshop: true, research: true, transcript: true, verification: true, version: "PIS-v13-2026-12", at: 100 };
@@ -161,6 +161,18 @@ function fakeDb(tree, opts) {
     put(p, next);
     db.ops.push([next === null ? "remove" : "write", p]);
     if (o.tamper && next !== null) o.tamper(p, put);
+    /* Review round 5: the commit reached the server but its acknowledgement
+       was lost on a dropped connection; the SDK sends it again on reconnect,
+       the server answers that its value has moved on, and update() runs once
+       more with the server's value, which is now what was committed. */
+    if (o.rerunAfterCommit && o.rerunAfterCommit(p)) {
+      const after = get(p) === undefined ? null : clone(get(p));
+      const again = update(after);
+      db.ops.push(["rerun", p]);
+      if (again === undefined) return { committed: false, value: after };
+      put(p, again);
+      return { committed: true, value: again };
+    }
     return { committed: true, value: next };
   };
   return db;
@@ -563,6 +575,109 @@ test("round 4 — a second run after a first that stopped between the node write
   assert.deepStrictEqual([second.moved, second.failed, second.gone], [4, 0, 0]);
   assert.deepStrictEqual(db.tree.consents.OPEN01.cA, YES, "the first run's record was taken back");
   assert.ok(!("consent" in db.tree.sessions.OPEN01.pool.cA));
+});
+
+/* Review round 5: a transaction whose commit reached the server but whose
+   acknowledgement was lost is run once more with the committed value
+   (fakeDb's rerunAfterCommit). Its own removal then looks like "already
+   gone"; "gone meanwhile" is decided only from the ROW, which this script
+   never removes. */
+test("round 5 — the removal re-run after its lost acknowledgement: the record stays at its node, counted moved", async () => {
+  const db = fakeDb(tree(), { rerunAfterCommit: (p) => p === "sessions/OPEN01/pool/cA/consent" });
+  const lines = [];
+  const out = await run({ apply: true }, deps(db, lines));
+  assert.deepStrictEqual(db.tree.consents.OPEN01.cA, YES, "the record of a participant who neither left nor was erased was deleted");
+  assert.strictEqual(out.gone, 0);
+  assert.deepStrictEqual([out.moved, out.failed], [4, 0]);
+  assert.ok(!("consent" in db.tree.sessions.OPEN01.pool.cA));
+  assert.ok(!db.ops.some((x) => x[0] === "read" && x[1] === "sessions/OPEN01/pool/cA"), "the row was read (only its keys may be)");
+});
+
+test("round 5 — every transaction of a whole run re-run after its commit: the same result as without", async () => {
+  const plain = fakeDb(tree());
+  const outPlain = await run({ apply: true }, deps(plain, []));
+  const db = fakeDb(tree(), { rerunAfterCommit: () => true });
+  const out = await run({ apply: true }, deps(db, []));
+  assert.deepStrictEqual(out, outPlain);
+  assert.deepStrictEqual(db.tree, plain.tree);
+  assert.ok(db.ops.filter((x) => x[0] === "rerun").length >= 8, "the reruns did not happen");
+});
+
+test("round 5 — the node write re-run after its commit, then the row erased: the record this run wrote is still taken back", async () => {
+  /* cA: the node was empty before this run's write; the rerun saw the
+     committed copy. That is not a record the node held before. */
+  const db = fakeDb(tree(), { rerunAfterCommit: (p) => p === "consents/OPEN01/cA" });
+  onFirst(db, "sessions/OPEN01/pool/cA/consent", erase(db, "OPEN01", "cA", false));
+  const out = await run({ apply: true }, deps(db, []));
+  assert.ok(!("cA" in db.tree.consents.OPEN01), "the record written for an erased row was left behind");
+  assert.deepStrictEqual([out.moved, out.failed, out.gone], [3, 0, 1]);
+});
+
+test("round 5 — a node that held a record before the run, its write re-run, then the row gone: never removed", async () => {
+  const db = fakeDb(tree(), { rerunAfterCommit: (p) => p === "consents/OPEN01/cB" });
+  onFirst(db, "sessions/OPEN01/pool/cB/consent", erase(db, "OPEN01", "cB", false));
+  const lines = [];
+  const out = await run({ apply: true }, deps(db, lines));
+  assert.deepStrictEqual(db.tree.consents.OPEN01.cB, effectiveConsent(NO, YES), "a pre-existing record was removed");
+  assert.strictEqual(out.gone, 1);
+  /* The summary says what is true here: the node keeps its record, with this
+     run's merge in it. */
+  const summary = lines.find((l) => /gone meanwhile: 1/.test(l)) || "";
+  assert.doesNotMatch(summary, /no record left at its node/, summary);
+  assert.match(summary, /a node that held a record before keeps it, with this run's merge/, summary);
+});
+
+test("round 5 — a node that held exactly the pool copy before the run is never removed, even after a rerun", async () => {
+  /* The node held the copy itself before the run ("already at its node");
+     a rerun then sees the same value as a fresh write would: ambiguous, so
+     the record is kept. */
+  const t = tree();
+  t.consents.OPEN01.cA = clone(YES);
+  const db = fakeDb(t, { rerunAfterCommit: (p) => p === "consents/OPEN01/cA" });
+  onFirst(db, "sessions/OPEN01/pool/cA/consent", erase(db, "OPEN01", "cA", false));
+  const out = await run({ apply: true }, deps(db, []));
+  assert.deepStrictEqual(db.tree.consents.OPEN01.cA, YES, "a record the node held before the run was removed");
+  assert.strictEqual(out.gone, 1);
+});
+
+test("round 5 — the row is back by the time of the take-back (its owner rejoined): the record is put back, counted moved", async () => {
+  /* The row went after the copy was read; the check finds it absent; then
+     the owner's tab resumes, writing its row and the same record again,
+     before the take-back. The take-back removes it (it is exactly what this
+     run wrote); the row is checked again and the record goes back. */
+  const db = fakeDb(tree());
+  onFirst(db, "sessions/OPEN01/pool/cA/consent", erase(db, "OPEN01", "cA", false));
+  const realTx = db.transaction;
+  let nodeTx = 0;
+  db.transaction = async (p, update) => {
+    if (p === "consents/OPEN01/cA" && ++nodeTx === 2) {
+      db.tree.sessions.OPEN01.pool.cA = row("Ann");
+      db.tree.consents.OPEN01.cA = clone(YES);
+    }
+    return realTx(p, update);
+  };
+  const out = await run({ apply: true }, deps(db, []));
+  assert.deepStrictEqual(db.tree.consents.OPEN01.cA, YES, "a rejoined participant was left with no record");
+  assert.deepStrictEqual([out.moved, out.failed, out.gone], [4, 0, 0]);
+});
+
+test("round 5 — every update function is idempotent against its own committed result (rerun after commit)", () => {
+  const { writeNode, removeCopy, mergeBack, takeBack, restore, putBack } = moveUpdates;
+  const once = (f, cur) => { const v = f(cur); return v === undefined ? cur : v; };
+  const cases = [
+    ["writeNode, empty node", writeNode(NO), null],
+    ["writeNode, a record there", writeNode(NO), YES],
+    ["removeCopy", removeCopy(NO), NO],
+    ["mergeBack, a record there", mergeBack(NO), YES],
+    ["mergeBack, erased", mergeBack(NO), null],
+    ["takeBack", takeBack(NO), NO],
+    ["restore", restore(NO), null],
+    ["putBack", putBack(NO), row("Ann")],
+  ];
+  for (const [name, f, start] of cases) {
+    const committed = once(f, start);
+    assert.deepStrictEqual(f(committed), committed, name + ": the rerun changes or aborts what it committed");
+  }
 });
 
 test("a client id the database cannot hold as a key is skipped, not written", async () => {
