@@ -117,27 +117,39 @@ const UNRESOLVED_ACCOUNT_REASON =
    answer (the site offers delete on one's own answer only; a direct write is
    accepted), so an entry under a facilitator's id may hold a student's words.
 
-   WHO IS A FACILITATOR, as far as a session subtree shows it: the session's
-   creator (`creatorUid`), and any id with no waiting-list row (`pool/<cid>`):
-   a participant's join writes that row before anything else, a facilitator's
-   id never gets one. A co-facilitator's proof is outside the session
-   (adminSecrets), so this is the only sign of one here. It errs towards
-   reporting: a participant whose row was removed is read as a facilitator.
+   WHO IS A FACILITATOR. The session's creator (`creatorUid`), and every
+   account the caller names in `opts.facilitatorUids`: a co-facilitator's proof
+   is outside the session (adminSecrets/<session>/proof/<uid>), so only a
+   caller that reads the database can know one. The restore has only the
+   snapshot and names none: there, a co-facilitator is read as a participant.
+   NOT the waiting-list row: a participant's Leave removes theirs, and a
+   facilitator who first joined as a participant keeps one.
+
+   WHOSE ID IT IS. A client id bound (clientMapping) to an account that is not
+   a facilitator's is a participant's. An id bound to nobody is nobody's that
+   can be shown: the rules let only a facilitator write one into this log, and
+   an erasure unbinds the ids of the person it erases.
 
    So, for an entry whose `cid` is
-   - the participant's, a participant's id: DELETED, the text is theirs. If
-     the archive was pushed and the removal refused (deleteAnswer pushes
-     first), the answer is still live in the room, so no text is lost that the
-     room does not still hold;
-   - the participant's, a facilitator's id: REPORTED, never deleted. It may be
-     the only copy of a student's words;
+   - the erased person's, and they are a participant: DELETED, the text is
+     theirs. If the archive was pushed and the removal refused (deleteAnswer
+     pushes first), the answer is still live in the room, so no text is lost
+     that the room does not still hold;
+   - the erased person's, and they are a facilitator: REPORTED, never
+     deleted. It may be the only copy of a student's words;
+   - the erased person's, and no account resolved for them (an id seeded with
+     no binding, a leftover): REPORTED, never deleted;
    - someone else's, a participant's id: theirs. Not reported;
-   - someone else's facilitator id, or missing (older entries): REPORTED in
-     every room the participant left a trace in. It may hold their words. */
+   - someone else's, a facilitator's or unbound id, or missing (older
+     entries): REPORTED in every room the erased person left a trace in. It
+     may hold their words. */
 const DELETED_ANSWER_REASON = "deleted answer; its author is not recorded";
 const DELETED_BY_FACILITATOR_REASON =
-  "deleted answer archived under this id, which is a facilitator's (the session's creator, " +
-  "or an id with no waiting-list row): the text may be another participant's, so it is not deleted";
+  "deleted answer archived under this id, which is a facilitator's: the text may be " +
+  "another participant's, so it is not deleted";
+const DELETED_UNBOUND_REASON =
+  "deleted answer archived under this id, which no account is bound to: whose text it " +
+  "is cannot be shown, so it is not deleted";
 
 const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 const hasOwn = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
@@ -292,19 +304,23 @@ function planRoom(room, base, who, deletes, ambiguous) {
   }
 }
 
-/* Whether a client id is a participant's as far as the session shows it, and
-   not a facilitator's (see DELETED_ANSWER_REASON). */
-function participantId(s, cid) {
-  if (!has(s.pool, cid)) return false;
-  const account = child(s, `clientMapping/${cid}`);
-  return !(typeof s.creatorUid === "string" && s.creatorUid !== "" && account === s.creatorUid);
+/* The accounts that are facilitators of this session (DELETED_ANSWER_REASON). */
+function facilitatorsOf(s, opts) {
+  const out = new Set();
+  if (typeof s.creatorUid === "string" && s.creatorUid !== "") out.add(s.creatorUid);
+  for (const u of (opts && opts.facilitatorUids) || []) if (typeof u === "string" && u !== "") out.add(u);
+  return out;
 }
 
 /* One room's answersDeleted (the rule is at DELETED_ANSWER_REASON). Entries
-   under the participant's own ids are planned in every room; the others are
+   under the erased person's own ids are planned in every room; the others are
    reported only where `wasHere`. */
 function planDeletedAnswers(s, room, base, who, wasHere, deletes, ambiguous) {
-  const { cids, names } = who;
+  const { cids, names, uid, facilitators } = who;
+  const participantId = (cid) => {
+    const account = child(s, `clientMapping/${cid}`);
+    return typeof account === "string" && account !== "" && !facilitators.has(account);
+  };
   const map = keyed(room[ROOM_DELETED_ANSWERS]);
   for (const id of Object.keys(map)) {
     const e = map[id];
@@ -312,13 +328,14 @@ function planDeletedAnswers(s, room, base, who, wasHere, deletes, ambiguous) {
     const path = `${base}/${ROOM_DELETED_ANSWERS}/${id}`;
     const cid = typeof e.cid === "string" ? e.cid : null;
     if (cid !== null && cids.has(cid)) {
-      if (participantId(s, cid)) deletes.push(path);
-      else ambiguous.push({ path, reason: DELETED_BY_FACILITATOR_REASON });
+      if (!uid) ambiguous.push({ path, reason: DELETED_UNBOUND_REASON });
+      else if (facilitators.has(uid)) ambiguous.push({ path, reason: DELETED_BY_FACILITATOR_REASON });
+      else deletes.push(path);
     } else if (cid === null && typeof e.by === "string" && names.has(e.by)) {
       /* No id at all, and the participant's display name: reported in every
          room, as any name-only entry is. */
       ambiguous.push({ path, reason: NAME_ONLY_REASON, by: e.by });
-    } else if (wasHere && !(cid !== null && participantId(s, cid))) {
+    } else if (wasHere && !(cid !== null && participantId(cid))) {
       ambiguous.push({ path, reason: DELETED_ANSWER_REASON });
     }
   }
@@ -329,11 +346,13 @@ function planDeletedAnswers(s, room, base, who, wasHere, deletes, ambiguous) {
  *
  * @param {object} session the session subtree
  * @param {object} identity from resolveIdentity()
+ * @param {{facilitatorUids?: string[]}} [opts] accounts holding a facilitator
+ *   proof for this session, read by the caller (see DELETED_ANSWER_REASON)
  * @returns {{deletes: string[], ambiguous: object[]}}
  *   `deletes` are paths RELATIVE to the session root, deepest-last is not
  *   guaranteed — callers must not assume ordering.
  */
-function planSessionErasure(session, identity) {
+function planSessionErasure(session, identity, opts) {
   const s = keyed(session);
   const cids = new Set(identity.clientIds || []);
   const sids = new Set(identity.stableIds || []);
@@ -379,7 +398,7 @@ function planSessionErasure(session, identity) {
     }
   }
 
-  const who = { cids, sids, uid, names, unresolved };
+  const who = { cids, sids, uid, names, unresolved, facilitators: facilitatorsOf(s, opts) };
   const roomOfMine = uid ? child(s, `roomOf/${uid}`) : undefined;
   const rooms = keyed(s.rooms);
   for (const roomId of Object.keys(rooms)) {
@@ -426,19 +445,22 @@ function planSessionErasure(session, identity) {
  * @param {string} clientId a database key (no / . # $ [ ])
  * @param {{consentRecord: boolean}} outside whether `<consentsPath>/<cid>`
  *   exists (the caller reads it; this module does no I/O)
- * @returns {null | {clientId: string, sessionDeletes: string[], consentRecord: boolean}}
+ * @returns {null | {clientId: string, sessionDeletes: string[], consentRecord: boolean, kept: string[]}}
  *   null when the id still resolves (the ordinary plan owns it) or when
  *   nothing is left under it. `sessionDeletes` are relative to the session.
+ *   `kept`: deleted-answer records archived under the id, which are never
+ *   deleted here (nothing shows whose text they hold) and must be said.
  */
 function planLeftoverClientId(session, clientId, outside) {
   if (typeof clientId !== "string" || clientId === "" || /[/.#$\[\]]/.test(clientId)) {
     throw new Error("a client id is a database key: it must not be empty or contain / . # $ [ ]");
   }
   if (resolveIdentity(session, { clientId }).clientIds.length) return null;
-  const { deletes } = planSessionErasure(session, { uid: null, clientIds: [clientId], stableIds: [] });
+  const { deletes, ambiguous } = planSessionErasure(session, { uid: null, clientIds: [clientId], stableIds: [] });
+  const kept = ambiguous.filter((a) => a.reason === DELETED_UNBOUND_REASON).map((a) => a.path);
   const consentRecord = !!(outside && outside.consentRecord === true);
-  if (!deletes.length && !consentRecord) return null;
-  return { clientId, sessionDeletes: deletes, consentRecord };
+  if (!deletes.length && !consentRecord && !kept.length) return null;
+  return { clientId, sessionDeletes: deletes, consentRecord, kept };
 }
 
 /**

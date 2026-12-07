@@ -218,7 +218,8 @@ test("an edit by the participant's NAME on someone else's entry is AMBIGUOUS; on
    text, and nothing that names the original author. */
 test("answersDeleted: an entry under a facilitator's id, or with no id, is AMBIGUOUS in the rooms the participant was in, never deleted", () => {
   const s = session();
-  s.clientMapping.cF = "uF";                      // a facilitator: bound, no waiting-list row
+  s.creatorUid = "uF";
+  s.clientMapping.cF = "uF";                      // the facilitator's id, bound to the creator
   s.rooms.r1.answersDeleted.d4 = { cid: "cF", by: "Facilitator", module: "moduleA", text: "Ann's words", at: 6 };
   s.rooms.r1.answersDeleted.d5 = { cid: "cG", by: "Guest facilitator", module: "moduleA", text: "unbound id", at: 7 };
   s.rooms.r2 = { answersDeleted: {
@@ -258,24 +259,76 @@ test("answersDeleted: another participant's own withdrawn answers are not report
 /* A facilitator in the room may remove anyone's answer (the admin branch of
    the answers rule accepts any removal) and the archive then holds the
    student's text under the FACILITATOR's id. Erasing the facilitator must not
-   delete the only copy of a student's words. */
+   delete the only copy of a student's words. The creator is in the session;
+   a co-facilitator is known only through the proofs the caller reads. */
 test("answersDeleted: an entry under the erased FACILITATOR's own id is AMBIGUOUS, never deleted", () => {
-  const forCreator = session();
-  forCreator.creatorUid = "uF";
-  forCreator.clientMapping.cF = "uF";
-  forCreator.pool.cF = { name: "Facilitator" };   // even with a waiting-list row
-  forCreator.rooms.r1.answersDeleted.d9 = { cid: "cF", by: "Facilitator", module: "moduleA", text: "student words", at: 9 };
-  const coFacilitator = session();
-  coFacilitator.creatorUid = "uOther";
-  coFacilitator.clientMapping.cF = "uF";          // bound, no waiting-list row
-  coFacilitator.rooms.r1.answersDeleted.d9 = { cid: "cF", by: "Co", module: "moduleA", text: "student words", at: 9 };
-  for (const [label, s] of [["creator", forCreator], ["no waiting-list row", coFacilitator]]) {
-    const p = planFor(s, { uid: "uF" });
+  const withEntry = (creatorUid) => {
+    const s = session();
+    s.creatorUid = creatorUid;
+    s.clientMapping.cF = "uF";
+    s.pool.cF = { name: "Facilitator" };          // joined as a participant first: the row proves nothing
+    s.rooms.r1.answersDeleted.d9 = { cid: "cF", by: "Facilitator", module: "moduleA", text: "student words", at: 9 };
+    return s;
+  };
+  const cases = [
+    ["creator", withEntry("uF"), undefined],
+    ["co-facilitator", withEntry("uOther"), { facilitatorUids: ["uF"] }],
+  ];
+  for (const [label, s, opts] of cases) {
+    const p = planSessionErasure(s, resolveIdentity(s, { uid: "uF" }), opts);
     assert.ok(!p.deletes.includes("rooms/r1/answersDeleted/d9"), label + ": the student's text was deleted");
     const a = p.ambiguous.find((x) => x.path === "rooms/r1/answersDeleted/d9");
     assert.ok(a, label + ": not reported");
     assert.match(a.reason, /facilitator's.*may be another participant's/, label);
+    /* And erasing a student in that room reports it: it may hold their words. */
+    const forAnn = planSessionErasure(s, resolveIdentity(s, { uid: "uA" }), opts);
+    assert.ok(forAnn.ambiguous.some((x) => x.path === "rooms/r1/answersDeleted/d9"), label + ": hidden from Ann's erasure");
+    assert.ok(!forAnn.deletes.includes("rooms/r1/answersDeleted/d9"), label);
   }
+});
+
+/* Review round 4. Leave removes the participant's waiting-list row
+   (leaveAndReload: refMyPool.remove()), so "no row" says nothing about who
+   they are. Their withdrawn answers are their own words and go with them. */
+test("answersDeleted: a participant who pressed Leave (no waiting-list row) still has their own withdrawn answers deleted", () => {
+  const s = session();
+  delete s.pool.cA;
+  const p = planFor(s, { uid: "uA" });
+  assert.ok(p.deletes.includes("rooms/r1/answersDeleted/d1"), JSON.stringify(p.ambiguous));
+  assert.ok(!p.ambiguous.some((a) => a.path === "rooms/r1/answersDeleted/d1"));
+  /* And Ben, who left too, is still a participant: his are not Ann's to check. */
+  delete s.pool.cB;
+  const again = planFor(s, { uid: "uA" });
+  assert.ok(!again.ambiguous.some((a) => a.path === "rooms/r1/answersDeleted/d2"), "Ben's was listed");
+});
+
+test("answersDeleted: under an id seeded with no binding, the entry is AMBIGUOUS, never deleted", () => {
+  const s = session();
+  delete s.clientMapping.cA;                      // --client-id cA: the row is there, no account resolves
+  const p = planFor(s, { clientId: "cA" });
+  assert.ok(!p.deletes.includes("rooms/r1/answersDeleted/d1"));
+  assert.match((p.ambiguous.find((a) => a.path === "rooms/r1/answersDeleted/d1") || {}).reason || "",
+    /no account is bound to/);
+});
+
+/* The REAL script reads the proofs (adminSecrets/<session>/proof/<uid>). */
+test("REAL erase-participant: a co-facilitator's archive of a student's answer is kept and printed", () => {
+  const s = session();
+  s.creatorUid = "uOther";
+  s.clientMapping.cF = "uF";
+  s.pool.cF = { name: "Co" };
+  s.rooms.r1.answersDeleted.d9 = { cid: "cF", by: "Co", module: "moduleA", text: "student words", at: 9 };
+  const tree = { sessions: { "LIVE-1": s }, adminSecrets: { "LIVE-1": { hash: "h", proof: { uF: "h" } } } };
+  const r = runOpsScript("erase-participant.js", { tree, now: NOW,
+    args: ["--uid", "uF", "--session", "LIVE-1"], env: { ERASE_CONFIRM: "1" } });
+  assert.strictEqual(r.code, 0, r.out);
+  assert.ok(!r.writes[0].paths.includes("sessions/LIVE-1/rooms/r1/answersDeleted/d9"), r.out);
+  assert.match(r.out, /answersDeleted\/d9\s+\(deleted answer archived under this id, which is a facilitator's/);
+  assert.strictEqual(at(r.tree, "sessions/LIVE-1/rooms/r1/answersDeleted/d9").text, "student words");
+  /* Without the proof the same account is a participant: the entry is theirs. */
+  const plain = runOpsScript("erase-participant.js", { tree: { sessions: { "LIVE-1": s } }, now: NOW,
+    args: ["--uid", "uF", "--session", "LIVE-1"], env: { ERASE_CONFIRM: "1" } });
+  assert.ok(plain.writes[0].paths.includes("sessions/LIVE-1/rooms/r1/answersDeleted/d9"), plain.out);
 });
 
 test("a pool-declared stable id bound to an account the run did not resolve is AMBIGUOUS, never deleted, and names no uid", () => {
