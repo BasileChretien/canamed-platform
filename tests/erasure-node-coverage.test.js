@@ -374,6 +374,10 @@ const OUTSIDE_ACK = {
   facilitatorGate: "facilitator allow-list",
   moderators: "moderator allow-list",
 };
+/* An acknowledgement that covers ONE position, not its whole tree: any other
+   participant-keyed node that appears under the tree fails the test. */
+const OUTSIDE_ACK_ONLY = { reports: ["reports/scenarios/$/$"] };
+const shapeOf = (segs) => segs.map((s) => (s.startsWith("$") ? "$" : s)).join("/");
 function outsidePatterns() {
   const out = [];
   (function walk(node, segs) {
@@ -424,7 +428,13 @@ test("OUTSIDE: every rules position keyed by a participant id outside the sessio
   const written = r.writes.flatMap((w) => w.paths);
   for (const segs of patterns) {
     const t = treeOf(segs);
-    if (t in OUTSIDE_ACK) continue;
+    if (t in OUTSIDE_ACK) {
+      if (t in OUTSIDE_ACK_ONLY) {
+        assert.ok(OUTSIDE_ACK_ONLY[t].includes(shapeOf(segs)), `${segs.join("/")} is keyed by a participant ` +
+          `identifier; the acknowledgement for ${t} covers only ${OUTSIDE_ACK_ONLY[t].join(", ")}`);
+      }
+      continue;
+    }
     assert.ok(OUTSIDE_REACHED.includes(t), `${segs.join("/")} is keyed by a participant identifier and nothing ` +
       "erases it or says why");
     assert.ok(written.some((p) => matches(segs, p)), `${segs.join("/")}: the real erase-participant sent no ` +
@@ -433,6 +443,11 @@ test("OUTSIDE: every rules position keyed by a participant id outside the sessio
   /* Stale checks. */
   assert.deepStrictEqual(OUTSIDE_REACHED.filter((t) => !trees.has(t)), [], "OUTSIDE_REACHED names a tree the rules do not key by a participant id");
   assert.deepStrictEqual(Object.keys(OUTSIDE_ACK).filter((t) => !trees.has(t)), [], "OUTSIDE_ACK names a tree the rules do not key by a participant id");
+  const shapes = new Set(patterns.map(shapeOf));
+  for (const t of Object.keys(OUTSIDE_ACK_ONLY)) {
+    assert.ok(t in OUTSIDE_ACK, `OUTSIDE_ACK_ONLY narrows ${t}, which is not acknowledged`);
+    assert.deepStrictEqual(OUTSIDE_ACK_ONLY[t].filter((s) => !shapes.has(s)), [], "OUTSIDE_ACK_ONLY names a position the rules do not have");
+  }
   /* roomChat is keyed by turn, reached through the author index. */
   const src = fs.readFileSync(path.join(__dirname, "..", "scripts", "erase-participant.js"), "utf8");
   assert.ok(src.includes("roomChatAuthorsPath"), "roomChat turns are reached through roomChatAuthors");
