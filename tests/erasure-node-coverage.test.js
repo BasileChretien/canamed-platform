@@ -249,9 +249,11 @@ function derive(root, skip) {
       const isWild = k.startsWith("$");
       const here = rel ? `${rel}/${isWild ? "*" : k}` : (isWild ? "*" : k);
       if (PARTICIPANT_KEYS.has(k)) { out.keyed.push({ pattern: rel, key: k }); continue; }
-      if (isWild && mentions(kid, "cid")) { out.cidColl.push(rel); continue; }
-      if (isWild && mentions(kid, "by")) { out.nameColl.push(rel); continue; }
-      if (!isWild && mentions(kid, "by")) out.byRecord.push(here);
+      /* Entries are walked into too: a name-only record can sit inside an
+         author-bound entry (the `edits` log of a shared group answer). */
+      if (isWild && mentions(kid, "cid")) out.cidColl.push(rel);
+      else if (isWild && mentions(kid, "by")) out.nameColl.push(rel);
+      else if (!isWild && mentions(kid, "by")) out.byRecord.push(here);
       walk(kid, here);
     }
   })(root, "");

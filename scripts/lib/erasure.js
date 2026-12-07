@@ -82,8 +82,15 @@ const ROOM_AUTHORED = [
 const ROOM_CLIENT_ID_IN_BY = ["moduleB/roleAssign", "sections/*/roleAssign"];
 
 /* Collections whose entries record their author by display name only, and a
-   single record that does. Reported as AMBIGUOUS, never deleted. */
-const ROOM_NAME_ONLY = ["moduleA/revealed", "sections/*/revealed", "sections/*/triage"];
+   single record that does. Reported as AMBIGUOUS, never deleted. The `edits`
+   logs sit inside shared group answers: any room member may edit one, and the
+   log keeps the superseded text under the editor's NAME. An edit inside an
+   entry this plan deletes goes with the entry and is not reported. */
+const ROOM_NAME_ONLY = [
+  "moduleA/revealed", "sections/*/revealed", "sections/*/triage",
+  "answers/moduleA/*/edits", "answers/moduleB/*/edits", "answers/moduleBranched/*/edits",
+  "answers/sections/*/*/edits", "sections/*/hypotheses/*/edits",
+];
 const ROOM_NAME_ONLY_RECORDS = ["callForHelp"];
 
 const NAME_ONLY_REASON = "attributed by display name only; no cid to confirm identity";
@@ -301,9 +308,12 @@ function planSessionErasure(session, identity) {
      it and could only ever return an empty list. An always-empty `unerasable`
      would read as "nothing is unerasable", which is the opposite of true.
      `scripts/erase-participant.js` reports it, at the level that can see it. */
+  /* Nothing is reported from inside a node this plan deletes. */
+  const unique = [...new Set(deletes)].sort();
+  const underDeleted = (p) => unique.some((d) => p.startsWith(d + "/"));
   return {
-    deletes: [...new Set(deletes)].sort(),
-    ambiguous,
+    deletes: unique,
+    ambiguous: ambiguous.filter((a) => !underDeleted(a.path)),
   };
 }
 

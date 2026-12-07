@@ -194,3 +194,17 @@ test("LEGACY per-prompt reply lists (rules removed 2026-07-24, keyed $promptIdx/
   assert.ok(p.deletes.includes("rooms/r1/moduleB/exchangeReplies/2/cA"));
   assert.ok(!p.deletes.some((d) => d.endsWith("/cB") && d.includes("Replies")), "B's legacy reply was planned");
 });
+
+test("an edit by the participant's NAME on someone else's entry is AMBIGUOUS; on their own entry it goes with the entry", () => {
+  /* Group answers are shared: any room member may edit one, and the edit log
+     records the superseded text with the editor's display name only. */
+  const s = session();
+  s.rooms.r1.answers.sections[2].e2.edits = { x1: { text: "older", by: "Ann", at: 3 }, x2: { text: "o", by: "Ben", at: 4 } };
+  s.rooms.r1.answers.sections[2].e1.edits = { x3: { text: "mine", by: "Ann", at: 5 } };
+  const p = planFor(s, { uid: "uA" });
+  const amb = p.ambiguous.map((a) => a.path);
+  assert.ok(amb.includes("rooms/r1/answers/sections/2/e2/edits/x1"), JSON.stringify(amb));
+  assert.ok(!amb.includes("rooms/r1/answers/sections/2/e2/edits/x2"), "Ben's edit reported as Ann's");
+  assert.ok(!amb.some((a) => a.startsWith("rooms/r1/answers/sections/2/e1/")), "reported inside an entry being deleted");
+  assert.ok(!p.deletes.some((d) => d.includes("/edits/")), "an edit deleted on a name");
+});
