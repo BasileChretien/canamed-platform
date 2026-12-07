@@ -83,8 +83,9 @@
  *                and that nobody may have reviewed; the retention job keeps
  *                it for the same reason (lib/anonymous-retention.js). It is
  *                keyed by the account id and may hold a free-text reason, so
- *                the run NAMES each one: the operator reads it and deletes by
- *                hand what the request covers once it has been dealt with.
+ *                every run that acts on an account NAMES each one (a live
+ *                session or a purged one): the operator reads it and deletes
+ *                by hand what the request covers once it has been dealt with.
  *
  * WHAT IT STILL CANNOT REACH:
  *   the nightly archive — snapshots are not rewritten. A suppression record is
@@ -224,6 +225,28 @@ function initAdmin() {
  * to delete. `refusedLeftovers`: what is left under a --client-id that no
  * erasure record names (see planLeftover) — reported, never deleted.
  */
+/* reports/scenarios/<shareId>/<uid>: the moderation reports an account filed.
+   Written by any signed-in account (a participant's anonymous one included:
+   the Report button is in the create form, behind an ungated link on the entry
+   page) with an optional free-text reason. KEPT (see the header): only the
+   paths are returned, the reports themselves are not read into the plan. */
+async function keptReportsOf(db, uid) {
+  const snap = await db.ref("reports/scenarios").get();
+  const shares = asKeyed(snap.exists() ? snap.val() : null) || {};
+  return Object.keys(shares)
+    .filter((shareId) => Object.prototype.hasOwnProperty.call(asKeyed(shares[shareId]) || {}, uid))
+    .map((shareId) => `reports/scenarios/${shareId}/${uid}`);
+}
+
+function printKeptReports(paths) {
+  if (!paths.length) return;
+  console.log(`  KEPT — ${paths.length} moderation report(s) this account filed on shared ` +
+              "scenarios. They are evidence about content that may still be published, so " +
+              "this tool does not delete them. Each is keyed by the account id and may hold " +
+              "a free-text reason: read it, and delete it by hand once it has been dealt with.");
+  for (const p of paths) console.log(`    ${p}`);
+}
+
 async function planLive(db, locations, args) {
   const updates = {};
   const report = [];
@@ -274,16 +297,7 @@ async function planLive(db, locations, args) {
       outside.push(`${loc.rosterPath}/${uid}`);
     }
     outside.push(`users/${uid}`);
-    /* reports/scenarios/<shareId>/<uid>: a moderation report, written by any
-       signed-in account (a participant's anonymous one included: the Report
-       button is in the create form, behind an ungated link on the entry page)
-       with an optional free-text reason. KEPT (see the header), and named. */
-    const reportsSnap = await db.ref("reports/scenarios").get();
-    const shares = asKeyed(reportsSnap.exists() ? reportsSnap.val() : null) || {};
-    for (const shareId of Object.keys(shares)) {
-      const byAccount = asKeyed(shares[shareId]) || {};
-      if (Object.prototype.hasOwnProperty.call(byAccount, uid)) keptReports.push(`reports/scenarios/${shareId}/${uid}`);
-    }
+    keptReports.push(...await keptReportsOf(db, uid));
   }
   /* certIds/<session>/<cid> holds the published certificate id, and
      credentials/<certId> is the world-readable record it names. Deleting the
@@ -508,13 +522,7 @@ function printLivePlan(live) {
   }
   if (live.report.length) {
     console.log(`  outside sessions: ${live.outside.length} path(s) (rosters, certIds, users)`);
-    if (live.keptReports.length) {
-      console.log(`  KEPT — ${live.keptReports.length} moderation report(s) this account filed on shared ` +
-                  "scenarios. They are evidence about content that may still be published, so " +
-                  "this tool does not delete them. Each is keyed by the account id and may hold " +
-                  "a free-text reason: read it, and delete it by hand once it has been dealt with.");
-      for (const p of live.keptReports) console.log(`    ${p}`);
-    }
+    printKeptReports(live.keptReports);
     console.log(`  roomChat: ${live.chatTurns} turn(s) (+ their author rows)`);
   }
   for (const l of live.leftovers) {
@@ -915,6 +923,14 @@ async function main() {
   }
   if (live) printLivePlan(live);
   if (gone.closable.length) printPurgedPlan(gone.closable);
+  /* A run that only answers a request for a purged session has no live plan
+     to carry the reports: named here, so every run that acts on an account
+     says which of its reports stay. */
+  if (!live && gone.closable.length && args.uid) {
+    const kept = await keptReportsOf(db, args.uid);
+    printKeptReports(kept);
+    if (kept.length) console.log("");
+  }
   printRefusedLeftovers(refusedLeftovers);
   printCidUnchecked();
   printNotActedOn(gone, liveNothing, backfilled);

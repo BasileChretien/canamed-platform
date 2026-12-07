@@ -421,6 +421,20 @@ test("REAL erase-participant: the account's moderation reports are kept and name
   assert.doesNotMatch(none.out, /moderation report/);
 });
 
+test("REAL erase-participant: a run that only answers a purged-session request names the kept reports too", () => {
+  const tree = {
+    sessions: { "LIVE-1": session() },
+    purgedSessions: { "OLD-1": NOW - 40 * DAY },
+    withdrawals: { "OLD-1": { uZ: { research: false, erasure: true, at: NOW - 45 * DAY } } },
+    reports: { scenarios: { sh1: { uZ: { at: 1, reason: "free text by Z" }, uB: { at: 2 } } } },
+  };
+  const r = runOpsScript("erase-participant.js", { tree, now: NOW, args: ["--uid", "uZ", "--session", "OLD-1"] });
+  assert.match(r.out, /KEPT — 1 moderation report\(s\) this account filed/, r.out);
+  assert.match(r.out, /^\s+reports\/scenarios\/sh1\/uZ$/m);
+  assert.doesNotMatch(r.out, /sh1\/uB|free text by Z/);
+  assert.strictEqual(r.writes.length, 0);
+});
+
 /* Review round 5. resolveIdentity() takes every seed as one person's, so
    --uid uA --client-id cB planned Ben's rows, answers and mapping in Ann's
    erasure. The run is refused before anything is planned. */
