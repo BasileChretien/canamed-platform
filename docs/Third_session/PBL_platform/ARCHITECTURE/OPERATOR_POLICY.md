@@ -234,10 +234,13 @@ live record is not an object, or whose record would not be one the rule
 accepts, gets nothing written, and their record is left as it is. So, for
 participants in the restored session, a restored consent is never wider than
 the archived copy, and never wider than what they had, with one exception: a
-participant refused in that way who also had a pool copy keeps their private
-record while the pool copy goes with the session, so what readers see can
-widen to that record. The restore counts these participants and says so;
-check their consent records by hand.
+participant refused in that way keeps their private record while their pool
+copy goes with the session, so when that record says yes to something readers
+saw as no, what they see widens to that yes. The restore counts these
+participants, and only these, and says so; check their consent records by
+hand. It also counts apart the records it narrowed and the ones it only put
+in the rule's shape (a field dropped, a missing or non-boolean flag set to
+false).
 
 **Tell the requester what actually happened**, including the parts that did not:
 the live platform is cleared immediately; backup copies are put beyond use and

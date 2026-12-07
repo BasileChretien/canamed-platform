@@ -431,12 +431,37 @@ test("planConsentWrites: a refusal while a live pool copy existed is counted on 
   const p = planConsentWrites({ consentsPath: "c", records: { cA: YES, cB: YES }, restoredPool: rows("cA", "cB", "cC"),
     live: { cA: "bad", cB: { workshop: true, research: true, version: 9, at: 1 }, cC: { research: true, version: 9, at: 1 } },
     livePool: { cA: { consent: NO }, cC: { consent: NO } } });
-  /* cA: malformed, pool copy -> refused, with pool. cB: invalid version, no
-     pool copy -> refused only. cC: no archived copy, record would be invalid,
-     pool copy -> refused, with pool. */
+  /* cA: malformed, pool copy -> refused; readers then see no consent at all,
+     nothing to check. cB: invalid version, no pool copy -> refused; readers saw
+     that record already. cC: no archived copy, record would be invalid, its
+     research:true is a yes readers saw as no (the pool copy) -> hand check. */
   assert.strictEqual(p.refused, 3);
-  assert.strictEqual(p.refusedWithPool, 2);
+  assert.strictEqual(p.handCheck, 1);
   assert.deepStrictEqual(p.updates, {});
+});
+
+test("planConsentWrites: the hand check counts only a remaining private record saying yes where readers saw no", () => {
+  const invalidYes = { workshop: true, research: true, version: 9, at: 1 };
+  const plan = (priv, pool) => planConsentWrites({ consentsPath: "c", records: {}, restoredPool: rows("cA"),
+    live: { cA: priv }, livePool: { cA: { consent: pool } } });
+  assert.strictEqual(plan(invalidYes, NO).handCheck, 1, "research yes in the record, no in what readers saw");
+  const agree = plan(invalidYes, { workshop: true, research: true, version: "v", at: 1 });
+  assert.strictEqual(agree.refused, 1, "the record is still not one the rule accepts");
+  assert.strictEqual(agree.handCheck, 0, "nothing narrows: readers saw the same yes");
+  assert.strictEqual(plan("bad", NO).handCheck, 0);
+});
+
+test("planConsentWrites: rewritten in the rule's shape only is counted apart from narrowed (the reviewer's note:\"x\" example)", () => {
+  const plan = (priv, pool) => planConsentWrites({ consentsPath: "c", records: {}, restoredPool: rows("cA"),
+    live: { cA: priv }, livePool: { cA: { consent: pool } } });
+  const reshaped = plan(Object.assign({ note: "x" }, YES), YES);
+  assert.deepStrictEqual(reshaped.updates, { "c/cA": YES });
+  assert.strictEqual(reshaped.liveReshaped, 1);
+  assert.strictEqual(reshaped.liveNarrowed, 0);
+  const narrowed = plan(Object.assign({ note: "x" }, YES), NO);
+  assert.strictEqual(narrowed.updates["c/cA"].research, false);
+  assert.strictEqual(narrowed.liveNarrowed, 1);
+  assert.strictEqual(narrowed.liveReshaped, 0);
 });
 
 test("STRUCTURE: the sanitiser's version limit is the rule's", () => {
@@ -467,7 +492,7 @@ test("planConsentWrites: sampled — archived and unarchived participants; never
   const validVersion = (v) => typeof v === "string" && v.length <= SHAPE.versionMax;
   const validAt = (a) => typeof a === "number" && Number.isFinite(a);
   const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
-  let writes = 0, unarchivedWrites = 0, purposeKept = 0;
+  let writes = 0, unarchivedWrites = 0, purposeKept = 0, needsNarrowing = 0;
   for (let i = 0; i < 40000; i++) {
     const hasArchive = rnd() < 0.7;
     const archived = hasArchive ? copy("a") : undefined;
@@ -514,8 +539,33 @@ test("planConsentWrites: sampled — archived and unarchived participants; never
     } else {
       if (!isObj(priv) || !isObj(pool)) { assert.strictEqual(out, undefined, label + ": created or rewritten without both live copies"); continue; }
       if (out !== undefined) unarchivedWrites++;
+      /* A yes in the private record that readers saw as not yes: the restore
+         must narrow it in what it writes, or refuse AND flag it for a hand
+         check (the record then stays while the pool copy goes). */
+      const needs = FLAG.filter((k) => priv[k] === true && seen[k] !== true);
+      if (needs.length) {
+        needsNarrowing++;
+        if (out === undefined) {
+          assert.strictEqual(p.refused, 1, label + ": a participant who needed narrowing got nothing, and no refusal was counted");
+          assert.strictEqual(p.handCheck, 1, label + ": left widened and not flagged for a hand check");
+        } else {
+          for (const k of needs) assert.notStrictEqual(out[k], true, label + ": " + k + " was not narrowed");
+          assert.strictEqual(p.liveNarrowed, 1, label + ": narrowed but not counted as narrowed");
+        }
+      } else if (out !== undefined) {
+        assert.strictEqual(p.liveReshaped, 1, label + ": rewritten in shape only but not counted so");
+      }
+      /* The planner had to act when a flag needed narrowing or the private
+         record is not one the rule accepts. Nothing written then means a
+         refusal; nothing written otherwise means nothing was to be done. */
+      if (out === undefined) {
+        const mustAct = needs.length > 0 || !passesRuleShape(priv, sessionPurpose);
+        assert.strictEqual(p.refused, mustAct ? 1 : 0, label + ": nothing written, refusal count wrong");
+        if (!needs.length) assert.strictEqual(p.handCheck, 0, label + ": hand check counted with nothing readers saw as no");
+      }
     }
   }
+  assert.ok(needsNarrowing >= 200, "only " + needsNarrowing + " cases needed narrowing: the property is barely exercised");
   assert.ok(writes >= 5000, "only " + writes + " writes over the sample: the planner refuses almost everything");
   assert.ok(unarchivedWrites >= 200, "only " + unarchivedWrites + " writes for participants with no archived copy");
   assert.ok(purposeKept >= 50, "purpose was kept only " + purposeKept + " times: the teaching case is not exercised");
@@ -713,14 +763,30 @@ test("REAL restore, round 4: someone still in the session with no archived copy 
   });
 });
 
-test("REAL restore, round 4: refusals whose pool copy went with the body are counted and named for a hand check", () => {
+test("REAL restore: a refused record left saying yes where readers saw no is named for a hand check; a malformed one is not", () => {
   withDir((dir) => {
-    const file = snapshotFile(dir, { [DEF_KEY]: body(YES, NO) });
-    const tree = { sessions: { "DEF-234": body(NO, undefined) }, consents: { "DEF-234": { cA: "garbage" } } };
+    const file = snapshotFile(dir, { [DEF_KEY]: body(YES, YES) });
+    const invalidYes = { workshop: true, research: true, version: 9, at: 1 };
+    const tree = { sessions: { "DEF-234": body(NO, NO) }, consents: { "DEF-234": { cA: invalidYes, cB: "garbage" } } };
     const r = restore(file, tree);
     assert.strictEqual(r.code, 0, r.out);
-    assert.match(r.out, /1 of them had a live pool copy, which went with the session body: check those consent records by hand/);
+    assert.match(r.out, /2 participant\(s\) whose consent could not be written/);
+    assert.match(r.out, /1 of them keep a private record that says yes where readers saw no, because their pool copy went with the session body: check those consent records by hand/);
     assertNothingPrivateLogged(r.out);
+  });
+});
+
+test("REAL restore: rewritten in the rule's shape only is reported apart from narrowed", () => {
+  withDir((dir) => {
+    const file = snapshotFile(dir, { [DEF_KEY]: body(undefined, undefined) });
+    const tree = { sessions: { "DEF-234": body(YES, NO) },
+      consents: { "DEF-234": { cA: Object.assign({ note: "x" }, YES), cB: YES } } };
+    const r = restore(file, tree);
+    assert.strictEqual(r.code, 0, r.out);
+    assert.deepStrictEqual(at(r.tree, "consents/DEF-234/cA"), YES);
+    assert.strictEqual(at(r.tree, "consents/DEF-234/cB/research"), false);
+    assert.match(r.out, /1 participant\(s\) in the restored session with no archived copy: a flag narrowed to what readers saw/);
+    assert.match(r.out, /1 rewritten in the consents rule's shape only, no yes taken away/);
   });
 });
 

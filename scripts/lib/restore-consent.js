@@ -55,11 +55,13 @@
  *     (never a record created from a pool copy alone).
  * So, for participants in the restored session, a record is never wider than
  * the archived copy, and never wider than what readers saw live for one who
- * had a live consent. THE EXCEPTION: a refused participant (below) who had a
- * live pool copy. Their private record is left as it is while the pool copy
- * goes with the body, so what readers see can widen to that record. They are
- * counted on their own (refusedWithPool) and the restore tells the operator to
- * check those records by hand.
+ * had a live consent. THE EXCEPTION: a refused participant (below) whose
+ * private record is left as it is while their pool copy goes with the body.
+ * What readers see widens only when that record is an object holding a flag
+ * as true that readers did not see as true; those participants are counted
+ * (handCheck) and the restore tells the operator to check them by hand. A
+ * refused record that is not an object, or that says no more than readers
+ * saw, widens nothing and is not in that count.
  * effectiveConsent() is used, not changed: it is shared with the client.
  *
  * EVERYTHING WRITTEN passes through sanitise(), which keeps only what the
@@ -188,6 +190,12 @@ function privateNarrowed(priv, seen) {
   return out;
 }
 
+/* True when `rec` holds a flag as the boolean true that `other` (a record, or
+   null for none) does not hold as true. */
+function saysYesWhereSeenNot(rec, other) {
+  return FLAGS.some((k) => rec[k] === true && !(other && other[k] === true));
+}
+
 /* The consent copies in a live pool node: cid -> copy, objects only. A copy
    that is not an object is left out, as every reader leaves it out
    (effectiveConsent() reads it as absent). */
@@ -215,8 +223,8 @@ function livePoolCopies(livePool) {
  *   names for this session. None gets a record; a live record of theirs (a
  *   leftover the erasure could not reach) is removed in the same update.
  * @returns {{updates: object, written: number, combined: number, withheld: number,
- *            leftoversRemoved: number, refused: number, refusedWithPool: number,
- *            noRow: number, liveNarrowed: number}}
+ *            leftoversRemoved: number, refused: number, handCheck: number,
+ *            noRow: number, liveNarrowed: number, liveReshaped: number}}
  *   updates   path -> value, to merge into the restore's update. Never the
  *             whole consents node.
  *   written   records written to their private node
@@ -225,13 +233,16 @@ function livePoolCopies(livePool) {
  *   refused   participants who would have got a record, but whose live
  *             private record is not an object, or whose record the consents
  *             rule would refuse: nothing written, the node left as it is
- *   refusedWithPool  of the refused, those who had a live pool copy: it goes
- *             with the session body while their private record stays, so what
- *             readers see may widen to that record; the operator checks these
- *             by hand
- *   liveNarrowed  participants in the restored body with no archived copy
- *             whose private record is narrowed to what readers saw, because
- *             their live pool copy goes with the body
+ *   handCheck of the refused, those whose remaining private record is an
+ *             object holding a flag as true that readers did not see as true:
+ *             their pool copy goes with the body, so what readers see widens to
+ *             that yes; the operator checks these by hand
+ *   liveNarrowed  participants in the restored body with no archived copy,
+ *             whose private record is rewritten with a flag it held as true
+ *             now not true (readers did not see it as true; the pool copy goes)
+ *   liveReshaped  the same participants whose private record is rewritten in
+ *             the consents rule's shape only (a field dropped, a flag made a
+ *             boolean or added as false), no true flag changed
  *   noRow     archived records whose client id has no pool row in the
  *             restored body (the row held nothing but the copy): not written
  */
@@ -243,22 +254,27 @@ function planConsentWrites({ consentsPath, records, restoredPool, live, livePool
   const recs = records || {};
   const updates = {};
   const tally = { written: 0, combined: 0, withheld: 0, leftoversRemoved: 0, refused: 0,
-                  refusedWithPool: 0, noRow: 0, liveNarrowed: 0 };
+                  handCheck: 0, noRow: 0, liveNarrowed: 0, liveReshaped: 0 };
   const has = (o, cid) => hasOwn(o, cid) && o[cid] !== null && o[cid] !== undefined;
   /* A refusal leaves the private record as it is while a live pool copy goes
-     with the body: counted on its own, for the operator to check by hand. */
-  const refuse = (cid) => { tally.refused++; if (poolCopies[cid]) tally.refusedWithPool++; };
+     with the body. Only when that record holds a yes readers did not see as
+     yes does what they see widen: those are counted for a hand check. */
+  const refuse = (priv, seen) => {
+    tally.refused++;
+    if (isMap(priv) && saysYesWhereSeenNot(priv, seen)) tally.handCheck++;
+  };
   for (const cid of Object.keys(recs)) {
     if (!has(recs, cid)) continue;
     if (erased.has(cid)) { tally.withheld++; continue; }
     if (!has(rowsNow, cid)) { tally.noRow++; continue; }
     const priv = has(current, cid) ? current[cid] : undefined;
-    if (priv !== undefined && !isMap(priv)) { refuse(cid); continue; }
+    /* Not an object: readers see no private record at all, nothing can widen. */
+    if (priv !== undefined && !isMap(priv)) { refuse(priv, null); continue; }
     /* What readers see today: the same call, argument order and all, that
        lib.js and lib/consent-record.js make. null when neither copy exists. */
     const seen = effectiveConsent(poolCopies[cid], priv);
     const record = sanitise(seen ? narrowed(seen, recs[cid]) : recs[cid], sessionPurpose);
-    if (record === null) { refuse(cid); continue; }
+    if (record === null) { refuse(priv, seen); continue; }
     if (seen) tally.combined++;
     updates[consentsPath + "/" + cid] = record;
     tally.written++;
@@ -270,11 +286,15 @@ function planConsentWrites({ consentsPath, records, restoredPool, live, livePool
     if (has(recs, cid) || erased.has(cid) || !has(rowsNow, cid)) continue;
     const priv = has(current, cid) ? current[cid] : undefined;
     if (!isMap(priv) || !poolCopies[cid]) continue;
-    const record = sanitise(privateNarrowed(priv, effectiveConsent(poolCopies[cid], priv)), sessionPurpose);
-    if (record === null) { refuse(cid); continue; }
+    const seen = effectiveConsent(poolCopies[cid], priv);
+    const record = sanitise(privateNarrowed(priv, seen), sessionPurpose);
+    if (record === null) { refuse(priv, seen); continue; }
     if (isDeepStrictEqual(record, priv)) continue;
     updates[consentsPath + "/" + cid] = record;
-    tally.liveNarrowed++;
+    /* Narrowed: a yes of the record is no longer yes. Otherwise the record
+       was only put in the rule's shape (a field dropped, a flag made boolean). */
+    if (saysYesWhereSeenNot(priv, record)) tally.liveNarrowed++;
+    else tally.liveReshaped++;
   }
   for (const cid of erased) {
     if (has(current, cid)) {
