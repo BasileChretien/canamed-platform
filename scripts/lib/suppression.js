@@ -32,6 +32,10 @@
 "use strict";
 
 const { resolveIdentity, planSessionErasure, applyPlan } = require("./erasure");
+const { asKeyed } = require("./keyed");
+
+/* A record's list of ids, as an array or a keyed object (lib/keyed.js). */
+const idList = (v) => Object.values(asKeyed(v) || {});
 
 /* WHY A RECORD WAS WRITTEN — a closed list, code -> the text that is stored.
  *
@@ -197,14 +201,18 @@ function applySuppression(payload, records) {
        but before the snapshot, or one whose mapping row had not yet landed when
        the erasure ran. Seeding from the record and re-resolving catches those;
        trusting the record's list alone would leave them in the restored tree. */
+    /* The ledger is read with .val(): a list of ids may come back as an array
+       or, as #515's erasureNaming() already allows, a keyed object. */
+    const recClientIds = idList(rec.clientIds);
+    const recStableIds = idList(rec.stableIds);
     const seeds = [
       rec.uid ? { uid: rec.uid } : null,
-      ...(rec.clientIds || []).map((clientId) => ({ clientId })),
-      ...(rec.stableIds || []).map((stableId) => ({ stableId })),
+      ...recClientIds.map((clientId) => ({ clientId })),
+      ...recStableIds.map((stableId) => ({ stableId })),
     ].filter(Boolean);
 
-    const merged = { uid: rec.uid || null, clientIds: new Set(rec.clientIds || []),
-                     stableIds: new Set(rec.stableIds || []) };
+    const merged = { uid: rec.uid || null, clientIds: new Set(recClientIds),
+                     stableIds: new Set(recStableIds) };
     for (const seed of seeds) {
       const found = resolveIdentity(sessions[key], seed);
       if (found.uid && !merged.uid) merged.uid = found.uid;

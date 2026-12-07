@@ -101,6 +101,7 @@ const { applySuppression } = require("./lib/suppression");
 const { locationForKey } = require("./lib/session-trees");
 const { withoutLegacyResetFlag } = require("./lib/reset-flag");
 const { unfoldConsent, planConsentWrites, assertNoPoolConsent } = require("./lib/restore-consent");
+const { asKeyed } = require("./lib/keyed");
 
 const DB_URL = process.env.FIREBASE_DATABASE_URL
   || "https://canamed-69785-default-rtdb.europe-west1.firebasedatabase.app";
@@ -122,13 +123,16 @@ function initAdmin() {
   else initializeApp({ databaseURL: DB_URL });
 }
 
-/** Flatten `erasures/<pushId>.records[]` into one list. */
+/** Flatten `erasures/<pushId>.records[]` into one list. `records` is read as
+ *  an array or as a keyed object (lib/keyed.js): iterating an object threw,
+ *  and the restore stopped on a ledger it could have applied. */
 function collectRecords(node) {
   const out = [];
-  for (const id of Object.keys(node || {})) {
-    const entry = node[id];
+  const entries = asKeyed(node) || {};
+  for (const id of Object.keys(entries)) {
+    const entry = entries[id];
     if (!entry || typeof entry !== "object") continue;
-    for (const rec of entry.records || []) out.push(rec);
+    for (const rec of Object.values(asKeyed(entry.records) || {})) out.push(rec);
   }
   return out;
 }

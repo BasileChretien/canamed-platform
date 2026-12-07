@@ -142,6 +142,7 @@ const { resolveIdentity, planSessionErasure, planLeftoverClientId } = require(".
 const { buildRecord, canonicalReason, describeReasons } = require("./lib/suppression");
 const { answeredIndex, flattenErasures, requestKey } = require("./lib/data-rights");
 const { isOpenRequest } = require("./lib/withdrawal-retention");
+const { asKeyed } = require("./lib/keyed");
 
 const DB_URL = process.env.FIREBASE_DATABASE_URL
   || "https://canamed-69785-default-rtdb.europe-west1.firebasedatabase.app";
@@ -153,6 +154,7 @@ const EXIT_NOT_ACTED_ON = 3;
 const DAY_MS = 86400000;
 
 const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+const hasOwn = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 
 const VALUE_FLAGS = {
   "--uid": "uid", "--client-id": "clientId", "--stable-id": "stableId",
@@ -292,14 +294,16 @@ async function planLive(db, locations, args) {
   for (const entry of suppressed) {
     const loc = locations.find((l) => l.key === entry.locationKey);
     if (!loc || !loc.roomChatAuthorsPath) continue;
+    /* Each level read as a keyed map: a room or turn id that is an integer
+       comes back from .val() as an array (lib/keyed.js). */
     const snap = await db.ref(loc.roomChatAuthorsPath).get();
-    const rooms = snap.exists() ? (snap.val() || {}) : {};
+    const rooms = asKeyed(snap.exists() ? snap.val() : null) || {};
     const chatSnap = await db.ref(loc.roomChatPath).get();
-    const chatRooms = chatSnap.exists() ? (chatSnap.val() || {}) : {};
+    const chatRooms = asKeyed(chatSnap.exists() ? chatSnap.val() : null) || {};
     for (const roomId of Object.keys(chatRooms)) {
-      const authors = rooms[roomId] || {};
-      for (const turnId of Object.keys(chatRooms[roomId] || {})) {
-        const author = authors[turnId];
+      const authors = (hasOwn(rooms, roomId) && asKeyed(rooms[roomId])) || {};
+      for (const turnId of Object.keys(asKeyed(chatRooms[roomId]) || {})) {
+        const author = hasOwn(authors, turnId) ? authors[turnId] : undefined;
         if (author === undefined || author === null) { legacyTurns++; continue; }
         if (!uid || author !== uid) continue;
         updates[`${loc.roomChatPath}/${roomId}/${turnId}`] = null;
@@ -709,9 +713,9 @@ async function hasTraceIn(db, loc, uid) {
   if (plan.deletes.length || plan.ambiguous.length) return true;
   if ((await db.ref(`${loc.rosterPath}/${uid}`).get()).exists()) return true;
   const authorsSnap = await db.ref(loc.roomChatAuthorsPath).get();
-  const rooms = authorsSnap.exists() ? (authorsSnap.val() || {}) : {};
+  const rooms = asKeyed(authorsSnap.exists() ? authorsSnap.val() : null) || {};
   return Object.values(rooms).some(
-    (room) => isObj(room) && Object.values(room).some((author) => author === uid));
+    (room) => Object.values(asKeyed(room) || {}).some((author) => author === uid));
 }
 
 async function main() {
