@@ -214,17 +214,22 @@ only printed and may say what you like.)
 run if it cannot read it. Restore is likewise dry-run by default
 (`RESTORE_CONFIRM=1` to write). It writes each consent record back to its
 private node (`consents/…`), never into the pool row the whole session reads,
-and gives an erased participant none. Where the database already holds a
-consent for that participant, the restore compares with what readers see live:
-the private record merged with any copy still in the live pool row, as the
-platform merges them. For a participant in the archive, a flag is restored as
-true only if it is true in the archived copy and in that live consent, under
-the live version and date; an older archived copy that lacks a later flag turns
-that flag false. A participant who is not in the archive but has a live pool
-copy (which the restore removes with the session) gets the live consent they
-had written to their private record, so nothing changes for them. So a restore
-never widens a consent. A live record that is not an object is left as it is,
-and nothing is written for that participant.
+and gives an erased participant none. It writes a record only for a participant
+the snapshot holds (a pool row in the restored session) with an archived
+consent. A participant who is not in the snapshot (who joined after it, or
+belongs to another session that reused the code) is no longer in the session
+after a restore: a private consent record they already had is left exactly as
+it is, and a consent copy in their live pool row goes with the session body.
+Where the database already holds a consent for a restored participant, the
+restore compares with what readers see live: the private record merged with
+any copy still in the live pool row, as the platform merges them. A flag is
+restored as true only if it is true in the archived copy and in that live
+consent, under the live version and date; an older archived copy that lacks a
+later flag turns that flag false. So a restored consent is never wider than
+the archived copy, and for a participant who had a live consent never wider
+than what they had. Only the fields the consents rule accepts are written. A
+participant whose live record is not an object, or whose record would not be
+one the rule accepts, gets nothing written, and their record is left as it is.
 
 **Tell the requester what actually happened**, including the parts that did not:
 the live platform is cleared immediately; backup copies are put beyond use and

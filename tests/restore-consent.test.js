@@ -32,7 +32,7 @@ const { runOpsScript, at, ROOT } = require("./fixtures/run-ops-script");
 const { buildRecord } = require("../scripts/lib/suppression");
 const { effectiveConsent } = require("../docs/Third_session/PBL_platform/lib.js");
 const {
-  unfoldConsent, planConsentWrites, poolConsentPaths, assertNoPoolConsent,
+  unfoldConsent, planConsentWrites, poolConsentPaths, assertNoPoolConsent, CONSENT_FIELDS,
 } = require("../scripts/lib/restore-consent");
 
 const NOW = Date.UTC(2026, 11, 7, 12);
@@ -153,7 +153,8 @@ test("integer client ids (an ARRAY from .val()): a pool copy is still taken out,
   assert.deepStrictEqual(r.records, { 0: YES, 2: NO });
   assert.deepStrictEqual(r.session.pool, { 0: { name: "Ann" }, 2: { name: "Ben" } });
   assert.deepStrictEqual(poolConsentPaths({ "sessions/A": s }), ["sessions/A/pool/0/consent", "sessions/A/pool/2/consent"]);
-  const p = planConsentWrites({ consentsPath: "consents/A", records: { 0: YES }, live: [NO] });
+  const p = planConsentWrites({ consentsPath: "consents/A", records: { 0: YES }, live: [NO],
+    restoredPool: r.session.pool });
   assert.strictEqual(p.updates["consents/A/0"].research, false, "a live refusal in an array node was missed");
 });
 
@@ -165,204 +166,288 @@ test("unfoldConsent: a body with no pool, or no body, is left as it is", () => {
   }
 });
 
-test("planConsentWrites: a record goes to <consentsPath>/<cid>; a live record is combined, never widened", () => {
+/* The restored body's pool rows, for the client ids given. planConsentWrites
+   writes only for a client id that has one. */
+const rows = (...cids) => Object.fromEntries(cids.map((c) => [c, { name: "N " + c, at: 1 }]));
+/* For the tests about the rule between copies: every archived client id has a
+   row in the restored body unless the test says otherwise. */
+const planFor = (args) => planConsentWrites(Object.assign(
+  { restoredPool: rows(...Object.keys(args.records || {})) }, args));
+
+/* ── the rule's own shape, read from database.rules.json ── */
+
+const RULES = JSON.parse(fs.readFileSync(
+  path.join(ROOT, "docs", "Third_session", "PBL_platform", "database.rules.json"), "utf8")).rules;
+function ruleShape(node) {
+  const v = node[".validate"];
+  const fields = Object.keys(node).filter((k) => !k.startsWith(".") && !k.startsWith("$")).sort();
+  const types = {};
+  for (const f of fields) {
+    const m = /newData\.(isBoolean|isString|isNumber)\(\)/.exec(node[f][".validate"] || "");
+    types[f] = m ? m[1] : null;
+  }
+  const req = /hasChildren\(\[([^\]]*)\]\)/.exec(v);
+  return {
+    fields, types,
+    required: req ? req[1].split(",").map((s) => s.trim().replace(/'/g, "")) : [],
+    versionMax: Number((/child\('version'\)\.val\(\)\.length <= (\d+)/.exec(v) || [])[1]),
+    purposeValue: (/child\('purpose'\)\.val\(\) == '([a-z]+)'/.exec(v) || [])[1],
+    purposeNeedsNoResearch: /child\('research'\)\.val\(\) == false/.test(v),
+    purposeNeedsNoTranscript: /child\('transcript'\)\.val\(\) != true/.test(v),
+    otherRefused: node.$other && node.$other[".validate"] === false,
+  };
+}
+const SHAPE = ruleShape(RULES.consents.$sessionId.$clientId);
+const typeOk = { isBoolean: (x) => typeof x === "boolean", isString: (x) => typeof x === "string",
+  isNumber: (x) => typeof x === "number" && Number.isFinite(x) };
+/* Would the rule accept this record's SHAPE? (Its `at` window is about a
+   client writing now, not a shape, and the Admin SDK is not held to it.) */
+function passesRuleShape(rec, sessionPurpose) {
+  if (!rec || typeof rec !== "object" || Array.isArray(rec)) return false;
+  if (SHAPE.otherRefused && Object.keys(rec).some((k) => !SHAPE.fields.includes(k))) return false;
+  if (SHAPE.required.some((k) => !(k in rec))) return false;
+  for (const k of Object.keys(rec)) if (!typeOk[SHAPE.types[k]](rec[k])) return false;
+  if (rec.version.length > SHAPE.versionMax) return false;
+  if ("purpose" in rec) {
+    if (rec.purpose !== SHAPE.purposeValue || sessionPurpose !== SHAPE.purposeValue) return false;
+    if (SHAPE.purposeNeedsNoResearch && rec.research !== false) return false;
+    if (SHAPE.purposeNeedsNoTranscript && rec.transcript === true) return false;
+  }
+  return true;
+}
+
+test("STRUCTURE: the consent rule's field list, read from database.rules.json, is the sanitiser's, in both trees", () => {
+  assert.ok(SHAPE.fields.length >= 6 && SHAPE.required.length >= 4 && SHAPE.versionMax > 0 && SHAPE.purposeValue,
+    "the rule could not be read: " + JSON.stringify(SHAPE));
+  assert.ok(SHAPE.otherRefused, "the rule no longer refuses other fields; the checker below assumes it does");
+  assert.deepStrictEqual(ruleShape(RULES.consents.orgs.$orgSlug.$sessionId.$clientId), SHAPE,
+    "the two trees' consent rules differ");
+  assert.deepStrictEqual([...CONSENT_FIELDS].sort(), SHAPE.fields,
+    "the sanitiser keeps a different field list from the one the rule accepts");
+  assert.ok(passesRuleShape(YES, "research") && passesRuleShape(OLD_YES, "research"), "the checker refuses a valid record");
+  assert.ok(!passesRuleShape(Object.assign({ note: "x" }, YES), "research"), "the checker accepts another field");
+});
+
+/* ── which client ids get a record at all ── */
+
+test("planConsentWrites: nothing for a client id with no pool row in the restored body (joined after the snapshot, another session's)", () => {
+  const p = planConsentWrites({ consentsPath: "c", records: { cA: YES }, restoredPool: rows("cA"),
+    live: { cN: YES, cA: YES }, livePool: { cN: { name: "New", consent: NO }, cM: { name: "Other", consent: YES } } });
+  assert.deepStrictEqual(Object.keys(p.updates), ["c/cA"],
+    "a record was written or rewritten for a client id the restored session does not hold");
+  assert.strictEqual(p.refused, 0);
+});
+
+test("planConsentWrites: an archived copy whose row was only that copy (no row left) writes nothing, counted", () => {
+  const r = unfoldConsent({ pool: { cG: { consent: YES }, cA: { name: "Ann", consent: NO } } });
+  const p = planConsentWrites({ consentsPath: "c", records: r.records, restoredPool: r.session.pool, live: null });
+  assert.deepStrictEqual(p.updates, { "c/cA": NO });
+  assert.strictEqual(p.noRow, 1);
+});
+
+test("planConsentWrites: an erased participant's live leftover under a client id the snapshot never held gets nothing", () => {
+  const p = planConsentWrites({ consentsPath: "c", records: { cB: YES }, restoredPool: rows("cB"),
+    live: null, livePool: { cX: { name: "Erased", consent: YES } }, erasedClientIds: new Set(["cA"]) });
+  assert.deepStrictEqual(p.updates, { "c/cB": YES });
+});
+
+test("planConsentWrites: an erased client id with only a live pool copy — no write, withheld unchanged", () => {
+  const p = planConsentWrites({ consentsPath: "c", records: {}, restoredPool: rows("cE"), live: null,
+    livePool: { cE: { consent: YES } }, erasedClientIds: new Set(["cE"]) });
+  assert.deepStrictEqual(p.updates, {});
+  assert.strictEqual(p.withheld, 0);
+});
+
+test("planConsentWrites: the cZ example — a client id the archive does not hold is left exactly as it is", () => {
+  const priv = { workshop: true, research: true, transcript: true, version: "v13", at: NOW - DAY };
+  const poolNo = { workshop: true, research: false, version: "v12", at: NOW - 40 * DAY };
+  for (const restoredPool of [rows("cZ"), rows()]) {
+    const p = planConsentWrites({ consentsPath: "c", records: {}, restoredPool,
+      live: { cZ: priv }, livePool: { cZ: { consent: poolNo } } });
+    assert.deepStrictEqual(p.updates, {}, "the restore wrote for a participant it has nothing to say about");
+  }
+});
+
+/* ── the rule between copies, for an archived participant ── */
+
+test("planConsentWrites: a record goes to <consentsPath>/<cid>; a live record is narrowed, never widened", () => {
   const live = { cA: Object.assign({}, YES, { research: false, at: NOW - DAY }), cOther: YES };
-  const p = planConsentWrites({ consentsPath: "consents/X", records: { cA: YES, cB: NO }, live });
+  const p = planFor({ consentsPath: "consents/X", records: { cA: YES, cB: NO }, live });
   assert.deepStrictEqual(p.updates, {
-    "consents/X/cA": effectiveConsent(YES, live.cA),
+    "consents/X/cA": Object.assign({}, YES, { research: false, at: NOW - DAY }),
     "consents/X/cB": NO,
   });
-  assert.strictEqual(p.updates["consents/X/cA"].research, false, "a live refusal was widened by the snapshot");
-  assert.strictEqual(p.updates["consents/X/cA"].at, NOW - DAY, "the live record's own date is not the one kept");
   assert.ok(!("consents/X/cOther" in p.updates), "a live record the snapshot does not hold was touched");
   assert.strictEqual(p.written, 2);
   assert.strictEqual(p.combined, 1);
-
-  const narrower = planConsentWrites({ consentsPath: "consents/X", records: { cA: NO },
-    live: { cA: YES } });
-  assert.strictEqual(narrower.updates["consents/X/cA"].research, false,
-    "a snapshot refusal must win over a live yes: true only if true in both");
+  const narrower = planFor({ consentsPath: "consents/X", records: { cA: NO }, live: { cA: YES } });
+  assert.strictEqual(narrower.updates["consents/X/cA"].research, false);
 });
-
-/* ── review of #516: a flag the live record does not hold is not given ── */
 
 const LIVE_V12 = { workshop: true, research: true, version: "PIS-v12", at: NOW - 40 * DAY };
 
 test("planConsentWrites: an archived flag the live record does not hold is NOT written true under the live notice", () => {
-  /* The reviewer's example. effectiveConsent(archived, live) would give
-     transcript:true and verification:true under "PIS-v12", a notice that
-     never asked, where readers saw neither before the restore. */
   const archived = Object.assign({}, YES, { version: "PIS-v13" });
-  const p = planConsentWrites({ consentsPath: "consents/X", records: { cA: archived }, live: { cA: LIVE_V12 } });
+  const p = planFor({ consentsPath: "consents/X", records: { cA: archived }, live: { cA: LIVE_V12 } });
   const out = p.updates["consents/X/cA"];
-  assert.notStrictEqual(out.transcript, true, "transcript widened under the live record's notice");
-  assert.notStrictEqual(out.verification, true, "verification widened under the live record's notice");
-  assert.deepStrictEqual(out, LIVE_V12, "the live record, flags true in both, its own version and date");
-  assert.strictEqual(p.combined, 1);
+  assert.notStrictEqual(out.transcript, true);
+  assert.notStrictEqual(out.verification, true);
+  assert.deepStrictEqual(out, LIVE_V12);
 });
 
 test("planConsentWrites: a live record with no flags gives none; the two the rules require are written false", () => {
   const live = { version: "PIS-v12", at: NOW - 40 * DAY };
-  const p = planConsentWrites({ consentsPath: "consents/X", records: { cA: YES }, live: { cA: live } });
+  const p = planFor({ consentsPath: "consents/X", records: { cA: YES }, live: { cA: live } });
   assert.deepStrictEqual(p.updates["consents/X/cA"],
     { version: "PIS-v12", at: NOW - 40 * DAY, workshop: false, research: false });
 });
 
 test("planConsentWrites: a live record that is not an object refuses that participant (fail closed), counted", () => {
   for (const bad of ["yes", true, 1, ["x"]]) {
-    const p = planConsentWrites({ consentsPath: "consents/X", records: { cA: YES, cB: NO },
-      live: { cA: bad } });
-    assert.ok(!("consents/X/cA" in p.updates), JSON.stringify(bad) + ": the archived copy was written over it");
-    assert.deepStrictEqual(p.updates["consents/X/cB"], NO, "another participant was refused with it");
+    const p = planFor({ consentsPath: "consents/X", records: { cA: YES, cB: NO }, live: { cA: bad } });
+    assert.ok(!("consents/X/cA" in p.updates), JSON.stringify(bad));
+    assert.deepStrictEqual(p.updates["consents/X/cB"], NO);
     assert.strictEqual(p.refused, 1);
-    assert.strictEqual(p.written, 1);
   }
 });
 
-test("planConsentWrites: a live POOL copy (removed with the session body) narrows too, with or without a private record", () => {
-  const poolNo = { cA: { name: "Ann", consent: NO } };
-  const both = planConsentWrites({ consentsPath: "consents/X", records: { cA: YES },
-    live: { cA: YES }, livePool: poolNo });
-  assert.strictEqual(both.updates["consents/X/cA"].research, false, "the live pool copy's refusal was lost");
-  assert.strictEqual(both.updates["consents/X/cA"].transcript, false);
-
-  const poolOnly = planConsentWrites({ consentsPath: "consents/X", records: { cA: YES },
-    live: null, livePool: { cA: { name: "Ann", consent: LIVE_V12 } } });
-  assert.deepStrictEqual(poolOnly.updates["consents/X/cA"], LIVE_V12,
-    "with only a live pool copy, the archived copy may not add a flag it lacks");
-
-  const malformedPool = planConsentWrites({ consentsPath: "consents/X", records: { cA: YES },
-    live: null, livePool: { cA: { name: "Ann", consent: "x" } } });
-  assert.deepStrictEqual(malformedPool.updates["consents/X/cA"], YES,
-    "a pool copy that is not an object is read as absent, as every reader reads it");
-});
-
-test("planConsentWrites: a participant the archive does not hold gets what readers saw live, written back", () => {
-  const p = planConsentWrites({ consentsPath: "consents/X", records: {},
-    live: { cZ: YES, cY: YES, cW: NO },
-    livePool: { cZ: { consent: NO }, cY: { consent: YES }, cV: { consent: YES } } });
-  assert.deepStrictEqual(p.updates, { "consents/X/cZ": effectiveConsent(NO, YES), "consents/X/cV": YES },
-    "cZ: the pool copy's refusal is kept; cV: the pool copy alone was what readers saw; " +
-    "cY: the two agree, nothing to write; cW: no pool copy, nothing changes");
-  assert.strictEqual(p.liveCarried, 2);
-  assert.strictEqual(p.written, 0);
-});
-
-/* ── fix-only review of #516 ── */
-
-test("planConsentWrites: the cZ example — a live flag only the private record holds is not revoked", () => {
-  /* Readers see effectiveConsent(poolCopy, private): the copy that alone holds
-     transcript decides it, so transcript was true. The restore has nothing to
-     say about cZ (not in the archive) and must not change that. */
+test("planConsentWrites: the EFFECTIVE live consent (pool copy and private record, merged as readers merge them) is the live side", () => {
   const priv = { workshop: true, research: true, transcript: true, version: "v13", at: NOW - DAY };
   const pool = { workshop: true, research: true, version: "v12", at: NOW - 40 * DAY };
-  const same = planConsentWrites({ consentsPath: "consents/X", records: {},
-    live: { cZ: priv }, livePool: { cZ: { name: "Zoe", consent: pool } } });
-  assert.deepStrictEqual(same.updates, {}, "nothing changes in effect, so nothing is written");
-  assert.strictEqual(same.liveCarried, 0);
-
-  const poolNo = { workshop: true, research: false, version: "v12", at: NOW - 40 * DAY };
-  const changed = planConsentWrites({ consentsPath: "consents/X", records: {},
-    live: { cZ: priv }, livePool: { cZ: { consent: poolNo } } });
-  const out = changed.updates["consents/X/cZ"];
-  assert.strictEqual(out.transcript, true, "a live transcript:true was revoked by the restore");
-  assert.strictEqual(out.research, false, "the pool copy's refusal was lost with it");
-  assert.deepStrictEqual(out, effectiveConsent(poolNo, priv));
-});
-
-test("planConsentWrites: an archived participant is held to the EFFECTIVE live consent, not to each copy", () => {
-  const priv = { workshop: true, research: true, transcript: true, version: "v13", at: NOW - DAY };
-  const pool = { workshop: true, research: true, version: "v12", at: NOW - 40 * DAY };
-  const p = planConsentWrites({ consentsPath: "consents/X", records: { cA: YES },
-    live: { cA: priv }, livePool: { cA: { consent: pool } } });
-  assert.deepStrictEqual(p.updates["consents/X/cA"], priv,
-    "transcript was true live and true in the archive; verification was never given live");
+  assert.deepStrictEqual(planFor({ consentsPath: "c", records: { cA: YES }, live: { cA: priv },
+    livePool: { cA: { consent: pool } } }).updates["c/cA"], priv);
+  const both = planFor({ consentsPath: "c", records: { cA: YES }, live: { cA: YES },
+    livePool: { cA: { name: "Ann", consent: NO } } });
+  assert.strictEqual(both.updates["c/cA"].research, false, "the live pool copy's refusal was lost");
+  const poolOnly = planFor({ consentsPath: "c", records: { cA: YES }, live: null,
+    livePool: { cA: { consent: LIVE_V12 } } });
+  assert.deepStrictEqual(poolOnly.updates["c/cA"], LIVE_V12);
+  const odd = planFor({ consentsPath: "c", records: { cA: YES }, live: null, livePool: { cA: { consent: "x" } } });
+  assert.deepStrictEqual(odd.updates["c/cA"], YES, "a pool copy that is not an object is read as absent");
 });
 
 test("planConsentWrites: an older archived copy that lacks a later flag turns it false (true only if true in both)", () => {
-  const p = planConsentWrites({ consentsPath: "consents/X", records: { cA: OLD_YES }, live: { cA: YES } });
-  const out = p.updates["consents/X/cA"];
+  const out = planFor({ consentsPath: "c", records: { cA: OLD_YES }, live: { cA: YES } }).updates["c/cA"];
   assert.strictEqual(out.transcript, false);
   assert.strictEqual(out.verification, false);
   assert.strictEqual(out.research, true);
-  assert.strictEqual(out.version, YES.version, "the live version is kept");
-});
-
-test("planConsentWrites: never wider than readers saw live, nor than the archive (exhaustive over small copies)", () => {
-  const vals = [undefined, true, false, "yes", 1];
-  const make = (v) => (v === undefined ? {} : { transcript: v });
-  const truthy = (c, k) => !!c && c[k] === true;
-  for (const a of vals) for (const pr of vals) for (const po of vals) for (const hasPool of [false, true]) {
-    const archived = Object.assign({ workshop: true, research: true, version: "a", at: 1 }, make(a));
-    const priv = Object.assign({ workshop: true, research: true, version: "p", at: 2 }, make(pr));
-    const pool = Object.assign({ workshop: true, research: true, version: "o", at: 3 }, make(po));
-    const livePool = hasPool ? { cA: { consent: pool } } : null;
-    const seen = effectiveConsent(hasPool ? pool : undefined, priv);
-    for (const records of [{ cA: archived }, {}]) {
-      const p = planConsentWrites({ consentsPath: "c", records, live: { cA: priv }, livePool });
-      const out = p.updates["c/cA"] || priv;
-      const label = JSON.stringify({ a, pr, po, hasPool, archived: !!records.cA });
-      for (const k of ["workshop", "research", "transcript", "verification"]) {
-        if (out[k] === true) {
-          assert.ok(truthy(seen, k), label + ": " + k + " wider than readers saw live");
-          if (records.cA) assert.ok(truthy(archived, k), label + ": " + k + " wider than the archive");
-        }
-        if (out[k] !== undefined) assert.strictEqual(typeof out[k] === "boolean" || out[k] === seen[k], true, label);
-      }
-      if (!records.cA) assert.deepStrictEqual(out, seen, label + ": a participant not in the archive must see what readers saw");
-    }
-  }
+  assert.strictEqual(out.version, YES.version);
 });
 
 test("planConsentWrites: string or number flag values never become true", () => {
   const odd = { workshop: "true", research: 1, transcript: "yes", version: "v", at: 1 };
-  const a = planConsentWrites({ consentsPath: "c", records: { cA: YES }, live: { cA: odd } }).updates["c/cA"];
-  const b = planConsentWrites({ consentsPath: "c", records: { cA: odd }, live: { cA: YES } }).updates["c/cA"];
-  const c = planConsentWrites({ consentsPath: "c", records: {}, live: { cA: YES },
-    livePool: { cA: { consent: odd } } }).updates["c/cA"];
-  for (const [name, out] of [["live odd", a], ["archived odd", b], ["pool odd", c]]) {
-    for (const k of ["workshop", "research", "transcript"]) {
-      assert.notStrictEqual(out[k], true, name + ": " + k + " became true");
-    }
+  const outs = [
+    planFor({ consentsPath: "c", records: { cA: YES }, live: { cA: odd } }).updates["c/cA"],
+    planFor({ consentsPath: "c", records: { cA: odd }, live: { cA: YES } }).updates["c/cA"],
+    planFor({ consentsPath: "c", records: { cA: odd }, live: null }).updates["c/cA"],
+    planFor({ consentsPath: "c", records: { cA: YES }, live: { cA: YES }, livePool: { cA: { consent: odd } } }).updates["c/cA"],
+  ];
+  for (const out of outs) {
+    for (const k of ["workshop", "research", "transcript"]) assert.notStrictEqual(out[k], true, JSON.stringify(out));
+    assert.ok(passesRuleShape(out, "research"), JSON.stringify(out));
   }
 });
 
 test("planConsentWrites: livePool as an ARRAY (integer client ids) is read as a map", () => {
-  const p = planConsentWrites({ consentsPath: "c", records: { 0: YES }, live: [YES],
+  const p = planFor({ consentsPath: "c", records: { 0: YES }, live: [YES],
     livePool: [{ name: "Ann", consent: NO }] });
   assert.strictEqual(p.updates["c/0"].research, false, "the live pool copy in an array pool was missed");
 });
 
-test("planConsentWrites: an erased client id with only a live pool copy — no write, withheld unchanged", () => {
-  const p = planConsentWrites({ consentsPath: "c", records: {}, live: null,
-    livePool: { cE: { consent: YES } }, erasedClientIds: new Set(["cE"]) });
-  assert.deepStrictEqual(p.updates, {});
-  assert.strictEqual(p.withheld, 0);
-  assert.strictEqual(p.liveCarried, 0);
+/* ── finding A: only what the rule accepts reaches the private node ── */
+
+test("planConsentWrites: fields the consents rule refuses never reach the private node (archived, live pool, live private)", () => {
+  const junk = { note: "x", verification: "yes", name: "Ann Dupont" };
+  const cases = [
+    planFor({ consentsPath: "c", records: { cA: Object.assign({}, YES, junk) }, live: null }),
+    planFor({ consentsPath: "c", records: { cA: YES }, live: { cA: YES },
+      livePool: { cA: { consent: Object.assign({}, YES, junk) } } }),
+    planFor({ consentsPath: "c", records: { cA: YES }, live: { cA: Object.assign({}, YES, junk) } }),
+  ];
+  for (const p of cases) {
+    const out = p.updates["c/cA"];
+    assert.ok(out, "nothing was written");
+    assert.ok(!("note" in out) && !("name" in out), "a field the rule refuses was written: " + JSON.stringify(out));
+    assert.notStrictEqual(out.verification, "yes");
+    assert.ok(passesRuleShape(out, "research"), JSON.stringify(out));
+  }
 });
 
-test("planConsentWrites: liveCarried stays 0 when the two live copies agree and differ only in version", () => {
-  const p = planConsentWrites({ consentsPath: "c", records: {}, live: { cA: YES },
-    livePool: { cA: { consent: Object.assign({}, YES, { version: "older", at: 1 }) } } });
-  assert.deepStrictEqual(p.updates, {});
-  assert.strictEqual(p.liveCarried, 0);
+test("planConsentWrites: per field — version and at only with their types, purpose only where the rule allows it, else refused", () => {
+  const base = { workshop: true, research: false, version: "v", at: 5 };
+  const ok = (rec, purpose) => planFor({ consentsPath: "c", records: { cA: rec }, live: null, sessionPurpose: purpose });
+  assert.deepStrictEqual(ok(Object.assign({ purpose: "teaching" }, base), "teaching").updates["c/cA"],
+    Object.assign({ purpose: "teaching" }, base), "a valid teaching record lost its purpose");
+  assert.deepStrictEqual(ok(Object.assign({ purpose: "teaching" }, base), "research").updates["c/cA"], base,
+    "purpose kept in a session that is not a teaching one");
+  assert.deepStrictEqual(ok(Object.assign({}, base, { purpose: "teaching", research: true }), "teaching").updates["c/cA"],
+    Object.assign({}, base, { research: true }), "purpose kept beside research:true");
+  assert.deepStrictEqual(ok(Object.assign({ purpose: 3 }, base), "teaching").updates["c/cA"], base);
+  for (const bad of [{ version: 13 }, { version: "x".repeat(41) }, { at: "5" }, { at: null }, { version: undefined }]) {
+    const p = ok(Object.assign({}, base, bad), "research");
+    assert.deepStrictEqual(p.updates, {}, JSON.stringify(bad) + ": a record the rule would refuse was written");
+    assert.strictEqual(p.refused, 1);
+  }
 });
 
-test("planConsentWrites: `refused` counts only participants the restore would have written, blocked by a malformed live record", () => {
-  const p = planConsentWrites({ consentsPath: "c",
-    records: { cP: YES },
-    live: { cP: "bad", cQ: "bad", cR: "bad" },
-    livePool: { cQ: { consent: YES }, cS: { consent: YES } } });
-  /* cP: archived, live record malformed -> refused. cQ: not archived, but its
-     pool copy would have been carried into the record -> refused. cR: nothing
-     would have been written -> not counted. cS: no private record, the pool
-     copy is written -> not refused. */
-  assert.strictEqual(p.refused, 2);
-  assert.deepStrictEqual(p.updates, { "c/cS": YES });
+/* ── finding E: sampled over every flag, every copy ── */
+
+test("planConsentWrites: sampled — every flag on every copy; never wider, archived unchanged when alone, always the rule's shape", () => {
+  /* 4 values x 4 flags x 3 copies x 3 private states x 3 pool states x 2
+     (row or none) x version validity is far too many to enumerate, so this
+     draws 30 000 cases from a fixed seed (mulberry32), the same on every run. */
+  let seed = 516;
+  const rnd = () => { seed |= 0; seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  const pick = (xs) => xs[Math.floor(rnd() * xs.length)];
+  const FLAG = ["workshop", "research", "transcript", "verification"];
+  const ABSENT = Symbol("absent");
+  const copy = (version) => {
+    const c = { version, at: pick([1, 2, "3"]) };
+    for (const k of FLAG) { const v = pick([true, false, ABSENT, "yes"]); if (v !== ABSENT) c[k] = v; }
+    if (rnd() < 0.2) c.note = "x";
+    return c;
+  };
+  const sanitisedAlone = (a) => {
+    const out = {};
+    for (const k of FLAG) {
+      if (typeof a[k] === "boolean") out[k] = a[k];
+      else if (k === "workshop" || k === "research") out[k] = false;
+    }
+    if (typeof a.version === "string" && a.version.length <= 40) out.version = a.version;
+    if (typeof a.at === "number") out.at = a.at;
+    return out.version !== undefined && out.at !== undefined ? out : null;
+  };
+  for (let i = 0; i < 30000; i++) {
+    const archived = copy(pick(["a", "a", 7]));
+    const privState = pick(["absent", "valid", "malformed"]);
+    const poolState = pick(["absent", "valid", "nonObject"]);
+    const priv = privState === "valid" ? copy(pick(["p", "p", 8])) : privState === "malformed" ? "bad" : undefined;
+    const pool = poolState === "valid" ? copy(pick(["o", "o", 9])) : poolState === "nonObject" ? "x" : undefined;
+    const inBody = rnd() < 0.8;
+    const label = JSON.stringify({ i, archived, priv, pool, inBody });
+    const p = planConsentWrites({ consentsPath: "c", records: { cA: archived },
+      restoredPool: inBody ? rows("cA") : rows("cB"),
+      live: priv === undefined ? null : { cA: priv },
+      livePool: pool === undefined ? null : { cA: { name: "Ann", consent: pool } } });
+    const out = p.updates["c/cA"];
+    if (!inBody) { assert.deepStrictEqual(p.updates, {}, label); continue; }
+    if (privState === "malformed") { assert.strictEqual(out, undefined, label); assert.strictEqual(p.refused, 1, label); continue; }
+    const live = [priv, pool].filter((c) => c && typeof c === "object");
+    const seen = live.length ? effectiveConsent(pool && typeof pool === "object" ? pool : undefined, priv) : null;
+    if (out === undefined) { assert.strictEqual(p.refused, 1, label + ": nothing written and nothing counted"); continue; }
+    assert.ok(passesRuleShape(out, "research"), label + ": " + JSON.stringify(out));
+    for (const k of FLAG) {
+      if (out[k] !== true) continue;
+      assert.strictEqual(archived[k], true, label + ": " + k + " wider than the archived copy");
+      if (seen) assert.strictEqual(seen[k], true, label + ": " + k + " wider than readers saw live");
+    }
+    if (!seen) assert.deepStrictEqual(out, sanitisedAlone(archived), label + ": the archived record was changed");
+  }
 });
 
 test("planConsentWrites: an erased client id gets no record, and a live leftover of theirs is removed", () => {
-  const p = planConsentWrites({ consentsPath: "consents/X", records: { cA: YES, cB: YES },
+  const p = planFor({ consentsPath: "consents/X", records: { cA: YES, cB: YES },
     live: { cA: YES }, erasedClientIds: new Set(["cA"]) });
   assert.deepStrictEqual(p.updates, { "consents/X/cA": null, "consents/X/cB": YES });
   assert.strictEqual(p.withheld, 1);
@@ -501,11 +586,55 @@ test("REAL restore over a live session: the live pool copy's refusal survives th
     assert.strictEqual(r.code, 0, r.out);
     assert.strictEqual(at(r.tree, "consents/DEF-234/cA/research"), false,
       "an archived and private yes outvoted the live pool copy's no");
-    assert.strictEqual(at(r.tree, "consents/DEF-234/cZ/research"), false,
-      "a participant the archive does not hold lost their pool refusal with the session body");
+    assert.deepStrictEqual(at(r.tree, "consents/DEF-234/cZ"), YES,
+      "a participant who is not in the restored session had their private record changed");
+    assert.strictEqual(at(r.tree, "sessions/DEF-234/pool/cZ"), null, "their pool row goes with the session body");
     assertNoPoolCopy(r);
-    assert.match(r.out, /1 participant\(s\) not in the archive: their record rewritten to what readers saw live/);
+    assert.doesNotMatch(r.out, /not in the archive/);
     assertNothingPrivateLogged(r.out);
+  });
+});
+
+test("REAL restore, finding B: nothing is created for someone who joined after the snapshot, or for another session's participant", () => {
+  withDir((dir) => {
+    const file = snapshotFile(dir, { [DEF_KEY]: body(YES, NO) });
+    const live = body(undefined, undefined);
+    live.pool.cN = { name: "Nina Late", at: 12, consent: YES };
+    live.clientMapping.cN = "uidN";
+    const tree = { sessions: { "DEF-234": live } };
+    const r = restore(file, tree);
+    assert.strictEqual(r.code, 0, r.out);
+    assert.deepStrictEqual(Object.keys(at(r.tree, "consents/DEF-234")).sort(), ["cA", "cB"],
+      "a consent record was created for a client id the restored session does not hold");
+    assertNoPoolCopy(r);
+  });
+});
+
+test("REAL restore, finding C: an erased participant's live leftover under an unknown client id gets no record", () => {
+  withDir((dir) => {
+    const file = snapshotFile(dir, { [DEF_KEY]: body(YES, YES) });
+    const rec = buildRecord({ locationKey: DEF_KEY, identity: { uid: "uidA", clientIds: ["cA"] },
+      at: new Date(NOW - DAY).toISOString() });
+    const live = body(undefined, undefined);
+    live.pool.cA2 = { name: "Ann Dupont", at: 13, consent: YES };
+    live.clientMapping.cA2 = "uidA";
+    const tree = { erasures: { "-e1": { records: [rec] } }, sessions: { "DEF-234": live } };
+    const r = restore(file, tree);
+    assert.strictEqual(r.code, 0, r.out);
+    assert.deepStrictEqual(at(r.tree, "consents/DEF-234"), { cB: YES });
+    assertNoPoolCopy(r);
+  });
+});
+
+test("REAL restore, finding A: a field the consents rule refuses is not written to the private node", () => {
+  withDir((dir) => {
+    const file = snapshotFile(dir, { [DEF_KEY]: body(Object.assign({}, YES, { note: "x", verification: "yes" }), undefined) });
+    const r = restore(file, {});
+    assert.strictEqual(r.code, 0, r.out);
+    const out = at(r.tree, "consents/DEF-234/cA");
+    assert.ok(!("note" in out), JSON.stringify(out));
+    assert.ok(!("verification" in out), "a non-boolean optional flag is dropped");
+    assert.ok(passesRuleShape(out, "research"));
   });
 });
 
@@ -516,7 +645,7 @@ test("REAL restore: a live record that is not an object refuses that participant
     assert.strictEqual(r.code, 0, r.out);
     assert.deepStrictEqual(at(r.tree, "consents/DEF-234"), { cA: "garbage", cB: NO });
     assertNoPoolCopy(r);
-    assert.match(r.out, /1 participant\(s\) whose consent could not be written: their live record is not an object \(left as it is\)/);
+    assert.match(r.out, /1 participant\(s\) whose consent could not be written: their live record is not an object, or the record would not be one the consents rule accepts \(left as it is\)/);
   });
 });
 

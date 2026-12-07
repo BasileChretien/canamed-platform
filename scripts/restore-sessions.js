@@ -32,22 +32,25 @@
  *   - IN THE SAME multi-path update as the sessions, which the database
  *     applies all or nothing: there is no moment where a session is back and
  *     its records are not, or the other way round;
+ *   - ONLY for a client id with a pool row in the restored body and an
+ *     archived copy. Nothing is written or created for anyone else: a
+ *     participant who is not in the snapshot is no longer in the session
+ *     after a restore; a private record they already had is left exactly as
+ *     it is, and a consent copy in their live pool row goes with the body;
  *   - what readers see live is the EFFECTIVE consent,
  *     effectiveConsent(livePoolCopy, livePrivateRecord); the restore removes
  *     the live pool copy with the session body;
- *   - an archived participant with no live copy gets the archived record as
- *     it is; with one, a flag is written true only if it is true in the
- *     archived copy AND in the effective live consent (a flag either lacks
- *     counts as not given: an older archived copy lacking a later flag turns
- *     it false), under the live version and date (narrowed() in
- *     lib/restore-consent.js);
- *   - a participant not in the archive who has a live pool copy gets the
- *     effective live consent written to the private node (nothing when it
- *     equals the private record), so what readers see does not change;
- *     without a pool copy nothing changes. Never wider than what readers saw
- *     live, and for an archived participant never wider than the archive;
- *   - a live private record that is not an object blocks the write the
- *     restore would otherwise make for that participant (counted as refused);
+ *   - an archived participant with no live copy gets the archived record;
+ *     with one, a flag is written true only if it is true in the archived
+ *     copy AND in the effective live consent (a flag either lacks counts as
+ *     not given: an older archived copy lacking a later flag turns it false),
+ *     under the live version and date (narrowed() in lib/restore-consent.js).
+ *     Never wider than the archived copy, and for a participant who has a
+ *     live consent never wider than what readers saw live;
+ *   - every record written keeps only what the consents rule accepts
+ *     (sanitise() in lib/restore-consent.js); one the rule would still refuse
+ *     (no valid version or date) is not written, and a live private record
+ *     that is not an object blocks the write: both counted as refused;
  *   - an erased participant gets no record, and a live record of theirs is
  *     removed in the same update;
  *   - the update is checked for a pool consent path right before it is sent,
@@ -211,7 +214,7 @@ async function main() {
   }
   const consentUpdates = {};
   const consentTally = { written: 0, combined: 0, withheld: 0, leftoversRemoved: 0, refused: 0,
-                         liveCarried: 0, notRecords: 0 };
+                         noRow: 0, notRecords: 0 };
   /* A key that names no session location (the reserved default key `orgs`):
      the dry run still prints the plan, as it always did, and names it; the
      live run fails on it below, before anything is written. */
@@ -238,14 +241,16 @@ async function main() {
     try { loc = locationForKey(k); } catch (_) { unplaceable.push(k); continue; }
     const live = await readLive(k, "consent records", loc.consentsPath);
     /* The live pool: a consent copy still there goes with the session body,
-       so the effective live consent it was part of is what the restore holds
-       the private record to. Loaded into this process only; nothing of it is
-       printed. */
+       so the effective live consent it is part of is what an archived
+       participant's record is held to. Loaded into this process only; nothing
+       of it is printed. */
     const livePool = await readLive(k, "live pool", loc.path + "/pool");
+    const restored = unfolded.session && typeof unfolded.session === "object" ? unfolded.session : {};
     const plan = planConsentWrites({ consentsPath: loc.consentsPath, records: unfolded.records,
-      live, livePool, erasedClientIds: erasedByKey[k] });
+      restoredPool: restored.pool, live, livePool, sessionPurpose: restored.purpose,
+      erasedClientIds: erasedByKey[k] });
     Object.assign(consentUpdates, plan.updates);
-    for (const t of ["written", "combined", "withheld", "leftoversRemoved", "refused", "liveCarried"]) {
+    for (const t of ["written", "combined", "withheld", "leftoversRemoved", "refused", "noRow"]) {
       consentTally[t] += plan[t];
     }
   }
@@ -265,8 +270,9 @@ async function main() {
               `${consentTally.withheld} withheld (erased); ` +
               `${consentTally.leftoversRemoved} leftover record${consentTally.leftoversRemoved === 1 ? "" : "s"} ` +
               `of an erased participant removed; ` +
-              `${consentTally.refused} participant(s) whose consent could not be written: their live record is not an object (left as it is); ` +
-              `${consentTally.liveCarried} participant(s) not in the archive: their record rewritten to what readers saw live, as the pool copy goes; ` +
+              `${consentTally.refused} participant(s) whose consent could not be written: their live record is not an object, ` +
+              `or the record would not be one the consents rule accepts (left as it is); ` +
+              `${consentTally.noRow} archived record(s) not written: no pool row in the restored session; ` +
               `${consentTally.notRecords} pool ${consentTally.notRecords === 1 ? "copy that was" : "copies that were"} ` +
               "not a record dropped.");
   console.log("");

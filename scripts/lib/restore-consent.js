@@ -25,35 +25,41 @@
  * update as the session. assertNoPoolConsent() is the last check before that
  * update: it refuses one that would put a copy back in a pool row.
  *
- * WHAT IS ALREADY IN THE DATABASE (a restore over a session that is partly
- * there). Readers see a participant's EFFECTIVE live consent:
- * effectiveConsent(livePoolCopy, livePrivateRecord), the one decision lib.js
- * and lib/consent-record.js make (the private record alone when there is no
- * pool copy that is an object). The restore replaces the session body, so a
- * live pool copy disappears with it. Hence, per participant:
- *   - IN THE ARCHIVE, no live copy at all: the archived record, unchanged.
- *   - IN THE ARCHIVE, with a live copy: narrowed() between the archived copy
- *     and the effective live consent. A flag is true only if it is true in
- *     both; a flag the effective live consent lacks counts as not given, and
- *     so does one the archived copy lacks (an older archived copy, from a
+ * WHICH PARTICIPANTS GET A RECORD. Only a client id that has a pool row in
+ * the restored session body (after the suppression and the unfold), and an
+ * archived consent copy. Nothing is written or created for any other client
+ * id: a participant who is not in the snapshot (who joined after it, or
+ * belongs to another session that reused the code) is no longer in the
+ * session after a restore; a private consent record they already had is left
+ * exactly as it is, and a consent copy in their live pool row goes with the
+ * session body. The one deletion outside that set: a live record of a client
+ * id the suppression list names for this session (a leftover the erasure could
+ * not reach).
+ *
+ * WHAT IS WRITTEN for such a participant. Readers see their EFFECTIVE live
+ * consent, effectiveConsent(livePoolCopy, livePrivateRecord), the one decision
+ * lib.js and lib/consent-record.js make (the private record alone when there
+ * is no pool copy that is an object); the restore removes the pool copy with
+ * the session body.
+ *   - No live copy at all: the archived record.
+ *   - A live copy: narrowed() between the archived copy and the effective live
+ *     consent. A flag is true only if it is the boolean true in both; a flag
+ *     either lacks counts as not given (so an older archived copy, from a
  *     notice before a flag existed, turns that flag false). The version, date
- *     and other fields are the effective live consent's. A flag is written
- *     only if the effective live consent holds it, or the rules require it
- *     (workshop, research: then false); an optional flag it lacks stays absent.
- *   - NOT IN THE ARCHIVE, with a live pool copy: the effective live consent is
- *     written to the private node, so what readers see does not change when
- *     the pool copy goes; nothing is written when it equals the private record.
- *   - NOT IN THE ARCHIVE, no live pool copy: nothing changes.
- * So a restored consent is never wider than what readers saw live, and for an
- * archived participant never wider than the archive. effectiveConsent() is
- * used, not changed: it is shared with the client.
- * A live private record that is not an object blocks any write for that
- * participant (counted as `refused` when the restore would otherwise have
- * written or rewritten their record): the node stays as it is, and with no
- * pool copy left after the restore readers read it as no consent.
+ *     and other fields are the effective live consent's; an optional flag it
+ *     lacks stays absent.
+ * So the record is never wider than the archived copy, and for a participant
+ * who has a live consent never wider than what readers saw live.
+ * effectiveConsent() is used, not changed: it is shared with the client.
+ *
+ * EVERYTHING WRITTEN passes through sanitise(), which keeps only what the
+ * consents rule accepts (database.rules.json, `consents/$sessionId/$clientId`,
+ * which refuses any other field): see sanitise() for each field. A record the
+ * rule would still refuse (no valid version or date) is not written: that
+ * participant is refused and counted, like one whose live private record is
+ * not an object (fail closed: such a node is left as it is).
  */
 
-const { isDeepStrictEqual } = require("node:util");
 const { effectiveConsent } = require("../../docs/Third_session/PBL_platform/lib.js");
 
 const isMap = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
@@ -106,19 +112,52 @@ function unfoldConsent(session) {
    required by the rules on consents/… (hasChildren), the other two optional. */
 const FLAGS = ["workshop", "research", "transcript", "verification"];
 const REQUIRED_FLAGS = ["workshop", "research"];
+/* Every field the consents rule accepts; it refuses any other ($other: false).
+   tests/restore-consent.test.js reads the rule and checks this list against it. */
+const CONSENT_FIELDS = Object.freeze(FLAGS.concat(["version", "at", "purpose"]));
+const VERSION_MAX = 40;
 
 /**
- * The record written for an archived participant who has a live consent:
- * `seen` (the effective live consent) narrowed by the archived copy. A flag is
- * true only if it is true (the boolean) in both; a flag `seen` lacks counts as
- * not given. Shape: `seen` with its own version, date and other fields; a flag
- * is written only if `seen` holds it or the rules require it, and then as a
- * boolean. Never wider than `seen`, never wider than `archived`.
+ * The record as the consents rule accepts it, or null when it cannot be one.
+ *   workshop, research    the boolean, or false when absent or not a boolean
+ *                         (the rule requires both: not given = false)
+ *   transcript,
+ *   verification          the boolean, or dropped when absent or not a boolean
+ *   version               kept if a string of at most 40 characters, else
+ *                         dropped -> the record is refused (the rule requires it)
+ *   at                    kept if a finite number, else dropped -> refused (the
+ *                         rule requires it; its time window binds a client
+ *                         writing now, not the Admin SDK restoring a past date)
+ *   purpose               kept only as "teaching", in a teaching session, beside
+ *                         research false and transcript not true (what the rule
+ *                         asks); otherwise dropped
+ *   anything else         dropped
+ * @param {object} rec
+ * @param {string} sessionPurpose the restored session's `purpose` (absent = research)
+ */
+function sanitise(rec, sessionPurpose) {
+  const out = {};
+  for (const k of FLAGS) {
+    if (typeof rec[k] === "boolean") out[k] = rec[k];
+    else if (REQUIRED_FLAGS.includes(k)) out[k] = false;
+  }
+  if (typeof rec.version === "string" && rec.version.length <= VERSION_MAX) out.version = rec.version;
+  if (typeof rec.at === "number" && Number.isFinite(rec.at)) out.at = rec.at;
+  if (rec.purpose === "teaching" && sessionPurpose === "teaching"
+      && out.research === false && out.transcript !== true) out.purpose = "teaching";
+  return out.version !== undefined && out.at !== undefined ? out : null;
+}
+
+/**
+ * The archived copy narrowed by `seen`, the effective live consent: a flag is
+ * true only if it is the boolean true in both; a flag `seen` lacks (or holds as
+ * anything but a boolean) is not given. The other fields are `seen`'s.
+ * sanitise() then shapes it.
  */
 function narrowed(seen, archived) {
   const out = Object.assign({}, seen);
   for (const k of FLAGS) {
-    if (!REQUIRED_FLAGS.includes(k) && !hasOwn(seen, k)) { delete out[k]; continue; }
+    if (typeof seen[k] !== "boolean") { delete out[k]; continue; }
     out[k] = seen[k] === true && archived[k] === true;
   }
   return out;
@@ -142,54 +181,50 @@ function livePoolCopies(livePool) {
  * @param {object} args
  * @param {string} args.consentsPath  the location's consentsPath (session-trees.js)
  * @param {Object<string, object>} args.records  from unfoldConsent()
+ * @param {object|null} args.restoredPool  the restored body's pool (unfoldConsent()'s
+ *   session.pool): only a client id with a row there gets a record
  * @param {object|null} args.live  what the database holds at consentsPath now
  * @param {object|null} [args.livePool]  what it holds at <session>/pool now
+ * @param {string} [args.sessionPurpose]  the restored body's `purpose`
  * @param {Set<string>} [args.erasedClientIds]  client ids the suppression list
  *   names for this session. None gets a record; a live record of theirs (a
  *   leftover the erasure could not reach) is removed in the same update.
- * @returns {{updates: object, written: number, combined: number,
- *            withheld: number, leftoversRemoved: number, refused: number,
- *            liveCarried: number}}
- *   updates      path -> value, to merge into the restore's update. Never the
- *                whole consents node.
- *   written      archived records written to their private node
- *   combined     of those, ones narrowed against an effective live consent
- *   withheld     archived records of erased participants, not written
- *   refused      participants whose record the restore would have written or
- *                rewritten, but whose live private record is not an object:
- *                nothing written, the node left as it is (fail closed)
- *   liveCarried  participants not in the archive whose effective live consent
- *                is written to the private node because their pool copy goes
+ * @returns {{updates: object, written: number, combined: number, withheld: number,
+ *            leftoversRemoved: number, refused: number, noRow: number}}
+ *   updates   path -> value, to merge into the restore's update. Never the
+ *             whole consents node.
+ *   written   records written to their private node
+ *   combined  of those, ones narrowed against an effective live consent
+ *   withheld  archived records of erased participants, not written
+ *   refused   participants who would have got a record, but whose live
+ *             private record is not an object, or whose record the consents
+ *             rule would refuse: nothing written, the node left as it is
+ *   noRow     archived records whose client id has no pool row in the
+ *             restored body (the row held nothing but the copy): not written
  */
-function planConsentWrites({ consentsPath, records, live, livePool, erasedClientIds }) {
+function planConsentWrites({ consentsPath, records, restoredPool, live, livePool, sessionPurpose, erasedClientIds }) {
   const erased = erasedClientIds || new Set();
   const current = asKeyed(live) || {};
+  const rowsNow = asKeyed(restoredPool) || {};
   const poolCopies = livePoolCopies(livePool);
   const recs = records || {};
   const updates = {};
-  const tally = { written: 0, combined: 0, withheld: 0, leftoversRemoved: 0, refused: 0, liveCarried: 0 };
+  const tally = { written: 0, combined: 0, withheld: 0, leftoversRemoved: 0, refused: 0, noRow: 0 };
   const has = (o, cid) => hasOwn(o, cid) && o[cid] !== null && o[cid] !== undefined;
-  const cids = new Set(Object.keys(recs).concat(Object.keys(poolCopies)));
-  for (const cid of cids) {
-    if (erased.has(cid)) { if (has(recs, cid)) tally.withheld++; continue; }
+  for (const cid of Object.keys(recs)) {
+    if (!has(recs, cid)) continue;
+    if (erased.has(cid)) { tally.withheld++; continue; }
+    if (!has(rowsNow, cid)) { tally.noRow++; continue; }
     const priv = has(current, cid) ? current[cid] : undefined;
-    const poolCopy = poolCopies[cid];
-    const archived = has(recs, cid);
-    /* Every cid here would be written or rewritten (an archived record, or a
-       pool copy to carry over), so a malformed private record blocks a write. */
     if (priv !== undefined && !isMap(priv)) { tally.refused++; continue; }
     /* What readers see today: the same call, argument order and all, that
        lib.js and lib/consent-record.js make. null when neither copy exists. */
-    const seen = effectiveConsent(poolCopy, priv);
-    if (archived) {
-      tally.written++;
-      if (!seen) { updates[consentsPath + "/" + cid] = recs[cid]; continue; }
-      tally.combined++;
-      updates[consentsPath + "/" + cid] = narrowed(seen, recs[cid]);
-    } else if (!(priv && isDeepStrictEqual(seen, priv))) {
-      updates[consentsPath + "/" + cid] = seen;
-      tally.liveCarried++;
-    }
+    const seen = effectiveConsent(poolCopies[cid], priv);
+    const record = sanitise(seen ? narrowed(seen, recs[cid]) : recs[cid], sessionPurpose);
+    if (record === null) { tally.refused++; continue; }
+    if (seen) tally.combined++;
+    updates[consentsPath + "/" + cid] = record;
+    tally.written++;
   }
   for (const cid of erased) {
     if (has(current, cid)) {
@@ -243,4 +278,4 @@ function assertNoPoolConsent(updates) {
   }
 }
 
-module.exports = { unfoldConsent, planConsentWrites, poolConsentPaths, assertNoPoolConsent };
+module.exports = { unfoldConsent, planConsentWrites, poolConsentPaths, assertNoPoolConsent, sanitise, CONSENT_FIELDS };
