@@ -60,10 +60,19 @@ test("asRtdbWould uses val()'s array condition (max < 2n; keys pinned below): {1
    key of an array .val() returns is the canonical decimal of its index:
    String(i) IS the database key, and asKeyed() can never rename "01" to "1". */
 test("asRtdbWould follows the installed @firebase/database's val() rule; leading zeros and signs never make an array", () => {
-  const sdkFile = require.resolve("@firebase/database",
-    { paths: [path.dirname(require.resolve("@firebase/database-compat"))] });
+  /* The copy the Admin scripts load: firebase-admin's own dependency chain,
+     not whichever @firebase/database happens to be hoisted. */
+  const from = (name, base) => require.resolve(name, { paths: [path.dirname(base)] });
+  const sdkFile = from("@firebase/database", from("@firebase/database-compat", require.resolve("firebase-admin")));
   const src = fs.readFileSync(sdkFile, "utf8");
-  const val = src.slice(src.indexOf("    val(exportFormat) {"), src.indexOf("convert to array"));
+  /* This test READS THE SDK's SOURCE, so a release that only reformats val()
+     turns it red. That is the point of it, and each message says what to do:
+     read val() again and, if the rule is the same, update the markers here. */
+  const start = src.search(/\n\s*val\(exportFormat\) \{/);
+  const end = src.indexOf("convert to array", start);
+  assert.ok(start >= 0, `ChildrenNode.val(exportFormat) not found in ${sdkFile}: the SDK was rewritten, re-read it`);
+  assert.ok(end > start, `the "convert to array" branch of val() not found in ${sdkFile}: re-read val()`);
+  const val = src.slice(start, end);
   assert.match(val, /ChildrenNode\.INTEGER_REGEXP_\.test\(key\)/, "val() no longer tests keys this way: re-read it");
   assert.match(val, /!exportFormat && allIntegerKeys && maxKey < 2 \* numKeys/, "val()'s array condition changed");
   const m = src.match(/ChildrenNode\.INTEGER_REGEXP_ = (\/[^;]*\/);/);
