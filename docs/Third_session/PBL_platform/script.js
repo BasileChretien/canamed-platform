@@ -3745,9 +3745,10 @@ function writeRoster() {
    the tab's id is shown to be this account's (ensureOwnMapping after the
    refusal, a pool row that landed) and on entering the room. Meanwhile a
    notice with Try again stays on the screen the participant is on, the room
-   included. A success clears it (tests/consent-record.test.js). */
+   included. A success clears it, and an answer that comes after a later
+   write landed changes nothing (tests/consent-record.test.js). */
 const CONSENT_AUTO_TRIES = 3;
-let consentNotice = null, consentRefusedIn = "", consentUnsaved = "", consentAutoTries = 0;
+let consentNotice = null, consentRefusedIn = "", consentUnsaved = "", consentAutoTries = 0, consentSeq = 0, consentLanded = 0;
 function clearConsentNotice() {
   if (consentNotice) recordBlocked(consentNotice, null, "consent");
   consentNotice = null;
@@ -3759,18 +3760,21 @@ function showConsentNotice() {
 }
 function writeConsentRecord() {
   if (!myConsent) return Promise.resolve();
-  const code = sessionNum, cid = clientId;
+  const code = sessionNum, cid = clientId, seq = ++consentSeq;
+  // still unsaved, in the session and tab this write was for
+  const unsaved = () => joined && consentUnsaved === code && code === sessionNum && cid === clientId;
+  const notice = () => { if (unsaved()) showConsentNotice(); };
   return db.ref(consentBasePath(code) + "/" + cid).set(myConsent).then(() => {
+    consentLanded = Math.max(consentLanded, seq);
     if (consentUnsaved === code) consentUnsaved = "";
     clearConsentNotice();
   }, e => {
     try { consentRefusedIn === code || CanamedTelemetry.record("consent-record-refused", { code: String(e && e.code) }); } catch (_) {}
     consentRefusedIn = code;
-    if (!joined || code !== sessionNum || cid !== clientId) return;
+    if (!joined || code !== sessionNum || cid !== clientId || consentLanded > seq) return;
     consentUnsaved = code;
-    if (consentAutoTries >= CONSENT_AUTO_TRIES) return showConsentNotice();
-    return ensureOwnMapping(1).then(st => st === "ok" ? retryConsentRecord() : showConsentNotice(),
-      () => showConsentNotice());
+    if (consentAutoTries >= CONSENT_AUTO_TRIES) return notice();
+    return ensureOwnMapping(1).then(st => st === "ok" ? retryConsentRecord() : notice(), notice);
   });
 }
 /* Writes the record again if it is still unsaved in this session; past the

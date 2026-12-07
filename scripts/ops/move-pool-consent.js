@@ -30,8 +30,13 @@
  * is still the copy that was read. The node is then read once more: if it
  * changed between the read-back and the removal and no longer holds what the
  * pool copy said, the removed copy's flags are merged back into it, so a
- * false is never lost (settleAfterRemove(); if that cannot be shown, the pool
- * copy is put back and counted as failed). A check that fails, or a pool copy
+ * false is never lost; a record erased meanwhile stays erased
+ * (settleAfterRemove(); if that cannot be shown after 3 merges, the pool copy
+ * is put back, only into the participant's row if it is still there, and
+ * counted as failed). Every transaction's update answers the SDK's first
+ * call, made with the cached value (null), with a value rather than an
+ * abort, so it reaches the server (see writeNode and the functions after it).
+ * A check that fails, or a pool copy
  * that changed meanwhile, is counted, left in place, and makes the run exit 1. A
  * run that stops halfway has lost nothing: a record is never removed from
  * the pool row before it is at its node, and the two copies then agree. Run
@@ -41,7 +46,10 @@
  *
  * WHAT IT READS. The session list (shallow), the keys of each session's pool
  * (shallow), and, per row, only `pool/<cid>/consent` and the record at the
- * node; never a name, an answer or anything else in the row. What it prints
+ * node; never a name, an answer or anything else in the row, with one
+ * exception: a pool copy put back (above) is written by a transaction on the
+ * row, which loads that one row into this process (to check it is still a
+ * participant's row). Nothing of it is printed or kept. What it prints
  * is counts; `--list` adds the session keys. No client id, name or record is
  * printed.
  *
@@ -123,11 +131,10 @@ const badKey = (k) => /[.#$\[\]\/]/.test(k);
  * @returns {Promise<boolean>} true when the pool copy is gone
  */
 async function moveOne(deps, poolPath, nodePath, poolCopy) {
-  await deps.transaction(nodePath, (cur) => planMove(poolCopy, cur).record);
+  await deps.transaction(nodePath, writeNode(poolCopy));
   const now = await deps.io.value(encodeRestPath(nodePath));
   if (!isMovable(poolCopy, now)) return false;
-  const res = await deps.transaction(poolPath,
-    (cur) => (cur === null || isDeepStrictEqual(cur, poolCopy) ? null : undefined));
+  const res = await deps.transaction(poolPath, removeCopy(poolCopy));
   if (!(res && res.committed)) return false;
   return settleAfterRemove(deps, poolPath, nodePath, poolCopy);
 }
@@ -144,7 +151,8 @@ const SETTLE_TRIES = 3;
  * what is there then), so a false the pool copy held is never lost. A record
  * that is gone is left gone: it was erased, and no record grants nothing.
  * If the node still cannot be shown to hold it after SETTLE_TRIES merges, the
- * pool copy is put back (only into a row that still exists), where readers'
+ * pool copy is put back, by a transaction on the ROW that writes only into a
+ * participant's row that is still there (putBack), where readers'
  * effectiveConsent() fallback reads it, and the record counts as failed.
  * A write after the last read here is the participant's own later choice.
  * @returns {Promise<boolean>} true when the node holds what the pool copy said
@@ -154,14 +162,43 @@ async function settleAfterRemove(deps, poolPath, nodePath, poolCopy) {
     const now = await deps.io.value(encodeRestPath(nodePath));
     if (now === null || isMovable(poolCopy, now)) return true;
     if (i === SETTLE_TRIES) break;
-    await deps.transaction(nodePath, (cur) => (isMap(cur) ? planMove(poolCopy, cur).record : undefined));
+    await deps.transaction(nodePath, mergeBack(poolCopy));
   }
-  const rowPath = poolPath.slice(0, -"/consent".length);
-  if (isMap(await deps.io.shallow(encodeRestPath(rowPath)))) {
-    await deps.transaction(poolPath, (cur) => (cur === null ? poolCopy : undefined));
-  }
+  await deps.transaction(poolPath.slice(0, -"/consent".length), putBack(poolCopy));
   return false;
 }
+
+/* The update functions of the transactions. The SDK calls each FIRST with
+   its cached value, null here (nothing listens on these paths; the reads go
+   over REST), and an update that returns undefined then aborts without
+   reaching the server. So each answers null with a value: the server refuses
+   it when it holds something else and calls again with what it holds, and
+   that value is also the right one to write when the server's is null.
+   tests/move-pool-consent.test.js runs them that way (fakeDb.transaction). */
+
+/* The node write: null -> the pool copy (a copy); a record -> the merge. */
+const writeNode = (poolCopy) => (cur) => planMove(poolCopy, cur).record;
+
+/* The pool copy's removal: null -> null (nothing left to remove); the copy
+   that was read -> null; anything else (changed meanwhile) -> abort. */
+const removeCopy = (poolCopy) => (cur) => (cur === null || isDeepStrictEqual(cur, poolCopy) ? null : undefined);
+
+/* The merge back: null -> null (an erased record stays erased); a record ->
+   the merge; anything else -> abort. */
+const mergeBack = (poolCopy) => (cur) => (cur === null ? null : isMap(cur) ? planMove(poolCopy, cur).record : undefined);
+
+/* The put-back, on the ROW, so the check that the row exists and the write
+   are one atomic step: null -> null (a row that is gone stays gone, never a
+   stub {consent} for an erased or departed participant); a participant's row
+   (name and at) with no consent -> that row with the pool copy back in it;
+   anything else -> abort. It loads the row into this process; nothing of it
+   is printed. */
+const putBack = (poolCopy) => (row) => {
+  if (row === null) return null;
+  const isRow = isMap(row) && typeof row.name === "string" && row.at !== undefined && row.at !== null;
+  return isRow && (row.consent === undefined || row.consent === null)
+    ? Object.assign({}, row, { consent: poolCopy }) : undefined;
+};
 
 /**
  * The whole run, with every side effect injected (tests use fakes).

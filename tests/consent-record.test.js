@@ -635,9 +635,10 @@ function joinPage(o) {
     set: (v) => {
       writes.push({ path: p, value: plain(v) });
       const no = typeof refuse === "function" ? refuse(p, writes.length) : refuse && refuse.test(p);
-      return no
-        ? Promise.reject(Object.assign(new Error("denied"), { code: "PERMISSION_DENIED" }))
-        : Promise.resolve();
+      const denied = () => Object.assign(new Error("denied"), { code: "PERMISSION_DENIED" });
+      /* A promise from refuse(): the answer comes when it settles (true: refused). */
+      if (no && typeof no.then === "function") return no.then((r) => (r ? Promise.reject(denied()) : undefined));
+      return no ? Promise.reject(denied()) : Promise.resolve();
     },
     child: (c) => ref(p + "/" + c)
   });
@@ -650,10 +651,10 @@ function joinPage(o) {
     el: (id) => screens[id] || null,
     recordBlocked: (card, retry, why, atTop) => blocked.push({ card: card && card.id, retry, why, atTop }),
     screenOnView: () => screens[s.onView],
-    ensureOwnMapping: (tries) => { mappingChecks.push(tries); return Promise.resolve(mapping); }
+    ensureOwnMapping: (tries) => { mappingChecks.push(tries); return typeof mapping === "function" ? mapping() : Promise.resolve(mapping); }
   };
   vm.createContext(s);
-  const decl = SCRIPT.match(/\nconst CONSENT_AUTO_TRIES = 3;\nlet consentNotice = null, consentRefusedIn = "", consentUnsaved = "", consentAutoTries = 0;\n/);
+  const decl = SCRIPT.match(/\nconst CONSENT_AUTO_TRIES = 3;\nlet consentNotice = null, consentRefusedIn = "", consentUnsaved = ""[^\n]*\n/);
   assert.ok(decl, "the notice's state is no longer declared as the harness expects");
   vm.runInContext(decl[0].replace(/\b(const|let) /g, "var ") + ["_sessionPrefix", "oPath", "sPath", "consentBasePath", "linkId", "poolRow",
     "clearConsentNotice", "showConsentNotice", "writeConsentRecord", "retryConsentRecord"].map((n) => extractFn(SCRIPT, n)).join("\n") +
@@ -759,12 +760,58 @@ test("review fix 1 — entering the room writes an unsaved record again, and the
 
 test("review fix 1 — the prompts: after the refusal, on a pool row that landed, on entering the room; the budget is reset per join", () => {
   assert.match(extractFn(SCRIPT, "writeConsentRecord"),
-    /return ensureOwnMapping\(1\)\.then\(st => st === "ok" \? retryConsentRecord\(\) : showConsentNotice\(\),/);
+    /return ensureOwnMapping\(1\)\.then\(st => st === "ok" \? retryConsentRecord\(\) : notice\(\), notice\);/);
   assert.match(extractFn(SCRIPT, "writeOwnPoolRow"),
     /const done = \(\) => \{ if \(mine\(\)\) \{ poolRowState = ""; recordBlocked\(screenOnView\(\)\); retryConsentRecord\(\); \} \};/);
   assert.match(extractFn(SCRIPT, "enterRoom"), /\n  if \(!asAdmin\) retryConsentRecord\(\);\n/);
   assert.match(extractFn(SCRIPT, "_joinParticipantWireUp"), /consentAutoTries = 0;/);
   assert.match(extractFn(SCRIPT, "showConsentNotice"), /consentNotice = \(myRoom && el\("app"\)\) \|\| screenOnView\(\);/);
+});
+
+test("review round 2 — a mapping check that resolves after a later write saved the record raises no notice", async () => {
+  /* W1 (the join's) is refused and its chain waits on the mapping check; the
+     pool row lands and W2 saves the record; then the check answers. */
+  for (const outcome of ["rowed", "missing", "taken", "reject"]) {
+    let settle;
+    const held = new Promise((res, rej) => { settle = (v) => (v === "reject" ? rej(new Error("x")) : res(v)); });
+    const page = joinPage({ refuse: (p, n) => n === 1, mapping: () => held });
+    const w1 = page.run("writeConsentRecord()");
+    await new Promise((r) => setImmediate(r));
+    assert.strictEqual(page.s.consentUnsaved, "abc-def", "fixture: W1 was refused");
+    await page.run("retryConsentRecord()");
+    assert.strictEqual(page.s.consentUnsaved, "", "fixture: W2 saved it");
+    settle(outcome);
+    await w1;
+    assert.deepStrictEqual(page.blocked.filter((b) => b.retry), [], outcome + ": a notice over a saved record");
+  }
+});
+
+test("review round 2 — a held mapping check after the participant left, or moved session, raises no notice", async () => {
+  for (const leave of [(s) => { s.joined = false; }, (s) => { s.sessionNum = "bbb-222"; }]) {
+    let settle;
+    const held = new Promise((res) => { settle = res; });
+    const page = joinPage({ refuse: /^consents\//, mapping: () => held });
+    const w1 = page.run("writeConsentRecord()");
+    await new Promise((r) => setImmediate(r));
+    leave(page.s);
+    settle("rowed");
+    await w1;
+    assert.deepStrictEqual(page.blocked.filter((b) => b.retry), []);
+  }
+});
+
+test("review round 2 — a refusal that arrives after a later write landed does not mark the record unsaved", async () => {
+  /* W1 is slow to be refused; meanwhile Try again (W2) lands. */
+  let refuseW1;
+  const slow = new Promise((res) => { refuseW1 = () => res(true); });
+  const page = joinPage({ refuse: (p, n) => (n === 1 ? slow : false), mapping: "ok" });
+  const w1 = page.run("writeConsentRecord()");
+  await page.run("writeConsentRecord()");
+  refuseW1();
+  await w1;
+  assert.strictEqual(page.s.consentUnsaved, "", "a saved record marked unsaved");
+  assert.deepStrictEqual(page.blocked.filter((b) => b.retry), []);
+  assert.strictEqual(consentWrites(page), 2, "a saved record written again");
 });
 
 test("PHASE 2 — a refusal after the participant left, or for another session, shows nothing", async () => {

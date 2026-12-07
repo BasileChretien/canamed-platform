@@ -16,8 +16,12 @@
  *   - the node read once more after the removal (review fix 2): a node that
  *     changed meanwhile gets the removed copy's flags merged back, so a false
  *     is never lost; an erased node stays erased; a node that keeps changing
- *     gets a bounded number of merges, then the pool copy back (in a row
- *     that still exists) and a failed count;
+ *     gets a bounded number of merges, then the pool copy back and a failed
+ *     count; the put-back is one transaction on the row, so a row that went
+ *     (or is no longer a participant's row) is never recreated as a stub;
+ *   - transactions run as the Firebase SDK runs them (fakeDb.transaction):
+ *     first with the cached value, null, where undefined aborts locally; none
+ *     of the script's transactions aborts there;
  *   - a run that stops halfway loses nothing, and a second run finishes it;
  *     a third finds nothing to do;
  *   - every session in both trees, open AND closed; a dry run writes nothing;
@@ -127,11 +131,20 @@ function fakeDb(tree, opts) {
       return v === undefined ? null : clone(v);
     },
   };
+  /* As the Firebase SDK runs a transaction (review round 2): update() is
+     called FIRST with the locally cached value, which is null here (nothing
+     listens on these paths; reads go over REST). If that returns undefined
+     the transaction aborts locally and never reaches the server. Otherwise
+     the server compares; when its value is not null, update() runs again
+     with that value, and its answer is what is written (undefined aborts). */
   db.transaction = async (p, update) => {
     maybeFail("transaction", p);
     const cur = get(p);
-    const next = update(cur === undefined ? null : clone(cur));
-    if (next === undefined) { db.ops.push(["abort", p]); return { committed: false, value: cur === undefined ? null : clone(cur) }; }
+    const real = cur === undefined ? null : clone(cur);
+    let next = update(null);
+    if (next === undefined) { db.ops.push(["abort-local", p]); return { committed: false, value: null }; }
+    if (real !== null) next = update(real);
+    if (next === undefined) { db.ops.push(["abort", p]); return { committed: false, value: real }; }
     put(p, next);
     db.ops.push([next === null ? "remove" : "write", p]);
     if (o.tamper && next !== null) o.tamper(p, put);
@@ -382,6 +395,74 @@ test("review fix 2 — a pool copy is put back only into a row that still exists
   const out = await run({ apply: true }, deps(db, []));
   assert.strictEqual(out.failed, 1);
   assert.ok(!("cB" in db.tree.sessions.OPEN01.pool), "a stub row holding only the consent copy was created");
+});
+
+test("review round 2 — a row that goes between the check and the put-back is not recreated as a stub", async () => {
+  /* The node keeps changing, so the pool copy is to go back; the row is there
+     when it is looked at and gone (erase-participant.js, or the participant
+     leaving) by the time the put-back is written. */
+  const db = fakeDb(tree(), {
+    tamper: (p, put) => { if (p === "consents/OPEN01/cB" && removedB) put(p, YES); },
+  });
+  let removedB = false, rowGone = false;
+  const ROW = "sessions/OPEN01/pool/cB";
+  const goRow = () => { if (!rowGone && removedB) { rowGone = true; delete db.tree.sessions.OPEN01.pool.cB; } };
+  const realShallow = db.io.shallow;
+  db.io.shallow = async (p) => {
+    const out = await realShallow(p);
+    if (decodeURIComponent(p).replace(/^\/|\.json.*$/g, "") === ROW) goRow();   // seen, then gone
+    return out;
+  };
+  const realTx = db.transaction;
+  let merges = 0;
+  db.transaction = async (p, update) => {
+    if (p === "consents/OPEN01/cB" && removedB && ++merges > 3) goRow();
+    if ((p === ROW || p === ROW + "/consent") && removedB && merges >= 3) goRow();   // gone before the put-back
+    const res = await realTx(p, update);
+    if (p === ROW + "/consent" && !removedB) { removedB = true; db.tree.consents.OPEN01.cB = clone(YES); }
+    return res;
+  };
+  const out = await run({ apply: true }, deps(db, []));
+  assert.strictEqual(out.failed, 1);
+  assert.ok(rowGone, "fixture: the row went");
+  assert.ok(!("cB" in db.tree.sessions.OPEN01.pool), "a stub row {consent} was recreated for a participant who is gone");
+});
+
+test("review round 2 — the put-back goes into a row only when it is a participant's row (name and at)", async () => {
+  const db = fakeDb(tree(), {
+    tamper: (p, put) => { if (p === "consents/OPEN01/cB" && removedB) put(p, YES); },
+  });
+  let removedB = false;
+  const realTx = db.transaction;
+  db.transaction = async (p, update) => {
+    const res = await realTx(p, update);
+    if (p === "sessions/OPEN01/pool/cB/consent" && !removedB) {
+      removedB = true;
+      db.tree.consents.OPEN01.cB = clone(YES);
+      db.tree.sessions.OPEN01.pool.cB = { room: "Room 1" };   // what is left is not a row
+    }
+    return res;
+  };
+  await run({ apply: true }, deps(db, []));
+  assert.deepStrictEqual(db.tree.sessions.OPEN01.pool.cB, { room: "Room 1" }, "a consent copy written into a non-row");
+});
+
+test("the SDK model: every transaction reaches the server on the null first call (none aborts locally)", async () => {
+  /* Review round 2: an update that returns undefined for the cached null
+     never reaches the server. Each transaction of a whole run, the merges and
+     the put-back included, must get past that first call. */
+  const db = fakeDb(tree(), {
+    tamper: (p, put) => { if (p === "consents/OPEN01/cB" && removedB) put(p, YES); },
+  });
+  let removedB = false;
+  const realTx = db.transaction;
+  db.transaction = async (p, update) => {
+    const res = await realTx(p, update);
+    if (p === "sessions/OPEN01/pool/cB/consent" && !removedB) { removedB = true; db.tree.consents.OPEN01.cB = clone(YES); }
+    return res;
+  };
+  await run({ apply: true }, deps(db, []));
+  assert.deepStrictEqual(db.ops.filter((x) => x[0] === "abort-local"), [], "a transaction aborted on its null first call");
 });
 
 test("a client id the database cannot hold as a key is skipped, not written", async () => {

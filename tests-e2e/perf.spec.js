@@ -1012,7 +1012,9 @@ const TTI_LIMIT_MS = onCI ? 6000 : 3000;
 //     (+0.16 KB, script.js). Review fix 1 (#512): the refused record is
 //     written again by itself, bounded (retryConsentRecord), and its notice
 //     follows the participant into the room: 157.05 -> 157.21 KB (+0.16 KB,
-//     script.js). MARGIN ~1.79 KB.
+//     script.js). Review round 2: the notice only while the record is
+//     still unsaved, and a refusal that a later landed write overtook
+//     ignored: 157.21 -> 157.30 KB (+0.09 KB, script.js). MARGIN ~1.70 KB.
 const FIRST_PARTY_BYTES_LIMIT_KB = 159;
 
 test.describe("Perf budget — splash", () => {

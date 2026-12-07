@@ -340,7 +340,7 @@ test("the pieces of the harness are the ones the page runs", () => {
   assert.strictEqual(extractFn(SCRIPT, "writeOwnPoolRow").split("refMyPool.set(poolRow(room))").length - 1, 2);
   assert.strictEqual(wire.split("writeConsentRecord();").length - 1, 1);
   assert.match(extractFn(SCRIPT, "writeConsentRecord"),
-    /const code = sessionNum, cid = clientId;[\s\S]*db\.ref\(consentBasePath\(code\) \+ "\/" \+ cid\)\.set\(myConsent\)/);
+    /const code = sessionNum, cid = clientId\b[\s\S]*db\.ref\(consentBasePath\(code\) \+ "\/" \+ cid\)\.set\(myConsent\)/);
   assert.doesNotMatch(extractFn(SCRIPT, "poolRow"), /consent/);
   /* The two saves the harness models, and the call that enters a session. */
   assert.match(SCRIPT, /if \(!asAdmin\) saveResume\(roomName\);/,
