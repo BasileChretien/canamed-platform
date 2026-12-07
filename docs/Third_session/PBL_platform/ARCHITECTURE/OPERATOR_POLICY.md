@@ -215,11 +215,14 @@ run if it cannot read it. Restore is likewise dry-run by default
 (`RESTORE_CONFIRM=1` to write). It writes each consent record back to its
 private node (`consents/…`), never into the pool row the whole session reads,
 and gives an erased participant none. It writes a record only for a participant
-the snapshot holds (a pool row in the restored session) with an archived
-consent. A participant who is not in the snapshot (who joined after it, or
+the snapshot holds (a pool row in the restored session): from their archived
+consent or, where they have none, by narrowing a private record they already
+have (below). A participant who is not in the snapshot (who joined after it, or
 belongs to another session that reused the code) is no longer in the session
 after a restore: a private consent record they already had is left exactly as
 it is, and a consent copy in their live pool row goes with the session body.
+If that copy said less than their private record, the private record alone is
+what is read for them afterwards; the restore does not count these.
 Where the database already holds a consent for a restored participant, the
 restore compares with what readers see live: the private record merged with
 any copy still in the live pool row, as the platform merges them. A flag is
@@ -229,6 +232,8 @@ later flag turns that flag false. A participant in the restored session with
 no archived consent, who has both a private record and a copy in their live
 pool row, gets their private record narrowed to what readers saw (never a
 consent it did not hold); no record is ever created from a pool copy alone.
+So a participant in the restored session whose only consent is a copy in
+their live pool row, with no archived consent, has none after the restore.
 Only the fields the consents rule accepts are written. A participant whose
 live record is not an object, or whose record would not be one the rule
 accepts, gets nothing written, and their record is left as it is. So, for
