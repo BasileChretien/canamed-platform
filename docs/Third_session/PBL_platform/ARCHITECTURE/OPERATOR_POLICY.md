@@ -225,11 +225,19 @@ restore compares with what readers see live: the private record merged with
 any copy still in the live pool row, as the platform merges them. A flag is
 restored as true only if it is true in the archived copy and in that live
 consent, under the live version and date; an older archived copy that lacks a
-later flag turns that flag false. So a restored consent is never wider than
-the archived copy, and for a participant who had a live consent never wider
-than what they had. Only the fields the consents rule accepts are written. A
-participant whose live record is not an object, or whose record would not be
-one the rule accepts, gets nothing written, and their record is left as it is.
+later flag turns that flag false. A participant in the restored session with
+no archived consent, who has both a private record and a copy in their live
+pool row, gets their private record narrowed to what readers saw (never a
+consent it did not hold); no record is ever created from a pool copy alone.
+Only the fields the consents rule accepts are written. A participant whose
+live record is not an object, or whose record would not be one the rule
+accepts, gets nothing written, and their record is left as it is. So, for
+participants in the restored session, a restored consent is never wider than
+the archived copy, and never wider than what they had, with one exception: a
+participant refused in that way who also had a pool copy keeps their private
+record while the pool copy goes with the session, so what readers see can
+widen to that record. The restore counts these participants and says so;
+check their consent records by hand.
 
 **Tell the requester what actually happened**, including the parts that did not:
 the live platform is cleared immediately; backup copies are put beyond use and
