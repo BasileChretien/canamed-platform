@@ -11,7 +11,8 @@
  *   - the host must be a loopback address with a port (127.0.0.1, localhost
  *     or [::1]); anything else is refused;
  *   - FIREBASE_DATABASE_EMULATOR_NS names the namespace (required, so the
- *     scripts never pick one by default);
+ *     scripts never pick one by default); set WITHOUT the host it is refused,
+ *     never read as production;
  *   - it refuses to start when any production credential or URL is also set
  *     (GOOGLE_APPLICATION_CREDENTIALS_JSON, GOOGLE_APPLICATION_CREDENTIALS,
  *     FIREBASE_DATABASE_URL): the two are never combined;
@@ -32,7 +33,15 @@ const PRODUCTION_VARS = ["GOOGLE_APPLICATION_CREDENTIALS_JSON", "GOOGLE_APPLICAT
  */
 function dbTarget(env, productionUrl) {
   const host = env.FIREBASE_DATABASE_EMULATOR_HOST;
-  if (!host) return { databaseURL: env.FIREBASE_DATABASE_URL || productionUrl, emulator: null };
+  if (!host) {
+    /* A namespace with no host means the operator meant the emulator and
+       left the host out: refused, never read as production. */
+    if (env.FIREBASE_DATABASE_EMULATOR_NS) {
+      throw new Error("refusing to run: FIREBASE_DATABASE_EMULATOR_NS is set but FIREBASE_DATABASE_EMULATOR_HOST is not " +
+        "(set both for the emulator, neither for production)");
+    }
+    return { databaseURL: env.FIREBASE_DATABASE_URL || productionUrl, emulator: null };
+  }
   if (!LOOPBACK_HOST.test(host)) {
     throw new Error("FIREBASE_DATABASE_EMULATOR_HOST must be a loopback host:port, got: " + host);
   }
@@ -46,6 +55,14 @@ function dbTarget(env, productionUrl) {
     throw new Error("FIREBASE_DATABASE_EMULATOR_NS must name the emulator namespace (lowercase letters, digits, -)");
   }
   return { databaseURL: "http://" + host + "?ns=" + ns, emulator: { host, ns } };
+}
+
+/* The first line each ops script prints: which database it is about to run
+   against. The emulator line cannot be mistaken for a production run; the
+   production line names the database host only (no credential, no path). */
+function describeTarget(target) {
+  if (target.emulator) return "TARGET: LOCAL EMULATOR " + target.emulator.host + " ns=" + target.emulator.ns + " -- not production";
+  return "TARGET: production database " + new URL(target.databaseURL).host;
 }
 
 /* The emulator accepts "owner" as an admin token; production rejects it. */
@@ -67,4 +84,4 @@ function adminAppFor(target, env) {
     : initializeApp({ databaseURL: target.databaseURL });
 }
 
-module.exports = { dbTarget, emulatorCredential, adminAppFor, LOOPBACK_HOST };
+module.exports = { dbTarget, describeTarget, emulatorCredential, adminAppFor, LOOPBACK_HOST };

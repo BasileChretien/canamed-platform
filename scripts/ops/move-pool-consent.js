@@ -36,6 +36,27 @@
  * counted as failed). Every transaction's update answers the SDK's first
  * call, made with the cached value (null), with a value rather than an
  * abort, so it reaches the server (see writeNode and the functions after it).
+ *
+ * A ROW THAT WENT MEANWHILE. If the removal finds the pool copy already gone
+ * (its row was removed after the copy was read: scripts/erase-participant.js,
+ * or the participant's Leave; the script cannot tell the two apart), the
+ * record is counted "gone meanwhile" (not moved, not failed), and:
+ *   - the node was EMPTY when this run wrote it: the record this run wrote
+ *     is taken back, by a compare-and-delete that removes it only while it
+ *     is still exactly what was written (takeBack). An erasure that landed
+ *     before the node write is therefore not undone, and a participant who
+ *     left keeps no record they never had at the node: the copy vanishing
+ *     means its owner or an operator removed it, so not recreating a record
+ *     is preferred over keeping one;
+ *   - the node held a record BEFORE this run wrote it (a merge or nothing to
+ *     write): it is never removed. The merge may have lowered a flag in it;
+ *     it never raised one;
+ *   - the node changed after this run wrote it (not this run's any more):
+ *     left as it is.
+ * A row that is gone when the copy is still being read back (the record
+ * this run wrote erased too) fails the read-back: counted failed, and
+ * nothing is written again.
+ *
  * A check that fails, or a pool copy
  * that changed meanwhile, is counted, left in place, and makes the run exit 1. A
  * run that stops halfway has lost nothing: a record is never removed from
@@ -60,12 +81,14 @@
  * doubt: it is safe to repeat. A dry run first.
  *
  * RUN IT WHILE NO SESSION IS IN PROGRESS AND NO ERASURE IS RUNNING
- * (scripts/erase-participant.js). Two cases the script cannot close:
- *   - An erasure that removes the pool row and the consents record between
- *     this script's read of the pool copy and its node write: the node write
- *     has no erasure guard (it cannot see the row), so it writes the record
- *     again from the copy it read, for a participant who asked to be erased.
- *     An erasure that comes after the node write is not undone (see above).
+ * (scripts/erase-participant.js). That is the procedure; what the script
+ * does when one overlaps it anyway:
+ *   - An erasure (or a Leave) between this script's read of the pool copy
+ *     and the removal of that copy: handled as "a row that went meanwhile"
+ *     above. For the few milliseconds between the node write and the
+ *     compare-and-delete that takes it back, the erased participant's record
+ *     is at its node again; the run ends with it gone. The compare-and-delete
+ *     leaves it if the participant's own client rewrote it in that time.
  *   - The put-back (above) into a row whose owner has since rejoined on a
  *     current shell: the old copy goes back next to the newer record at the
  *     node, and effectiveConsent() reads a flag as true only if both say
@@ -88,11 +111,15 @@
  * those (scripts/lib/db-target.js); the emulator suite runs it that way.
  *
  * EXIT CODES
- *   0  done, or a dry run, or nothing to move
+ *   0  done (records "gone meanwhile" included), or a dry run, or nothing
+ *      to move
  *   1  a read or a write failed, or a record could not be verified at its node
  *      or its pool copy changed meanwhile (that pool copy is kept; what was
  *      moved before stays moved; run again)
- *   2  refused before anything was read: an unknown argument
+ *   2  refused before anything was read: an unknown argument, or the
+ *      database target (scripts/lib/db-target.js: an emulator variable set
+ *      without the other, a non-loopback emulator host, or the emulator
+ *      combined with a production credential or URL)
  */
 
 "use strict";
@@ -103,7 +130,7 @@ const {
   readSessionLocationsShallow, shallowKeysOf, encodeRestPath, safeLabel,
   makeRestShallowReader, makeRestValueReader,
 } = require("../lib/session-trees");
-const { dbTarget, adminAppFor } = require("../lib/db-target");
+const { dbTarget, describeTarget, adminAppFor } = require("../lib/db-target");
 
 /* The production database; FIREBASE_DATABASE_URL overrides it (db-target.js). */
 const DB_URL = "https://canamed-69785-default-rtdb.europe-west1.firebasedatabase.app";
@@ -148,12 +175,24 @@ const badKey = (k) => /[.#$\[\]\/]/.test(k);
  * @returns {Promise<boolean>} true when the pool copy is gone
  */
 async function moveOne(deps, poolPath, nodePath, poolCopy) {
-  await deps.transaction(nodePath, writeNode(poolCopy));
+  /* What each transaction saw when it committed: the SDK calls the update
+     once per attempt, and the last call is the one that committed. */
+  let before;
+  const write = writeNode(poolCopy);
+  const wrote = await deps.transaction(nodePath, (cur) => { before = cur; return write(cur); });
   const now = await deps.io.value(encodeRestPath(nodePath));
-  if (!isMovable(poolCopy, now)) return false;
-  const res = await deps.transaction(poolPath, removeCopy(poolCopy));
-  if (!(res && res.committed)) return false;
-  return settleAfterRemove(deps, poolPath, nodePath, poolCopy);
+  if (!isMovable(poolCopy, now)) return "failed";
+  let seen;
+  const remove = removeCopy(poolCopy);
+  const res = await deps.transaction(poolPath, (cur) => { seen = cur; return remove(cur); });
+  if (!(res && res.committed)) return "failed";
+  if (seen === null) {
+    /* The pool copy was gone before this run removed it: its row was removed
+       (an erasure, or the participant's Leave) after the copy was read. */
+    if (before === null && wrote && wrote.committed) await deps.transaction(nodePath, takeBack(wrote.value));
+    return "gone";
+  }
+  return (await settleAfterRemove(deps, poolPath, nodePath, poolCopy)) ? "moved" : "failed";
 }
 
 /* Merges after the removal, at most. */
@@ -204,6 +243,12 @@ const removeCopy = (poolCopy) => (cur) => (cur === null || isDeepStrictEqual(cur
    the merge; anything else -> abort. */
 const mergeBack = (poolCopy) => (cur) => (cur === null ? null : isMap(cur) ? planMove(poolCopy, cur).record : undefined);
 
+/* Taking back a record this run wrote into an empty node, once its pool copy
+   turned out to be gone: null -> null (already gone); exactly what was
+   written -> null; anything else (changed since: not this run's any more)
+   -> abort. */
+const takeBack = (written) => (cur) => (cur === null || isDeepStrictEqual(cur, written) ? null : undefined);
+
 /* The put-back, on the ROW, so the check that the row exists and the write
    are one atomic step: null -> null (a row that is gone stays gone, never a
    stub {consent} for an erased or departed participant); a participant's row
@@ -226,7 +271,7 @@ const putBack = (poolCopy) => (row) => {
 async function run(opts, deps) {
   const log = deps.log || console.log;
   const locs = await deps.locations();
-  const n = { sessions: locs.length, withConsent: 0, copy: 0, merge: 0, present: 0, skipped: 0, moved: 0, failed: 0 };
+  const n = { sessions: locs.length, withConsent: 0, copy: 0, merge: 0, present: 0, skipped: 0, moved: 0, failed: 0, gone: 0 };
   for (const loc of locs) {
     const cids = shallowKeysOf(await deps.io.shallow(encodeRestPath(loc.path + "/pool")), "pool");
     let here = 0;
@@ -242,7 +287,7 @@ async function run(opts, deps) {
       const plan = planMove(poolCopy, await deps.io.value(encodeRestPath(nodePath)));
       n[plan.action]++;
       if (!opts.apply) continue;
-      if (await moveOne(deps, poolPath, nodePath, poolCopy)) n.moved++; else n.failed++;
+      n[await moveOne(deps, poolPath, nodePath, poolCopy)]++;
     }
     if (opts.list && here) log("  " + safeLabel(loc, false) + ": " + here + " record(s) in pool rows");
   }
@@ -250,7 +295,8 @@ async function run(opts, deps) {
   log("pool rows holding a consent record: " + n.withConsent + " (to copy: " + n.copy + ", to merge: " +
     n.merge + ", already at their node: " + n.present + ", left alone: " + n.skipped + ")");
   if (opts.apply) {
-    log("moved: " + n.moved + (n.failed ? "; not verified or changed meanwhile, kept in the pool row: " + n.failed : ""));
+    log("moved: " + n.moved + (n.failed ? "; not verified or changed meanwhile, kept in the pool row: " + n.failed : "") +
+      (n.gone ? "; gone meanwhile: " + n.gone + " (the row was removed after its copy was read; no record left at its node by this run)" : ""));
   } else {
     log("dry run: nothing written. Pass --apply to move them.");
   }
@@ -268,6 +314,8 @@ async function main() {
     console.error(e.message);
     process.exit(2);
   }
+  /* First line: which database this run is against (db-target.js). */
+  console.log(describeTarget(target));
   const { getDatabase } = require("firebase-admin/database");
   const app = adminAppFor(target, process.env);
   const db = getDatabase(app);

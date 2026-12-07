@@ -59,7 +59,10 @@
  *   0  done, or a dry run, or nothing to lock
  *   1  a read or a write failed (what was written before it stays written:
  *      each lock is its own transaction, and a lock is never wrong to keep)
- *   2  refused before anything was read: an unknown argument
+ *   2  refused before anything was read: an unknown argument, or the
+ *      database target (scripts/lib/db-target.js: an emulator variable set
+ *      without the other, a non-loopback emulator host, or the emulator
+ *      combined with a production credential or URL)
  */
 
 "use strict";
@@ -69,7 +72,7 @@ const {
   readSessionLocationsShallow, shallowKeysOf, encodeRestPath, safeLabel,
   makeRestShallowReader, makeRestValueReader,
 } = require("../lib/session-trees");
-const { dbTarget, adminAppFor } = require("../lib/db-target");
+const { dbTarget, describeTarget, adminAppFor } = require("../lib/db-target");
 
 /* The production database; FIREBASE_DATABASE_URL overrides it (db-target.js). */
 const DB_URL = "https://canamed-69785-default-rtdb.europe-west1.firebasedatabase.app";
@@ -184,6 +187,8 @@ async function main() {
     console.error(e.message);
     process.exit(2);
   }
+  /* First line: which database this run is against (db-target.js). */
+  console.log(describeTarget(target));
   const { getDatabase } = require("firebase-admin/database");
   const app = adminAppFor(target, process.env);
   const db = getDatabase(app);

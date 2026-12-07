@@ -13,7 +13,7 @@ const test = require("node:test");
 const assert = require("node:assert");
 const fs = require("node:fs");
 const path = require("node:path");
-const { dbTarget, emulatorCredential } = require("../scripts/lib/db-target");
+const { dbTarget, emulatorCredential, describeTarget, adminAppFor } = require("../scripts/lib/db-target");
 const { makeRestShallowReader, makeRestValueReader } = require("../scripts/lib/session-trees");
 
 const PROD = "https://canamed-69785-default-rtdb.europe-west1.firebasedatabase.app";
@@ -23,8 +23,69 @@ test("no emulator host: production, as before (FIREBASE_DATABASE_URL still overr
   assert.deepStrictEqual(dbTarget({}, PROD), { databaseURL: PROD, emulator: null });
   assert.deepStrictEqual(dbTarget({ FIREBASE_DATABASE_URL: "https://other.example" }, PROD),
     { databaseURL: "https://other.example", emulator: null });
-  /* A namespace alone switches nothing. */
-  assert.deepStrictEqual(dbTarget({ FIREBASE_DATABASE_EMULATOR_NS: "x" }, PROD), { databaseURL: PROD, emulator: null });
+});
+
+test("round 4 — a namespace without the emulator host is refused, not read as production", () => {
+  /* An operator who meant the emulator and forgot the host must not reach
+     production. */
+  assert.throws(() => dbTarget({ FIREBASE_DATABASE_EMULATOR_NS: "x" }, PROD), /FIREBASE_DATABASE_EMULATOR_HOST is not/);
+  assert.throws(() => dbTarget({ FIREBASE_DATABASE_EMULATOR_NS: "x", FIREBASE_DATABASE_URL: "https://o.example" }, PROD),
+    /FIREBASE_DATABASE_EMULATOR_HOST is not/);
+});
+
+test("round 4 — the target line: the emulator unmistakable, production with its host only", () => {
+  assert.strictEqual(describeTarget(dbTarget(EMU, PROD)), "TARGET: LOCAL EMULATOR 127.0.0.1:9000 ns=ops-ns -- not production");
+  assert.strictEqual(describeTarget(dbTarget({}, PROD)),
+    "TARGET: production database canamed-69785-default-rtdb.europe-west1.firebasedatabase.app");
+  assert.strictEqual(describeTarget(dbTarget({ FIREBASE_DATABASE_URL: "https://other.example/" }, PROD)),
+    "TARGET: production database other.example");
+});
+
+test("round 4 — both scripts print the target line first, before anything is read", () => {
+  for (const f of ["move-pool-consent.js", "lock-unbound-client-ids.js"]) {
+    const src = fs.readFileSync(path.join(__dirname, "..", "scripts", "ops", f), "utf8").replace(/\r\n/g, "\n");
+    const main = src.slice(src.indexOf("async function main()"));
+    const printed = main.indexOf("console.log(describeTarget(target));");
+    assert.ok(printed > 0, f + " prints no target line");
+    assert.ok(printed < main.indexOf("adminAppFor(") && printed < main.indexOf("await run("), f + ": the target line comes after a read");
+    assert.match(src, /EXIT CODES[\s\S]*\n \*   2  refused before anything was read: an unknown argument, or the\n \*      database target \(scripts\/lib\/db-target\.js/, f + "'s EXIT CODES");
+  }
+});
+
+test("round 4 — adminAppFor: the emulator credential on the emulator, never cert() or the default credentials; production as before", async () => {
+  const appPath = require.resolve("firebase-admin/app");
+  const saved = require.cache[appPath];
+  const calls = [];
+  require.cache[appPath] = { id: appPath, filename: appPath, loaded: true, exports: {
+    getApps: () => [],
+    initializeApp: (o) => { calls.push(["initializeApp", o]); return { options: o }; },
+    cert: (j) => { calls.push(["cert", j]); return { certFor: j }; },
+  } };
+  try {
+    const emu = adminAppFor(dbTarget(EMU, PROD), EMU);
+    assert.deepStrictEqual(calls.map((c) => c[0]), ["initializeApp"], "cert() called on the emulator branch");
+    assert.strictEqual(emu.options.databaseURL, "http://127.0.0.1:9000?ns=ops-ns");
+    assert.ok(emu.options.credential && typeof emu.options.credential.getAccessToken === "function",
+      "the emulator branch left the credential to the default (ADC)");
+    const t = await emu.options.credential.getAccessToken();
+    {
+      assert.strictEqual(t.access_token, "owner");
+      calls.length = 0;
+      /* Production with a service account: cert() of the JSON, as before. */
+      const sa = { project_id: "p", client_email: "e", private_key: "k" };
+      const env = { GOOGLE_APPLICATION_CREDENTIALS_JSON: JSON.stringify(sa) };
+      const prod = adminAppFor(dbTarget(env, PROD), env);
+      assert.deepStrictEqual(calls[0], ["cert", sa]);
+      assert.deepStrictEqual(prod.options, { credential: { certFor: sa }, databaseURL: PROD });
+      calls.length = 0;
+      /* Production with no service account: the default credentials, as before. */
+      const adc = adminAppFor(dbTarget({}, PROD), {});
+      assert.deepStrictEqual(calls, [["initializeApp", { databaseURL: PROD }]]);
+      assert.deepStrictEqual(adc.options, { databaseURL: PROD });
+    }
+  } finally {
+    if (saved) require.cache[appPath] = saved; else delete require.cache[appPath];
+  }
 });
 
 test("the emulator host and a namespace: the emulator, over http, with ?ns=", () => {
@@ -42,7 +103,10 @@ test("the emulator is never combined with a production credential or URL", () =>
 });
 
 test("only a loopback host, and a namespace is required", () => {
-  for (const host of ["example.com:9000", "10.0.0.2:9000", "127.0.0.1", "127.0.0.1:9000/x", "http://127.0.0.1:9000"]) {
+  for (const host of ["example.com:9000", "10.0.0.2:9000", "127.0.0.1", "127.0.0.1:9000/x", "http://127.0.0.1:9000",
+    /* round 4: lookalikes */
+    "localhost.evil.example:9000", "user@127.0.0.1:9000", "127.0.0.1.:9000", "[::ffff:127.0.0.1]:9000",
+    "127.0.0.1:9000\n", "127.0.0.1:9000\r\n", " 127.0.0.1:9000", "127.0.0.1:9000 ", "127.0.0.1:9000#x", "127.0.0.1:9000?ns=x"]) {
     assert.throws(() => dbTarget(Object.assign({}, EMU, { FIREBASE_DATABASE_EMULATOR_HOST: host }), PROD), /loopback/, host);
   }
   for (const ns of [undefined, "", "Upper", "a/b", "a?b"]) {

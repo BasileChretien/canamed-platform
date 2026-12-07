@@ -112,6 +112,19 @@ function fakeDb(tree, opts) {
   const put = (p, v) => {
     const ks = parts(p);
     let n = db.tree;
+    if (v === null) {
+      /* As RTDB: removing a missing node creates nothing, and a parent left
+         empty is gone too. */
+      const chain = [];
+      for (const k of ks.slice(0, -1)) { if (!n || typeof n[k] !== "object" || n[k] === null) return; chain.push([n, k]); n = n[k]; }
+      delete n[ks[ks.length - 1]];
+      for (let i = chain.length - 1; i >= 0; i--) {
+        const [parent, k] = chain[i];
+        if (Object.keys(parent[k]).length) break;
+        delete parent[k];
+      }
+      return;
+    }
     for (const k of ks.slice(0, -1)) n = (n[k] = n[k] && typeof n[k] === "object" ? n[k] : {});
     if (v === null) delete n[ks[ks.length - 1]]; else n[ks[ks.length - 1]] = clone(v);
   };
@@ -178,7 +191,7 @@ test("dry run: counts every pool copy in both trees, open and closed sessions; w
   const lines = [];
   const out = await run({ apply: false }, deps(db, lines));
   assert.deepStrictEqual(out, { sessions: 3, withConsent: 5, copy: 3, merge: 1, present: 0, skipped: 1,
-    moved: 0, failed: 0 });
+    moved: 0, failed: 0, gone: 0 });
   assert.deepStrictEqual(db.ops.filter((x) => x[0] !== "read"), [], "a dry run wrote");
   assert.deepStrictEqual(db.tree, tree());
   assert.ok(lines.some((l) => /dry run: nothing written/.test(l)));
@@ -463,6 +476,93 @@ test("the SDK model: every transaction reaches the server on the null first call
   };
   await run({ apply: true }, deps(db, []));
   assert.deepStrictEqual(db.ops.filter((x) => x[0] === "abort-local"), [], "a transaction aborted on its null first call");
+});
+
+/* Review round 4, item 5: an erasure (scripts/erase-participant.js removes
+   the pool row and consents/.../<cid>) or a Leave that lands after the script
+   read the pool copy. The script finds out when it comes to remove the copy
+   and it is already gone; a record it wrote into an empty node is taken back
+   (compare-and-delete), a record that was there before the run is never
+   removed. Counted "gone meanwhile": not moved, not failed. */
+function onFirst(db, path, fn) {
+  const realTx = db.transaction;
+  let done = false;
+  db.transaction = async (p, update) => {
+    if (p === path && !done) { done = true; fn(); }
+    return realTx(p, update);
+  };
+}
+const erase = (db, s, cid, recs) => () => {
+  delete db.tree.sessions[s].pool[cid];
+  if (recs && db.tree.consents[s]) delete db.tree.consents[s][cid];
+};
+
+test("round 4 — an erasure between the read of the pool copy and the node write: the record is not written back", async () => {
+  /* cA: no node record; erased (row and node) just before the node write. */
+  const db = fakeDb(tree());
+  onFirst(db, "consents/OPEN01/cA", erase(db, "OPEN01", "cA", true));
+  const lines = [];
+  const out = await run({ apply: true }, deps(db, lines));
+  assert.ok(!("cA" in db.tree.sessions.OPEN01.pool), "fixture: the row is gone");
+  assert.ok(!("cA" in db.tree.consents.OPEN01), "the erased participant's record was written back");
+  assert.deepStrictEqual([out.moved, out.failed, out.gone], [3, 0, 1]);
+  assert.ok(lines.some((l) => /gone meanwhile: 1/.test(l)), lines.join("\n"));
+});
+
+test("round 4 — the same for a record that existed at the node before: an erasure removed it, and it stays removed", async () => {
+  /* cB: node YES before the run; the erasure removes row AND node before the
+     node write, so the write lands in an empty node: taken back. */
+  const db = fakeDb(tree());
+  onFirst(db, "consents/OPEN01/cB", erase(db, "OPEN01", "cB", true));
+  const out = await run({ apply: true }, deps(db, []));
+  assert.ok(!("cB" in db.tree.consents.OPEN01));
+  assert.strictEqual(out.gone, 1);
+  assert.strictEqual(out.failed, 0);
+});
+
+test("round 4 — an erasure between the read-back and the removal: the record this run wrote is taken back", async () => {
+  const db = fakeDb(tree());
+  onFirst(db, "sessions/OPEN01/pool/cA/consent", erase(db, "OPEN01", "cA", false));
+  const out = await run({ apply: true }, deps(db, []));
+  assert.ok(!("cA" in db.tree.consents.OPEN01), "the record written for a row that went was left behind");
+  assert.deepStrictEqual([out.moved, out.failed, out.gone], [3, 0, 1]);
+});
+
+test("round 4 — a node that held a record before the run is never removed (the row went: Leave, or an erasure that left the node)", async () => {
+  /* cB: node YES; the row goes before the pool copy is removed. The merge
+     already lowered research at the node (the pool copy said NO). */
+  const db = fakeDb(tree());
+  onFirst(db, "sessions/OPEN01/pool/cB/consent", erase(db, "OPEN01", "cB", false));
+  const out = await run({ apply: true }, deps(db, []));
+  assert.deepStrictEqual(db.tree.consents.OPEN01.cB, effectiveConsent(NO, YES), "a pre-existing record was removed");
+  assert.strictEqual(out.gone, 1);
+  assert.strictEqual(out.failed, 0);
+});
+
+test("round 4 — a record this run wrote that changed since is not removed", async () => {
+  /* cA written into an empty node; then the participant rewrites it (a
+     current shell) and the row goes. The node is not what this run wrote. */
+  const db = fakeDb(tree());
+  onFirst(db, "sessions/OPEN01/pool/cA/consent", () => {
+    erase(db, "OPEN01", "cA", false)();
+    db.tree.consents.OPEN01.cA = clone(NO);
+  });
+  const out = await run({ apply: true }, deps(db, []));
+  assert.deepStrictEqual(db.tree.consents.OPEN01.cA, NO, "a record that changed since was removed");
+  assert.strictEqual(out.gone, 1);
+});
+
+test("round 4 — a second run after a first that stopped between the node write and the removal still finishes", async () => {
+  let dropped = false;
+  const db = fakeDb(tree(), {
+    failOn: (op, p) => op === "transaction" && /pool\/cA\/consent$/.test(p) && !dropped && (dropped = true),
+  });
+  await assert.rejects(run({ apply: true }, deps(db, [])), /network/);
+  assert.deepStrictEqual(db.tree.consents.OPEN01.cA, YES);
+  const second = await run({ apply: true }, deps(db, []));
+  assert.deepStrictEqual([second.moved, second.failed, second.gone], [4, 0, 0]);
+  assert.deepStrictEqual(db.tree.consents.OPEN01.cA, YES, "the first run's record was taken back");
+  assert.ok(!("consent" in db.tree.sessions.OPEN01.pool.cA));
 });
 
 test("a client id the database cannot hold as a key is skipped, not written", async () => {

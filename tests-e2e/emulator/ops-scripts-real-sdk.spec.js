@@ -57,6 +57,10 @@ function scriptEnv(ns) {
   env.FIREBASE_DATABASE_EMULATOR_NS = ns;
   return env;
 }
+/* The first line of every run says which database it is against (round 4). */
+const targetLine = (ns) => "TARGET: LOCAL EMULATOR " + EMU_HOST + " ns=" + ns + " -- not production";
+const firstLine = (out) => out.split(/\r?\n/)[0];
+
 function runScript(script, args, env) {
   return new Promise((resolve) => {
     execFile(process.execPath, [path.join(ROOT, "scripts", "ops", script), ...args], { cwd: ROOT, env, timeout: 60_000 },
@@ -117,6 +121,7 @@ test("move-pool-consent.js, real main() and SDK on the emulator: dry run, --appl
   const dry = await runScript("move-pool-consent.js", [], env);
   expect(dry.err, "stderr of the dry run").toBe("");
   expect(dry.code).toBe(0);
+  expect(firstLine(dry.out), "the first line names the emulator").toBe(targetLine(ns));
   expect(dry.out).toContain("sessions: 3 (open and closed, both trees)");
   expect(dry.out).toContain("pool rows holding a consent record: 6 (to copy: 3, to merge: 1, already at their node: 1, left alone: 1)");
   expect(dry.out).toContain("dry run: nothing written");
@@ -126,6 +131,7 @@ test("move-pool-consent.js, real main() and SDK on the emulator: dry run, --appl
   const apply = await runScript("move-pool-consent.js", ["--apply"], env);
   expect(apply.err, "stderr of --apply").toBe("");
   expect(apply.code, "exit code of --apply").toBe(0);
+  expect(firstLine(apply.out)).toBe(targetLine(ns));
   expect(apply.out).toContain("moved: 5");
   expect(apply.out).not.toMatch(/not verified/);
   const after = await readRoot(ns);
@@ -196,6 +202,7 @@ test("lock-unbound-client-ids.js, real main() and SDK on the emulator: dry run, 
   const dry = await runScript("lock-unbound-client-ids.js", [], env);
   expect(dry.err, "stderr of the dry run").toBe("");
   expect(dry.code).toBe(0);
+  expect(firstLine(dry.out), "the first line names the emulator").toBe(targetLine(ns));
   expect(dry.out).toContain("sessions: 3 (2 open, 1 closed, skipped)");
   expect(dry.out).toContain("in open sessions: 6");
   expect(dry.out).toContain("dry run: nothing written");
@@ -204,6 +211,7 @@ test("lock-unbound-client-ids.js, real main() and SDK on the emulator: dry run, 
   const apply = await runScript("lock-unbound-client-ids.js", ["--apply"], env);
   expect(apply.err, "stderr of --apply").toBe("");
   expect(apply.code, "exit code of --apply").toBe(0);
+  expect(firstLine(apply.out)).toBe(targetLine(ns));
   expect(apply.out).toContain("locked: 6");
   expect(apply.out).not.toContain("left alone");
   expect(await readRoot(ns)).toEqual(lockExpected());
@@ -281,6 +289,13 @@ test("the emulator branch refuses production credentials or a production URL, an
     const noNs = scriptEnv(ns);
     delete noNs.FIREBASE_DATABASE_EMULATOR_NS;
     expect((await runScript(script, ["--apply"], noNs)).code, script + " with no namespace").toBe(2);
+    /* A namespace with no host: refused, never read as production (round 4). */
+    const noHost = scriptEnv(ns);
+    delete noHost.FIREBASE_DATABASE_EMULATOR_HOST;
+    const nh = await runScript(script, ["--apply"], noHost);
+    expect(nh.code, script + " with a namespace and no host").toBe(2);
+    expect(nh.err).toMatch(/FIREBASE_DATABASE_EMULATOR_HOST is not/);
+    expect(nh.out, "a refused run printed a target or counts").toBe("");
   }
   expect(await readRoot(ns), "a refused run wrote").toEqual(moveSeed());
 });
