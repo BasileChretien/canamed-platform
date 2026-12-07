@@ -216,21 +216,66 @@ test("an edit by the participant's NAME on someone else's entry is AMBIGUOUS; on
 /* deleteAnswer() (script.js) pushes {text, by: myName, cid: clientId, module,
    at, bulletKey, university}: the DELETER's name and client id, the original
    text, and nothing that names the original author. */
-test("answersDeleted: an entry whose author is not recorded is AMBIGUOUS in the rooms the participant was in, never deleted", () => {
+test("answersDeleted: an entry under a facilitator's id, or with no id, is AMBIGUOUS in the rooms the participant was in, never deleted", () => {
   const s = session();
+  s.clientMapping.cF = "uF";                      // a facilitator: bound, no waiting-list row
   s.rooms.r1.answersDeleted.d4 = { cid: "cF", by: "Facilitator", module: "moduleA", text: "Ann's words", at: 6 };
-  s.rooms.r2 = { answersDeleted: { z1: { cid: "cZ", by: "Zed", module: "moduleA", text: "elsewhere", at: 1 } } };
+  s.rooms.r1.answersDeleted.d5 = { cid: "cG", by: "Guest facilitator", module: "moduleA", text: "unbound id", at: 7 };
+  s.rooms.r2 = { answersDeleted: {
+    z1: { cid: "cZ", by: "Zed", module: "moduleA", text: "elsewhere", at: 1 },
+    z2: { by: "Ann", module: "moduleA", text: "old, no cid, her name", at: 0 },
+  } };
   const p = planFor(s, { uid: "uA" });
   const reasons = Object.fromEntries(p.ambiguous.map((a) => [a.path, a.reason]));
-  for (const k of ["d2", "d4"]) {
+  for (const k of ["d4", "d5"]) {
     assert.match(reasons[`rooms/r1/answersDeleted/${k}`] || "", /deleted answer; its author is not recorded/, k);
     assert.ok(!p.deletes.includes(`rooms/r1/answersDeleted/${k}`), k + " was deleted");
   }
   assert.ok("rooms/r1/answersDeleted/d3" in reasons, "the old entry without cid is still reported");
   assert.ok(!("rooms/r2/answersDeleted/z1" in reasons), "reported in a room the participant left no trace in");
+  assert.match(reasons["rooms/r2/answersDeleted/z2"] || "", /display name only/,
+    "an entry with no id and the participant's name is reported in every room");
   /* The participant's own deletion record (their cid): deleted. */
   assert.ok(p.deletes.includes("rooms/r1/answersDeleted/d1"));
   assert.ok(!("rooms/r1/answersDeleted/d1" in reasons));
+});
+
+/* Review round 3. The site offers delete on one's own answer only and archives
+   it under the same client id, so an entry under another PARTICIPANT's id is
+   that participant's own text. Listing those buried the real ambiguities: one
+   line per answer anyone in the room ever withdrew. */
+test("answersDeleted: another participant's own withdrawn answers are not reported", () => {
+  const s = session();
+  for (let i = 0; i < 10; i++) {
+    s.rooms.r1.answersDeleted["w" + i] = { cid: "cB", by: "Ben", module: "moduleA", text: "ben " + i, at: 10 + i };
+  }
+  const p = planFor(s, { uid: "uA" });
+  const listed = p.ambiguous.filter((a) => /answersDeleted/.test(a.path)).map((a) => a.path);
+  assert.deepStrictEqual(listed, ["rooms/r1/answersDeleted/d3"], "only the entry with no id is Ann's to check");
+  assert.ok(!p.deletes.some((d) => /answersDeleted\/(d2|w\d)$/.test(d)), "Ben's withdrawn answers were deleted");
+});
+
+/* A facilitator in the room may remove anyone's answer (the admin branch of
+   the answers rule accepts any removal) and the archive then holds the
+   student's text under the FACILITATOR's id. Erasing the facilitator must not
+   delete the only copy of a student's words. */
+test("answersDeleted: an entry under the erased FACILITATOR's own id is AMBIGUOUS, never deleted", () => {
+  const forCreator = session();
+  forCreator.creatorUid = "uF";
+  forCreator.clientMapping.cF = "uF";
+  forCreator.pool.cF = { name: "Facilitator" };   // even with a waiting-list row
+  forCreator.rooms.r1.answersDeleted.d9 = { cid: "cF", by: "Facilitator", module: "moduleA", text: "student words", at: 9 };
+  const coFacilitator = session();
+  coFacilitator.creatorUid = "uOther";
+  coFacilitator.clientMapping.cF = "uF";          // bound, no waiting-list row
+  coFacilitator.rooms.r1.answersDeleted.d9 = { cid: "cF", by: "Co", module: "moduleA", text: "student words", at: 9 };
+  for (const [label, s] of [["creator", forCreator], ["no waiting-list row", coFacilitator]]) {
+    const p = planFor(s, { uid: "uF" });
+    assert.ok(!p.deletes.includes("rooms/r1/answersDeleted/d9"), label + ": the student's text was deleted");
+    const a = p.ambiguous.find((x) => x.path === "rooms/r1/answersDeleted/d9");
+    assert.ok(a, label + ": not reported");
+    assert.match(a.reason, /facilitator's.*may be another participant's/, label);
+  }
 });
 
 test("a pool-declared stable id bound to an account the run did not resolve is AMBIGUOUS, never deleted, and names no uid", () => {
@@ -243,6 +288,7 @@ test("a pool-declared stable id bound to an account the run did not resolve is A
     const a = p.ambiguous.find((x) => x.path === path);
     assert.ok(a, path + " not reported: " + JSON.stringify(p.ambiguous));
     assert.match(a.reason, /bound to an account this run did not resolve.*--uid/);
+    assert.match(a.reason, /a claim, not proof/, "the pool row's stable id is its writer's word only");
     assert.ok(!JSON.stringify(a).includes("uA"), "the uid was printed");
     assert.ok(!p.deletes.includes(path), path + " deleted");
   }
@@ -299,4 +345,21 @@ test("REAL erase-participant: the participant's scenario reports go; another acc
   assert.ok(!paths.some((p) => p.endsWith("/uB")), "another account's report was deleted");
   assert.strictEqual(at(r.tree, "reports/scenarios/sh1/uA"), null);
   assert.deepStrictEqual(at(r.tree, "reports/scenarios/sh1/uB"), { at: 2 });
+});
+
+/* The retention job keeps moderation reports as evidence; an erasure deletes
+   them. The operator is told which ones before confirming. */
+test("REAL erase-participant: the dry run names the moderation reports it would delete, and no other account's", () => {
+  const tree = { sessions: { "LIVE-1": session() }, reports: { scenarios: {
+    sh1: { uA: { at: 1, reason: "free text by A" }, uB: { at: 2 } },
+  } } };
+  const dry = runOpsScript("erase-participant.js", { tree, now: NOW, args: ["--uid", "uA", "--session", "LIVE-1"] });
+  assert.strictEqual(dry.writes.length, 0, "a dry run wrote");
+  assert.match(dry.out, /1 moderation report\(s\) this account filed.*reviewed or not/s);
+  assert.match(dry.out, /^\s+reports\/scenarios\/sh1\/uA$/m);
+  assert.doesNotMatch(dry.out, /sh1\/uB/);
+  assert.doesNotMatch(dry.out, /free text by A/, "the report's text was printed");
+  const none = runOpsScript("erase-participant.js", { tree: { sessions: { "LIVE-1": session() } }, now: NOW,
+    args: ["--uid", "uA", "--session", "LIVE-1"] });
+  assert.doesNotMatch(none.out, /moderation report/);
 });

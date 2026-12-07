@@ -63,12 +63,8 @@ const ROOM_BALLOTS = "votes/*/ballots";
 
 /* Room-level collections of authored entries that carry `cid`. Entries without
    one are matched on nothing but a name, so they are only reported.
-   In answersDeleted the `cid` is the DELETER's (see DELETED_ANSWER_REASON). An
-   entry carrying the participant's cid is deleted all the same: the rules let
-   a participant remove only an answer whose cid maps to their own account, so
-   the text was theirs; and if the archive was pushed but the removal refused
-   (deleteAnswer pushes first), the answer is still live in the room, so no
-   text is lost that the room does not still hold. */
+   answersDeleted is NOT here: its `cid` is the DELETER's, so it has its own
+   rule (planDeletedAnswers). */
 const ROOM_AUTHORED = [
   "moduleA/hypotheses",
   "sections/*/hypotheses",
@@ -76,10 +72,11 @@ const ROOM_AUTHORED = [
   "answers/moduleB",
   "answers/moduleBranched",
   "answers/sections/*",
-  "answersDeleted",
   "answerReplies/*",
   "events",
 ];
+
+const ROOM_DELETED_ANSWERS = "answersDeleted";
 
 /* Records whose `by` is the presser's CLIENT ID, not a name (the role-assign
    button; lib.js leaves that `by` alone when it pseudonymises names). The
@@ -108,14 +105,39 @@ const UNRESOLVED_BALLOT_REASON =
   "row binds to anyone; nobody resolvable owns it, so it is not deleted";
 const UNRESOLVED_ACCOUNT_REASON =
   "stable id declared by this participant's pool row, bound to an account this run did not " +
-  "resolve: run again with --uid if it is theirs";
-/* deleteAnswer() (script.js) copies the answer's text into answersDeleted with
-   the DELETER's name and client id (`by`, `cid`) and nothing that names the
-   author (bulletKey and university are not identities). A facilitator who
-   deletes a participant's answer leaves that participant's words under the
-   facilitator's id. So in every room the participant left a trace in, each
-   entry not carrying their client id is reported: it may hold their words. */
+  "resolve. The pool row is filled by whoever wrote it, so this is a claim, not proof: " +
+  "before running again with --uid, check that the account's own rows are this participant's";
+/* answersDeleted. deleteAnswer() (script.js) copies the answer's text there
+   with the DELETER's name and client id (`by`, `cid`) and nothing that names
+   the author (bulletKey and university are not identities).
+
+   WHOSE TEXT IT IS. The rules let a participant remove only an answer whose
+   cid maps to their own account, so an entry under a participant's id holds
+   that participant's own words. A facilitator in the room may remove anyone's
+   answer (the site offers delete on one's own answer only; a direct write is
+   accepted), so an entry under a facilitator's id may hold a student's words.
+
+   WHO IS A FACILITATOR, as far as a session subtree shows it: the session's
+   creator (`creatorUid`), and any id with no waiting-list row (`pool/<cid>`):
+   a participant's join writes that row before anything else, a facilitator's
+   id never gets one. A co-facilitator's proof is outside the session
+   (adminSecrets), so this is the only sign of one here. It errs towards
+   reporting: a participant whose row was removed is read as a facilitator.
+
+   So, for an entry whose `cid` is
+   - the participant's, a participant's id: DELETED, the text is theirs. If
+     the archive was pushed and the removal refused (deleteAnswer pushes
+     first), the answer is still live in the room, so no text is lost that the
+     room does not still hold;
+   - the participant's, a facilitator's id: REPORTED, never deleted. It may be
+     the only copy of a student's words;
+   - someone else's, a participant's id: theirs. Not reported;
+   - someone else's facilitator id, or missing (older entries): REPORTED in
+     every room the participant left a trace in. It may hold their words. */
 const DELETED_ANSWER_REASON = "deleted answer; its author is not recorded";
+const DELETED_BY_FACILITATOR_REASON =
+  "deleted answer archived under this id, which is a facilitator's (the session's creator, " +
+  "or an id with no waiting-list row): the text may be another participant's, so it is not deleted";
 
 const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 const hasOwn = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
@@ -270,14 +292,35 @@ function planRoom(room, base, who, deletes, ambiguous) {
   }
 }
 
-/* answersDeleted entries in a room the participant was in that the plan does
-   not delete and has not already reported (DELETED_ANSWER_REASON). */
-function reportDeletedAnswers(room, base, deletes, ambiguous) {
-  const map = keyed(room.answersDeleted);
+/* Whether a client id is a participant's as far as the session shows it, and
+   not a facilitator's (see DELETED_ANSWER_REASON). */
+function participantId(s, cid) {
+  if (!has(s.pool, cid)) return false;
+  const account = child(s, `clientMapping/${cid}`);
+  return !(typeof s.creatorUid === "string" && s.creatorUid !== "" && account === s.creatorUid);
+}
+
+/* One room's answersDeleted (the rule is at DELETED_ANSWER_REASON). Entries
+   under the participant's own ids are planned in every room; the others are
+   reported only where `wasHere`. */
+function planDeletedAnswers(s, room, base, who, wasHere, deletes, ambiguous) {
+  const { cids, names } = who;
+  const map = keyed(room[ROOM_DELETED_ANSWERS]);
   for (const id of Object.keys(map)) {
-    const path = `${base}/answersDeleted/${id}`;
-    if (!isObj(map[id]) || deletes.includes(path) || ambiguous.some((a) => a.path === path)) continue;
-    ambiguous.push({ path, reason: DELETED_ANSWER_REASON });
+    const e = map[id];
+    if (!isObj(e)) continue;
+    const path = `${base}/${ROOM_DELETED_ANSWERS}/${id}`;
+    const cid = typeof e.cid === "string" ? e.cid : null;
+    if (cid !== null && cids.has(cid)) {
+      if (participantId(s, cid)) deletes.push(path);
+      else ambiguous.push({ path, reason: DELETED_BY_FACILITATOR_REASON });
+    } else if (cid === null && typeof e.by === "string" && names.has(e.by)) {
+      /* No id at all, and the participant's display name: reported in every
+         room, as any name-only entry is. */
+      ambiguous.push({ path, reason: NAME_ONLY_REASON, by: e.by });
+    } else if (wasHere && !(cid !== null && participantId(s, cid))) {
+      ambiguous.push({ path, reason: DELETED_ANSWER_REASON });
+    }
   }
 }
 
@@ -346,7 +389,7 @@ function planSessionErasure(session, identity) {
     const before = deletes.length;
     planRoom(room, base, who, deletes, ambiguous);
     const wasHere = deletes.length > before || (isObj(roomOfMine) && roomOfMine.room === roomId);
-    if (wasHere) reportDeletedAnswers(room, base, deletes, ambiguous);
+    planDeletedAnswers(s, room, base, who, wasHere, deletes, ambiguous);
   }
 
   /* NB there is no `unerasable` field here on purpose. The one thing that
@@ -442,6 +485,7 @@ module.exports = {
   ROOM_BY_UID,
   ROOM_BALLOTS,
   ROOM_AUTHORED,
+  ROOM_DELETED_ANSWERS,
   ROOM_CLIENT_ID_IN_BY,
   ROOM_NAME_ONLY,
   ROOM_NAME_ONLY_RECORDS,

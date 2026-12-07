@@ -483,7 +483,18 @@ function printLivePlan(live) {
                 `cids=[${r.identity.clientIds.join(",")}] sids=[${r.identity.stableIds.join(",")}]`);
   }
   if (live.report.length) {
-    console.log(`  outside sessions: ${live.outside.length} path(s) (rosters, certIds, users)`);
+    console.log(`  outside sessions: ${live.outside.length} path(s) (rosters, certIds, users, scenario reports)`);
+    /* Said on its own line: the retention job keeps these on purpose
+       (lib/anonymous-retention.js), as evidence about content that may still
+       be published. An erasure request outweighs that, and the operator
+       should know what goes before confirming. */
+    const modReports = live.outside.filter((p) => p.startsWith("reports/scenarios/"));
+    if (modReports.length) {
+      console.log(`  of which ${modReports.length} moderation report(s) this account filed on shared ` +
+                  "scenarios: deleted with it, reviewed or not. If one is still pending, " +
+                  "read it before confirming:");
+      for (const p of modReports) console.log(`    ${p}`);
+    }
     console.log(`  roomChat: ${live.chatTurns} turn(s) (+ their author rows)`);
   }
   for (const l of live.leftovers) {

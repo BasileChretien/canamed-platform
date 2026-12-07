@@ -218,8 +218,12 @@ test("ACKNOWLEDGED carries no exception for a node the rules do not have", () =>
  */
 
 const {
-  ROOM_AUTHORED, ROOM_BALLOTS, ROOM_CLIENT_ID_IN_BY, ROOM_NAME_ONLY, ROOM_NAME_ONLY_RECORDS,
+  ROOM_AUTHORED: ROOM_AUTHORED_BY_CID, ROOM_DELETED_ANSWERS,
+  ROOM_BALLOTS, ROOM_CLIENT_ID_IN_BY, ROOM_NAME_ONLY, ROOM_NAME_ONLY_RECORDS,
 } = require("../scripts/lib/erasure");
+/* Every collection the planner reads entry by entry for a `cid`. The log of
+   deleted answers has a rule of its own (its `cid` is the deleter's). */
+const ROOM_AUTHORED = [...ROOM_AUTHORED_BY_CID, ROOM_DELETED_ANSWERS];
 
 const PARTICIPANT_KEYS = new Set([...CLIENT_KEYS, ...UID_KEYS, ...STABLE_KEYS]);
 
@@ -452,11 +456,11 @@ test("CROSS-CHECK: every place the research export filters by participant, the p
   for (const p of inc.ROOM_KEYED_BY_CLIENT_ID_UNDER_INDEX) {
     need(er.ROOM_BY_CLIENT_ID.includes(`${p}/*`), `room ${p}/*/$cid (legacy)`);
   }
-  for (const p of inc.ROOM_RECORDS_BY_CID) need(er.ROOM_AUTHORED.includes(strip(p)), `room ${p} (cid)`);
+  for (const p of inc.ROOM_RECORDS_BY_CID) need(ROOM_AUTHORED.includes(strip(p)), `room ${p} (cid)`);
   for (const p of inc.ROOM_RECORDS_BY_CLIENT_ID_IN_BY) need(er.ROOM_CLIENT_ID_IN_BY.includes(p), `room ${p} (by = cid)`);
   for (const p of inc.ROOM_RECORDS_BY_NAME) {
     const q = strip(p);
-    need(q === p ? er.ROOM_NAME_ONLY_RECORDS.includes(q) : er.ROOM_AUTHORED.includes(q) || er.ROOM_NAME_ONLY.includes(q),
+    need(q === p ? er.ROOM_NAME_ONLY_RECORDS.includes(q) : ROOM_AUTHORED.includes(q) || er.ROOM_NAME_ONLY.includes(q),
       `room ${p} (by name: reported)`);
   }
   assert.deepStrictEqual(missing, [], "the export filters these as a participant's and the erasure never looks at them");
