@@ -139,7 +139,7 @@ const {
   readSessionLocations, withdrawalLocations, purgedMarkers, locationForKey,
   PURGED_MARKERS_BACKFILLED_PATH,
 } = require("./lib/session-trees");
-const { resolveIdentity, seedConflict, planSessionErasure, planLeftoverClientId } = require("./lib/erasure");
+const { resolveIdentity, seedAccounts, planSessionErasure, planLeftoverClientId } = require("./lib/erasure");
 const { buildRecord, canonicalReason, describeReasons } = require("./lib/suppression");
 const { answeredIndex, flattenErasures, requestKey } = require("./lib/data-rights");
 const { isOpenRequest } = require("./lib/withdrawal-retention");
@@ -824,18 +824,31 @@ async function main() {
   const backfilled = (await db.ref(PURGED_MARKERS_BACKFILLED_PATH).get()).exists();
   if (args.dismiss) return dismiss(db, locations, args, backfilled);
 
-  /* TWO PEOPLE IN ONE REQUEST. Every identifier given is taken as the same
-     person's. If a session binds two of them to different accounts, the run
-     would erase both people: refused before anything is planned. */
+  /* MORE THAN ONE ACCOUNT IN ONE REQUEST. Every identifier given is taken as
+     the same person's. If the sessions this run covers bind them to different
+     accounts — inside one session, or one identifier here and another there —
+     the run would erase them all: refused before anything is planned. */
   const FLAG = { uid: "--uid", clientId: "--client-id", stableId: "--stable-id" };
-  const conflicts = locations.filter((loc) => !args.session || loc.key === args.session)
-    .map((loc) => [loc.key, seedConflict(loc.data, args)]).filter(([, names]) => names.length);
-  if (conflicts.length) {
-    for (const [key, names] of conflicts) {
-      console.error(`REFUSED — ${key}: ${names.map((n) => FLAG[n]).join(" and ")} are bound to ` +
-                    "different accounts in this session. They name more than one person.");
+  const boundIn = [];                       // [session key, flag, account]
+  for (const loc of locations) {
+    if (args.session && loc.key !== args.session) continue;
+    const accounts = seedAccounts(loc.data, args);
+    for (const k of Object.keys(FLAG)) if (accounts[k] !== null) boundIn.push([loc.key, FLAG[k], accounts[k]]);
+  }
+  if (new Set(boundIn.map((b) => b[2])).size > 1) {
+    /* One line per account, naming where each flag is bound to it. The
+       account ids themselves are never printed. */
+    const groups = new Map();
+    for (const [key, flag, account] of boundIn) {
+      const where = flag === "--uid" ? "--uid" : `${flag} in ${key}`;
+      groups.set(account, new Set([...(groups.get(account) || []), where]));
     }
-    console.error("Run once per person, with that person's identifiers only. Nothing was written.");
+    console.error("REFUSED — the identifiers given are bound to different accounts:");
+    let n = 0;
+    for (const where of groups.values()) console.error(`  account ${++n}: ${[...where].join(", ")}`);
+    console.error("That is two people, or one person's two accounts (a visitor who signed in " +
+                  "later has both). Run once per account, with that account's identifiers only; " +
+                  "--session narrows a run to one session. Nothing was written.");
     return EXIT_REFUSED;
   }
 

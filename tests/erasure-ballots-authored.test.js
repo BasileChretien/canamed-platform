@@ -450,8 +450,10 @@ test("REAL erase-participant: --uid beside another person's --client-id is refus
     args: ["--uid", "uA", "--client-id", "cB", "--session", "LIVE-1"], env: { ERASE_CONFIRM: "1" } });
   assert.strictEqual(r.code, 2, r.out);
   assert.strictEqual(r.writes.length, 0, r.out);
-  assert.match(r.out, /REFUSED — LIVE-1: --uid and --client-id are bound to different accounts/);
-  assert.doesNotMatch(r.out, /LIVE-2|uB/);
+  assert.match(r.out, /REFUSED — the identifiers given are bound to different accounts/);
+  assert.match(r.out, /account 1: --uid\n\s+account 2: --client-id in LIVE-1/);
+  assert.match(r.out, /two people, or one person's two accounts/);
+  assert.doesNotMatch(r.out, /LIVE-2|uB|uA/);
   assert.deepStrictEqual(at(r.tree, "sessions/LIVE-1/pool/cB"), { name: "Ben", stableId: "sB" });
   /* The same person's identifiers together still run. */
   const ok = runOpsScript("erase-participant.js", { tree, now: NOW,
@@ -466,4 +468,29 @@ test("answersDeleted: a facilitator's --uid beside a participant's id gives the 
   const a = p.ambiguous.find((x) => x.path === "rooms/r1/answersDeleted/d2");
   assert.ok(a && !p.deletes.includes("rooms/r1/answersDeleted/d2"));
   assert.match(a.reason, /not bound to the account being erased/);
+});
+
+/* Review round 6. */
+test("seedConflict: a client id with no binding is read through the stable id its pool row declares", () => {
+  const s = session();
+  delete s.clientMapping.cB;                      // pool/cB declares sB, bound to uB
+  assert.deepStrictEqual(seedConflict(s, { uid: "uA", clientId: "cB" }), ["uid", "clientId"]);
+  assert.deepStrictEqual(seedConflict(s, { uid: "uB", clientId: "cB" }), []);
+});
+
+test("REAL erase-participant: identifiers bound to different accounts in DIFFERENT sessions are refused", () => {
+  const one = session(); delete one.clientMapping.cB; delete one.pool.cB;
+  const two = session(); delete two.stableIdMapping.sA;
+  const tree = { sessions: { "LIVE-1": one, "LIVE-2": two } };
+  const r = runOpsScript("erase-participant.js", { tree, now: NOW,
+    args: ["--client-id", "cB", "--stable-id", "sA"], env: { ERASE_CONFIRM: "1" } });
+  assert.strictEqual(r.code, 2, r.out);
+  assert.strictEqual(r.writes.length, 0, r.out);
+  assert.match(r.out, /--stable-id in LIVE-1/);
+  assert.match(r.out, /--client-id in LIVE-2/);
+  assert.doesNotMatch(r.out, /\buA\b|\buB\b/);
+  /* Narrowed to one session, one account: it runs. */
+  const ok = runOpsScript("erase-participant.js", { tree, now: NOW,
+    args: ["--client-id", "cB", "--stable-id", "sA", "--session", "LIVE-2"], env: { ERASE_CONFIRM: "1" } });
+  assert.strictEqual(ok.code, 0, ok.out);
 });

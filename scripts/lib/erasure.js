@@ -244,23 +244,33 @@ function resolveIdentity(session, seed) {
 }
 
 /**
- * The identifiers of one request that this session binds to DIFFERENT
- * accounts: `--uid` beside a client id or stable id bound to someone else, or
- * a client id and a stable id bound to two people. resolveIdentity() takes
- * every seed as the same person's, so such a request would erase two people.
- * An identifier the session binds to nobody conflicts with nothing.
+ * The account each identifier of a request is bound to in this session, null
+ * where the session binds it to nobody. resolveIdentity() takes every seed as
+ * the same person's, so a request whose identifiers are bound to DIFFERENT
+ * accounts would erase more than one account's data: the caller refuses it.
  *
- * @returns {string[]} the conflicting seeds' names ("uid", "clientId",
- *   "stableId"), empty when they agree. No account id is returned.
+ * A client id with no clientMapping row is read through the stable id its own
+ * pool row declares. That row is its writer's claim, not proof; it is used
+ * here only to REFUSE, which deletes nothing.
+ *
+ * @returns {{uid: string|null, clientId: string|null, stableId: string|null}}
  */
-function seedConflict(session, seed) {
+function seedAccounts(session, seed) {
   const s = keyed(session);
   const str = (v) => (typeof v === "string" && v !== "" ? v : null);
-  const accounts = {
-    uid: str(seed.uid),
-    clientId: seed.clientId ? str(child(s, `clientMapping/${seed.clientId}`)) : null,
-    stableId: seed.stableId ? str(child(s, `stableIdMapping/${seed.stableId}`)) : null,
-  };
+  const bound = (node, id) => (id && has(s[node], id) ? str(keyed(s[node])[id]) : null);
+  let ofClient = bound("clientMapping", seed.clientId);
+  if (!ofClient && seed.clientId) {
+    const row = child(s, `pool/${seed.clientId}`);
+    if (isObj(row)) ofClient = bound("stableIdMapping", str(row.stableId));
+  }
+  return { uid: str(seed.uid), clientId: ofClient, stableId: bound("stableIdMapping", seed.stableId) };
+}
+
+/** The seeds bound to different accounts IN THIS SESSION ("uid", "clientId",
+ *  "stableId"); empty when they agree. No account id is returned. */
+function seedConflict(session, seed) {
+  const accounts = seedAccounts(session, seed);
   const named = Object.keys(accounts).filter((k) => accounts[k] !== null);
   return new Set(named.map((k) => accounts[k])).size > 1 ? named : [];
 }
@@ -523,6 +533,7 @@ function applyPlan(session, plan) {
 
 module.exports = {
   resolveIdentity,
+  seedAccounts,
   seedConflict,
   planSessionErasure,
   planLeftoverClientId,
