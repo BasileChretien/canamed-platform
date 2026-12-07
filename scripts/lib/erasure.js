@@ -32,6 +32,8 @@
 
 "use strict";
 
+const { asKeyed } = require("./keyed");
+
 /* Session-level nodes keyed directly by one of the three identifiers. */
 const BY_CLIENT_ID = ["pool", "poll", "clientMapping"];
 const BY_UID = ["members", "roomOf"];
@@ -55,12 +57,26 @@ const ROOM_AUTHORED = [
 ];
 
 const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+const hasOwn = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 
+/* EVERY COLLECTION IS READ THROUGH keyed(). A node whose keys are small
+   integers comes back from .val(), and sits in a snapshot, as an ARRAY
+   (lib/keyed.js), and keys here are chosen by the client: a participant who
+   joined as client id "3" has their row in an array pool. Read as "not an
+   object, so nothing here", their rows were never planned, so the erasure
+   left them and a restore wrote them back. keyed() gives the map either way.
+   Lookups go through hasOwn() on that map, never on the array: "length" is an
+   own property of an array, and "toString" is on every object's prototype. */
+const keyed = (v) => asKeyed(v) || {};
+const has = (node, key) => hasOwn(keyed(node), key);
+
+/* The value at a relative path, each level read through keyed(). */
 function child(node, path) {
   let cur = node;
   for (const seg of path.split("/")) {
-    if (!isObj(cur)) return undefined;
-    cur = cur[seg];
+    const map = keyed(cur);
+    if (!hasOwn(map, seg)) return undefined;
+    cur = map[seg];
   }
   return cur;
 }
@@ -73,13 +89,13 @@ function child(node, path) {
  * @returns {{uid: string|null, clientIds: string[], stableIds: string[]}}
  */
 function resolveIdentity(session, seed) {
-  const s = isObj(session) ? session : {};
-  const clientMapping = isObj(s.clientMapping) ? s.clientMapping : {};
-  const stableMapping = isObj(s.stableIdMapping) ? s.stableIdMapping : {};
+  const s = keyed(session);
+  const clientMapping = keyed(s.clientMapping);
+  const stableMapping = keyed(s.stableIdMapping);
 
   /* Own keys only: `in` and a bare lookup read the prototype chain, so an id
      such as "toString" would resolve in a session that does not hold it. */
-  const own = (node, key) => isObj(node) && Object.prototype.hasOwnProperty.call(node, key);
+  const own = has;
 
   let uid = seed.uid || null;
   if (!uid && seed.clientId && own(clientMapping, seed.clientId)) uid = clientMapping[seed.clientId] || null;
@@ -125,15 +141,13 @@ function resolveIdentity(session, seed) {
  *   guaranteed — callers must not assume ordering.
  */
 function planSessionErasure(session, identity) {
-  const s = isObj(session) ? session : {};
+  const s = keyed(session);
   const cids = new Set(identity.clientIds || []);
   const sids = new Set(identity.stableIds || []);
   const uid = identity.uid || null;
 
   const deletes = [];
   const ambiguous = [];
-
-  const has = (node, key) => isObj(node) && Object.prototype.hasOwnProperty.call(node, key);
 
   for (const node of BY_CLIENT_ID) {
     for (const cid of cids) if (has(s[node], cid)) deletes.push(`${node}/${cid}`);
@@ -153,10 +167,10 @@ function planSessionErasure(session, identity) {
     if (isObj(entry) && typeof entry.name === "string") names.add(entry.name);
   }
 
-  const rooms = isObj(s.rooms) ? s.rooms : {};
+  const rooms = keyed(s.rooms);
   for (const roomId of Object.keys(rooms)) {
-    const room = rooms[roomId];
-    if (!isObj(room)) continue;
+    const room = asKeyed(rooms[roomId]);
+    if (!room) continue;
     const base = `rooms/${roomId}`;
 
     for (const node of ROOM_BY_CLIENT_ID) {
@@ -167,7 +181,7 @@ function planSessionErasure(session, identity) {
     }
 
     /* votes/$voteId/ballots/$clientId */
-    const votes = isObj(room.votes) ? room.votes : {};
+    const votes = keyed(room.votes);
     for (const voteId of Object.keys(votes)) {
       const ballots = child(votes[voteId], "ballots");
       for (const cid of cids) {
@@ -176,8 +190,7 @@ function planSessionErasure(session, identity) {
     }
 
     for (const coll of ROOM_AUTHORED) {
-      const entries = child(room, coll);
-      if (!isObj(entries)) continue;
+      const entries = keyed(child(room, coll));
       for (const entryId of Object.keys(entries)) {
         const e = entries[entryId];
         if (!isObj(e)) continue;
@@ -250,17 +263,27 @@ function planLeftoverClientId(session, clientId, outside) {
  * and then fail.
  */
 function applyPlan(session, plan) {
-  const out = JSON.parse(JSON.stringify(session === undefined ? null : session));
+  let out = JSON.parse(JSON.stringify(session === undefined ? null : session));
   for (const p of plan.deletes || []) {
     const segs = p.split("/");
     const last = segs.pop();
+    const parentPath = segs.join("/");
+    /* Nothing there: nothing changes, not even a container's shape. */
+    if (!has(segs.length ? child(out, parentPath) : out, last)) continue;
+    /* AN ARRAY ON THE WAY BECOMES THE KEYED MAP IT IS before anything is taken
+       out of it: never a splice, which would move every later entry to
+       another participant's index, and no null or hole left standing in for
+       the entry. The database has no arrays (it stores one as this same map,
+       a null child being "absent"), so the restore's write stores the same
+       either way; but every reader of the result before that write (the
+       consent unfold, the pool-copy check) sees the entry gone, not a slot. */
+    if (Array.isArray(out)) out = asKeyed(out);
     let cur = out;
-    let ok = true;
     for (const seg of segs) {
-      if (!isObj(cur) || !(seg in cur)) { ok = false; break; }
+      if (Array.isArray(cur[seg])) cur[seg] = asKeyed(cur[seg]);
       cur = cur[seg];
     }
-    if (ok && isObj(cur)) delete cur[last];
+    delete cur[last];
   }
   return out;
 }

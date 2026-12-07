@@ -81,15 +81,9 @@ const hasOwn = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 /* A node whose keys are all small integers comes back from .val() (and so
    sits in an archive) as an ARRAY, null in the gaps. Client ids are chosen by
    the client, so a pool or a consents node can be one. Read it as the map it
-   is: skipping it would leave a pool copy in place, or miss a live refusal. */
-function asKeyed(v) {
-  if (Array.isArray(v)) {
-    const out = {};
-    v.forEach((child, i) => { if (child !== null && child !== undefined) out[String(i)] = child; });
-    return out;
-  }
-  return isMap(v) ? v : null;
-}
+   is (lib/keyed.js): skipping it would leave a pool copy in place, or miss a
+   live refusal. */
+const { asKeyed } = require("./keyed");
 
 /**
  * Take the consent copy out of every pool row of one archived session body.

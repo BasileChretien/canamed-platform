@@ -87,7 +87,12 @@
  *      read or is not JSON, a key names no session location (live run), the
  *      update was refused or failed. Nothing is written in any of these.
  *   2  no --file, or a JSON file with no `sessions` object
- *   3  the suppression list could not be read
+ *   3  the suppression list could not be read, or it was read and a record in
+ *      it is malformed. The WHOLE ledger is checked, not only the records for
+ *      the sessions in this archive: one malformed record, for any session,
+ *      blocks every restore, dry run included, until that record is repaired
+ *      by hand. Fail closed: a record nobody can read names somebody nobody
+ *      can tell, and they may be in this archive under another key.
  *   4  a session's live consent records or live pool could not be read
  */
 
@@ -97,10 +102,11 @@ const fs = require("fs");
 const { initializeApp, cert, getApps } = require("firebase-admin/app");
 const { getDatabase } = require("firebase-admin/database");
 
-const { applySuppression } = require("./lib/suppression");
+const { applySuppression, isList } = require("./lib/suppression");
 const { locationForKey } = require("./lib/session-trees");
 const { withoutLegacyResetFlag } = require("./lib/reset-flag");
 const { unfoldConsent, planConsentWrites, assertNoPoolConsent } = require("./lib/restore-consent");
+const { asKeyed } = require("./lib/keyed");
 
 const DB_URL = process.env.FIREBASE_DATABASE_URL
   || "https://canamed-69785-default-rtdb.europe-west1.firebasedatabase.app";
@@ -122,13 +128,44 @@ function initAdmin() {
   else initializeApp({ databaseURL: DB_URL });
 }
 
-/** Flatten `erasures/<pushId>.records[]` into one list. */
+/** Flatten `erasures/<pushId>.records[]` into one list.
+ *
+ *  `records`, and each record's `clientIds` / `stableIds`, are read as an
+ *  array or as a keyed object (the two shapes .val() gives a list): iterating
+ *  an object threw, and the restore stopped on a ledger it could have applied.
+ *  A value that is present and is NEITHER throws, naming the erasures key and
+ *  the field but never the value: such a record names somebody nobody can
+ *  tell, and the restore stops before writing rather than restore them.
+ *  An entry of the list that is not a record (a hole, a string) is kept, so
+ *  applySuppression() counts it and lists it as not applicable, as it always
+ *  did; it is never dropped without a word. */
+class MalformedLedger extends Error {}
+
 function collectRecords(node) {
   const out = [];
-  for (const id of Object.keys(node || {})) {
-    const entry = node[id];
+  const entries = asKeyed(node) || {};
+  for (const id of Object.keys(entries)) {
+    const entry = entries[id];
     if (!entry || typeof entry !== "object") continue;
-    for (const rec of entry.records || []) out.push(rec);
+    const recs = entry.records;
+    if (recs === undefined || recs === null) continue;
+    if (!isList(recs)) {
+      throw new MalformedLedger(`erasures/${id}: \`records\` is neither a list nor a map`);
+    }
+    const keys = Array.isArray(recs) ? Array.from(recs.keys(), String) : Object.keys(recs);
+    for (const k of keys) {
+      const rec = recs[k];
+      if (rec && typeof rec === "object") {
+        for (const field of ["clientIds", "stableIds"]) {
+          const v = rec[field];
+          if (v !== undefined && v !== null && !isList(v)) {
+            throw new MalformedLedger(`erasures/${id}: the record at records/${k} has a \`${field}\` ` +
+                                      "that is neither a list nor a map");
+          }
+        }
+      }
+      out.push(rec);
+    }
   }
   return out;
 }
@@ -159,16 +196,28 @@ async function main() {
   /* Read the suppression list BEFORE anything else, and abort if it cannot be
      read. An unreadable list is indistinguishable from an empty one, and
      guessing "empty" here restores people who asked to be erased. */
-  let records;
+  let ledger;
   try {
     const snap = await db.ref("erasures").get();
-    records = collectRecords(snap.exists() ? snap.val() : {});
+    ledger = snap.exists() ? snap.val() : {};
   } catch (e) {
     console.error("FATAL: could not read the suppression list at `erasures` — " +
                   (e && e.message));
     console.error("Refusing to restore. An unreadable list looks exactly like an " +
                   "empty one, and restoring on that assumption would resurrect " +
                   "participants whose erasure has already been reported as done.");
+    process.exit(3);
+  }
+  let records;
+  try {
+    records = collectRecords(ledger);
+  } catch (e) {
+    if (!(e instanceof MalformedLedger)) throw e;
+    console.error("FATAL: the suppression list was read, and a record in it is malformed: " + e.message + ".");
+    console.error("Nothing was written. Every record of the ledger is checked, whichever " +
+                  "session it is for, so this blocks every restore (dry run included) until " +
+                  "that record is repaired by hand. A record nobody can read names somebody " +
+                  "nobody can tell, and restoring past it could resurrect them.");
     process.exit(3);
   }
 
