@@ -32,18 +32,30 @@
  *   - IN THE SAME multi-path update as the sessions, which the database
  *     applies all or nothing: there is no moment where a session is back and
  *     its records are not, or the other way round;
- *   - a record ALREADY in the database is combined with the archived one by
- *     effectiveConsent(), so a restore can narrow a consent, never widen it;
- *     a live record the archive does not hold is left as it is;
+ *   - where the database already holds a consent for that participant (their
+ *     private record, or a copy still in their live pool row, which the
+ *     restore removes with the session body), a flag is written true only if
+ *     it is true in the archived copy AND in every live copy; a flag a live
+ *     copy does not hold counts as not given; the live record's version and
+ *     date are kept (narrowed() in lib/restore-consent.js). A restore can
+ *     narrow a consent, never widen it;
+ *   - a live private record the archive does not hold is left as it is, or
+ *     narrowed by the live pool copy that goes with the session body;
+ *   - a live private record that is not an object refuses that participant:
+ *     nothing is written for them (counted);
  *   - an erased participant gets no record, and a live record of theirs is
  *     removed in the same update;
  *   - the update is checked for a pool consent path right before it is sent,
  *     and refused if it holds one.
- * The live records are read before anything is written, in the dry run too;
- * a node that cannot be read stops the run (exit 4): unreadable looks exactly
- * like empty, and "empty" would let an archived yes stand over a withdrawal.
- * A participant who changes their consent between that read and the write is
- * not seen: restore while the session is not in use.
+ * The live records and the live pool are read before anything is written, in
+ * the dry run too; one that cannot be read stops the run (exit 4): unreadable
+ * looks exactly like empty, and "empty" would let an archived yes stand over a
+ * withdrawal. A participant who changes their consent between that read and
+ * the write is not seen: restore while the session is not in use.
+ *
+ * A KEY THAT NAMES NO SESSION LOCATION (the reserved default key `orgs`) is
+ * listed by the dry run as one the live run will refuse; the live run fails on
+ * it before writing anything (exit 1), as it always did.
  *
  * DRY RUN BY DEFAULT — set RESTORE_CONFIRM=1 to write.
  *
@@ -54,10 +66,12 @@
  *
  * EXIT CODES
  *   0  restored, or a dry run, or nothing selected
- *   1  the write (or anything else unexpected) failed; nothing was written
- *   2  no --file, or the file is not a backup payload
+ *   1  anything that failed without a code of its own: the file cannot be
+ *      read or is not JSON, a key names no session location (live run), the
+ *      update was refused or failed. Nothing is written in any of these.
+ *   2  no --file, or a JSON file with no `sessions` object
  *   3  the suppression list could not be read
- *   4  a session's consent records could not be read
+ *   4  a session's live consent records or live pool could not be read
  */
 
 "use strict";
@@ -191,27 +205,43 @@ async function main() {
     for (const cid of a.identity.clientIds || []) set.add(cid);
   }
   const consentUpdates = {};
-  const consentTally = { written: 0, combined: 0, withheld: 0, leftoversRemoved: 0, notRecords: 0 };
-  for (const k of keys) {
-    const loc = locationForKey(k);
-    const unfolded = unfoldConsent(bodies[k]);
-    bodies[k] = unfolded.session;
-    consentTally.notRecords += unfolded.notRecords;
-    let live;
+  const consentTally = { written: 0, combined: 0, withheld: 0, leftoversRemoved: 0, refused: 0,
+                         liveNarrowed: 0, notRecords: 0 };
+  /* A key that names no session location (the reserved default key `orgs`):
+     the dry run still prints the plan, as it always did, and names it; the
+     live run fails on it below, before anything is written. */
+  const unplaceable = [];
+  /* Read fail-closed: unreadable looks exactly like empty, and "empty" would
+     let an archived yes stand over a live withdrawal. */
+  const readLive = async (k, what, p) => {
     try {
-      const snap = await db.ref(loc.consentsPath).get();
-      live = snap.exists() ? snap.val() : null;
+      const snap = await db.ref(p).get();
+      return snap.exists() ? snap.val() : null;
     } catch (e) {
-      console.error(`FATAL: could not read the consent records of ${k} (${(e && e.code) || "read failed"}).`);
+      console.error(`FATAL: could not read the ${what} of ${k} (${(e && e.code) || "read failed"}).`);
       console.error("Refusing to restore. An unreadable node looks exactly like an empty one, and " +
                     "restoring on that assumption could put back a consent the participant has " +
                     "since withdrawn.");
       process.exit(4);
     }
+  };
+  for (const k of keys) {
+    const unfolded = unfoldConsent(bodies[k]);
+    bodies[k] = unfolded.session;
+    consentTally.notRecords += unfolded.notRecords;
+    let loc;
+    try { loc = locationForKey(k); } catch (_) { unplaceable.push(k); continue; }
+    const live = await readLive(k, "consent records", loc.consentsPath);
+    /* The live pool: a consent copy still there goes with the session body,
+       so its refusals are carried into the private record. Loaded into this
+       process only; nothing of it is printed. */
+    const livePool = await readLive(k, "live pool", loc.path + "/pool");
     const plan = planConsentWrites({ consentsPath: loc.consentsPath, records: unfolded.records,
-      live, erasedClientIds: erasedByKey[k] });
+      live, livePool, erasedClientIds: erasedByKey[k] });
     Object.assign(consentUpdates, plan.updates);
-    for (const t of ["written", "combined", "withheld", "leftoversRemoved"]) consentTally[t] += plan[t];
+    for (const t of ["written", "combined", "withheld", "leftoversRemoved", "refused", "liveNarrowed"]) {
+      consentTally[t] += plan[t];
+    }
   }
 
   console.log(`Would restore ${keys.length} session(s):`);
@@ -219,12 +249,18 @@ async function main() {
   if (flagsWithheld) {
     console.log(`A leftover password-reset flag is withheld from ${flagsWithheld} of them.`);
   }
+  if (unplaceable.length) {
+    console.log(`${unplaceable.length} key(s) name no session location and will be REFUSED by the live run ` +
+                `(which then writes nothing): ${unplaceable.join(", ")}`);
+  }
   /* Counts only: never a name, a client id or what a record says. */
   console.log(`Consent records: ${consentTally.written} to their private node ` +
-              `(${consentTally.combined} combined with a record already there), none to a pool row; ` +
+              `(${consentTally.combined} narrowed against a consent already in the database), none to a pool row; ` +
               `${consentTally.withheld} withheld (erased); ` +
               `${consentTally.leftoversRemoved} leftover record${consentTally.leftoversRemoved === 1 ? "" : "s"} ` +
               `of an erased participant removed; ` +
+              `${consentTally.refused} participant(s) refused (live record not an object, left as it is); ` +
+              `${consentTally.liveNarrowed} live record(s) narrowed by the live pool copy the restore removes; ` +
               `${consentTally.notRecords} pool ${consentTally.notRecords === 1 ? "copy that was" : "copies that were"} ` +
               "not a record dropped.");
   console.log("");

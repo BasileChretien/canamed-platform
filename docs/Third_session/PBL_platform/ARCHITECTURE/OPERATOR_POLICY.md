@@ -214,8 +214,12 @@ only printed and may say what you like.)
 run if it cannot read it. Restore is likewise dry-run by default
 (`RESTORE_CONFIRM=1` to write). It writes each consent record back to its
 private node (`consents/…`), never into the pool row the whole session reads,
-combines it with any record already there so a consent is never widened, and
-gives an erased participant none.
+and gives an erased participant none. Where the database already holds a
+consent for that participant (their private record, or a copy in their live
+pool row), a flag is restored as true only if it is true in the archived copy
+and in every live copy, under the live record's version and date, so a restore
+never widens a consent; a live record that is not an object is left as it is
+and nothing is written for that participant.
 
 **Tell the requester what actually happened**, including the parts that did not:
 the live platform is cleared immediately; backup copies are put beyond use and
