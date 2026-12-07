@@ -511,11 +511,24 @@ const erase = (db, s, cid, recs) => () => {
 const at = (db, p) => p.split("/").reduce((n, k) => (n && typeof n === "object" ? n[k] : undefined), db.tree);
 const nodeOf = (db, cid) => (db.tree.consents.OPEN01 || {})[cid];
 
+/* The sweep's tree: the usual one, plus a legacy row whose only child is the
+   copy (round 7). */
+function sweepTree() {
+  const t = tree();
+  t.sessions.OPEN01.pool.cG = { consent: clone(NO) };
+  return t;
+}
+/* The node of a client id in either tree. */
+const nodeIn = (db, s, cid) => (s === "ORG001"
+  ? ((((db.tree.consents.orgs || {}).partner) || {}).ORG001 || {})[cid]
+  : (db.tree.consents[s] || {})[cid]);
+
 test("round 6 — the script never deletes or empties a consents node: every step, a row erased or left at each, reruns or not", async () => {
   /* A plain run's calls, counted; then one run per (step, rerun, kind): at
      that step the row of the client id in the path goes (Leave: the row; an
      erasure: the row and its node). Around every transaction on a consents
-     path: a record before is never null after. */
+     path: a record before is never null after. Round 7: the counts and the
+     nodes are checked too, against a run with nothing erased. */
   const callsOf = async (db, hook) => {
     let k = 0;
     const wrap = (fn) => async (p, ...rest) => { hook(k++, p); return fn(p, ...rest); };
@@ -536,19 +549,24 @@ test("round 6 — the script never deletes or empties a consents node: every ste
     const out = await run({ apply: true }, d);
     return { calls: k, violations, out };
   };
-  const steps = (await callsOf(fakeDb(tree()), () => {})).calls;
+  const plainDb = fakeDb(sweepTree());
+  const plain = await callsOf(plainDb, () => {});
+  const steps = plain.calls;
   assert.ok(steps > 20, "the sweep has no steps: " + steps);
-  let runs = 0;
+  const CIDS = [["OPEN01", "cA"], ["OPEN01", "cB"], ["OPEN01", "cC"], ["OPEN01", "cG"], ["SHUT01", "cE"], ["ORG001", "cF"]];
+  let runs = 0, erasedGone = 0, erasedFailed = 0;
   for (let step = 0; step < steps; step++) {
     for (const rerun of [false, true]) {
       for (const kind of ["leave", "erase"]) {
-        const db = fakeDb(tree(), rerun ? { rerunAfterCommit: () => true } : {});
+        const db = fakeDb(sweepTree(), rerun ? { rerunAfterCommit: () => true } : {});
+        let hit = null;
         const hook = (k, p) => {
           if (k !== step) return;
           const m = /^(?:orgs\/[^/]+\/)?sessions\/([^/]+)\/pool\/([^/]+)/.exec(decodeURIComponent(p)) ||
             /^consents\/(?:orgs\/[^/]+\/)?([^/]+)\/([^/]+)$/.exec(decodeURIComponent(p));
           if (!m) return;
           const [, s, cid] = m;
+          hit = [s, cid];
           const sess = s === "ORG001" ? db.tree.orgs.partner.sessions.ORG001 : db.tree.sessions[s];
           if (sess && sess.pool) delete sess.pool[cid];
           if (kind === "erase") {
@@ -559,15 +577,67 @@ test("round 6 — the script never deletes or empties a consents node: every ste
         };
         const r = await callsOf(db, hook);
         runs++;
-        assert.deepStrictEqual(r.violations, [], "step " + step + ", rerun " + rerun + ", " + kind);
+        const where = "step " + step + ", rerun " + rerun + ", " + kind + (hit ? ", " + hit.join("/") : "");
+        assert.deepStrictEqual(r.violations, [], where);
+        const o = r.out;
+        /* Every copy planned is moved, failed or gone, and one row at most is affected. */
+        assert.strictEqual(o.copy + o.merge + o.present, o.moved + o.failed + o.gone, where);
+        assert.ok(o.failed <= 1 && o.gone <= 1, where + ": " + JSON.stringify(o));
+        /* Every other client id ends as in a run with nothing erased. */
+        for (const [s, cid] of CIDS) {
+          if (hit && hit[0] === s && hit[1] === cid) continue;
+          assert.deepStrictEqual(nodeIn(db, s, cid), nodeIn(plainDb, s, cid), where + ": the node of " + cid + " differs");
+        }
+        if (!hit) {
+          assert.deepStrictEqual(o, plain.out, where);
+          continue;
+        }
+        const node = nodeIn(db, hit[0], hit[1]);
         if (kind === "leave") {
           /* A Leave never touches a node: the records there before the run are still there. */
-          assert.ok(nodeOf(db, "cB") && nodeOf(db, "cC"), "step " + step + ", rerun " + rerun + ": a record went");
+          assert.ok(nodeOf(db, "cB") && nodeOf(db, "cC"), where + ": a record went");
+          assert.strictEqual(o.failed, 0, where);
+        } else {
+          /* After an erasure the erased participant's node is there only if
+             the run wrote it back (the erasure landed before the node write),
+             and then the case counts gone. */
+          if (node !== undefined) assert.deepStrictEqual([o.gone, o.failed], [1, 0], where);
+          erasedGone += o.gone;
+          erasedFailed += o.failed;
         }
       }
     }
   }
   assert.ok(runs >= 4 * steps);
+  /* The erasure windows were all reached: gone (before the write, and
+     between the read-back and the removal) and failed (between the write
+     and the read-back). */
+  assert.ok(erasedGone > 0 && erasedFailed > 0, "gone " + erasedGone + ", failed " + erasedFailed);
+});
+
+test("round 7 — an erasure between the read-back and the removal: counted gone, and the node is already absent", async () => {
+  const db = fakeDb(tree());
+  onFirst(db, "sessions/OPEN01/pool/cA/consent", erase(db, "OPEN01", "cA", true));
+  const out = await run({ apply: true }, deps(db, []));
+  assert.strictEqual(out.gone, 1);
+  assert.strictEqual(out.failed, 0);
+  assert.strictEqual(nodeOf(db, "cA"), undefined);
+});
+
+test("round 7 — a {consent}-only row erased between its keys read and the removal: the documented miscount", async () => {
+  /* The row's keys were read before the removal (copy its only child), so
+     the case counts "row had only a consent copy", not gone, and --list
+     does not name it. The header says the counts describe the row as read;
+     no record is removed by the script either way (the erasure removed it). */
+  const t = tree();
+  t.sessions.OPEN01.pool.cG = { consent: clone(NO) };
+  const db = fakeDb(t);
+  onFirst(db, "sessions/OPEN01/pool/cG/consent", erase(db, "OPEN01", "cG", true));
+  const lines = [];
+  const out = await run({ apply: true, list: true }, deps(db, lines));
+  assert.deepStrictEqual([out.onlyConsent, out.gone, out.failed], [1, 0, 0]);
+  assert.strictEqual(nodeOf(db, "cG"), undefined);
+  assert.ok(!lines.some((l) => /gone meanwhile: OPEN01 cG/.test(l)), lines.join("\n"));
 });
 
 test("round 6 — (a) the owner's tab writes the record before the node write, then leaves: the record stays", async () => {
@@ -603,7 +673,7 @@ test("round 6 — a row that goes mid-run (Leave): the record stays, counted gon
   assert.deepStrictEqual(nodeOf(db, "cA"), YES, "the record of a row that went was deleted");
   assert.deepStrictEqual([out.moved, out.failed, out.gone], [3, 0, 1]);
   const summary = lines.find((l) => /gone meanwhile: 1/.test(l)) || "";
-  assert.match(summary, /their waiting-list row went while this ran; the consent record was left in place at its node/, summary);
+  assert.match(summary, /their waiting-list row went while this ran; this run removed no consent record: check the node, the record may still be there or may already be gone/, summary);
   assert.ok(lines.includes("  gone meanwhile: OPEN01 cA"), lines.join("\n"));
   /* Without --list no client id is printed. */
   const quiet = fakeDb(tree());

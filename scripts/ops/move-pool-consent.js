@@ -52,18 +52,21 @@
  *     counted moved;
  *   - the row is gone (scripts/erase-participant.js, or the participant's
  *     Leave; the script cannot tell the two apart): counted "gone
- *     meanwhile" (not moved, not failed), and the record this run wrote or
- *     merged STAYS at its node. The summary says so; with --list, each case
- *     is printed with its session key and client id. If that participant was
- *     being erased, their record is still at consents/.../<cid>:
- *     scripts/erase-participant.js removes it only while it can still find
- *     the participant (it resolves a client id through pool/<cid> or
- *     clientMapping/<cid>; once an erasure has removed both, a second run
- *     does not see that record), so the operator removes that one node by
- *     hand, at the path --list names.
- * The exit code stays 0 for "gone meanwhile": the record is at its node and
- * the pool copy is gone, which is what the move is for; what is left is a
- * decision for the operator, not a failed move.
+ *     meanwhile" (not moved, not failed). The script never removes the
+ *     record: after a Leave it is still at its node; after an erasure it may
+ *     still be there (the node write put it back) or may already be gone
+ *     (the erasure removed it after the write). With --list, each case is
+ *     printed as `  gone meanwhile: <session key> <client id>`; the node is
+ *     consents/<session key>/<client id> (an organisation session's key is
+ *     orgs/<slug>/<code>, so the node is consents/orgs/<slug>/<code>/<client id>).
+ *     If that participant was being erased, check that node and, if the
+ *     record is still there, remove it by hand: scripts/erase-participant.js
+ *     removes it only while it can still find the participant (it resolves
+ *     a client id through pool/<cid> or clientMapping/<cid>; once an erasure
+ *     has removed both, a second run does not see that record).
+ * The exit code stays 0 for "gone meanwhile": the pool copy is gone and the
+ * script did not remove any record; what is left is a decision for the
+ * operator, not a failed move.
  *
  * A ROW WHOSE ONLY CHILD IS THE COPY (a legacy row: `pool/<cid>` = {consent}).
  * Removing the copy removes the row itself (RTDB keeps no empty node). The
@@ -71,6 +74,15 @@
  * usual and counted "row had only a consent copy and is now gone" (within
  * moved), never "gone meanwhile", even when the removal is re-run. Such a
  * row was not a participant's waiting-list entry (no name, no `at`).
+ *
+ * THE COUNTS DESCRIBE THE ROW AS IT WAS READ. The row's keys are read before
+ * the removal, so a row that changes in between is counted from that read:
+ * a {consent}-only row erased in between counts "row had only a consent
+ * copy" (not "gone meanwhile", and --list does not name it), and a row whose
+ * other children go before or after the read counts one way or the other.
+ * No record is removed in any of these cases; only the counts can be off.
+ * The check is a second dry run afterwards: it lists every pool copy still
+ * left.
  *
  * A row that is gone when the copy is still being read back (the record
  * this run wrote erased too) fails the read-back: counted failed, and
@@ -106,11 +118,18 @@
  *   - A participant who leaves (their row goes) after the script read their
  *     copy: "gone meanwhile"; their record stays at its node, where their
  *     own client also keeps it. Nothing is lost.
- *   - An erasure that lands after the script read the copy: if it lands
- *     before the node write, the node write puts the record back at its node
- *     (the write cannot see the row); after it, the record stays. Either way
- *     the erased participant's record is at its node when the run ends,
- *     counted "gone meanwhile" and named by --list: remove it by hand (above).
+ *   - An erasure (it removes the row and the node in one update) that lands
+ *     after the script read the copy:
+ *       - before the node write: the write puts the record back at its node
+ *         (it cannot see the row); counted "gone meanwhile", named by --list,
+ *         and the record IS at its node: remove it by hand (above);
+ *       - between the node write and the read-back: the read-back finds no
+ *         record; counted failed (exit 1); the node and the row are gone;
+ *       - between the read-back and the removal: counted "gone meanwhile",
+ *         named by --list; the node is already gone;
+ *       - after the removal: counted moved; the erasure removed the node.
+ *     So for a "gone meanwhile" case, check the node: the record may still be
+ *     there, or may already be gone.
  *   - A participant who rejoins while their copy is put back (above) on a
  *     current shell: the old copy goes back next to the newer record at the
  *     node, and effectiveConsent() reads a flag as true only if both say
@@ -335,8 +354,9 @@ async function run(opts, deps) {
   if (opts.apply) {
     log("moved: " + n.moved + (n.failed ? "; not verified or changed meanwhile, kept in the pool row: " + n.failed : "") +
       (n.onlyConsent ? "; row had only a consent copy and is now gone: " + n.onlyConsent : "") +
-      (n.gone ? "; gone meanwhile: " + n.gone + " (their waiting-list row went while this ran; the consent record was " +
-        "left in place at its node. --list names them; the header, A ROW THAT WENT MEANWHILE, says what to do)" : ""));
+      (n.gone ? "; gone meanwhile: " + n.gone + " (their waiting-list row went while this ran; this run removed no " +
+        "consent record: check the node, the record may still be there or may already be gone. --list prints each " +
+        "session key and client id; the header, A ROW THAT WENT MEANWHILE, says what to do)" : ""));
   } else {
     log("dry run: nothing written. Pass --apply to move them.");
   }
