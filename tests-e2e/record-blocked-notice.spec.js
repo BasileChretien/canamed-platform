@@ -237,3 +237,87 @@ test("in a room at 1280px: the notice is a full-width banner above the room cont
   expect(geo.box.bottom, "above #room-main").toBeLessThanOrEqual(geo.main.top + 1);
   await expect(box).toBeInViewport();
 });
+
+/* Phase 2 of the consent move (shell v214): the consent record goes to its
+   own node and nowhere else. When the database refuses it, the participant is
+   told on the screen they are on — here the waiting screen, right after Join —
+   with a Try again; the join goes on, and nothing is written into the pool
+   row (every participant reads the pool). LOCAL mode never refuses, so the
+   refusal is stood in for by making LocalRef.set reject for consents/ paths;
+   what the rules refuse is in tests-e2e/emulator/consent-record-private.spec.js. */
+async function localTree(page) {
+  return page.evaluate(() => {
+    const t = JSON.parse(localStorage.getItem("canamed_localdb_v1") || "{}");
+    const at = (p) => p.split("/").filter(Boolean).reduce((n, k) => (n && typeof n === "object" ? n[k] : undefined), t);
+    // @ts-ignore — script.js bindings
+    const row = at(sPath("pool/" + clientId));
+    // @ts-ignore
+    const rec = at(consentBasePath(sessionNum) + "/" + clientId);
+    return { row: row === undefined ? null : row, rec: rec === undefined ? null : rec };
+  });
+}
+
+test("joining: a consent record the database refuses is said on the waiting screen, with Try again; nothing goes into the pool row", async ({ page }) => {
+  page.on("dialog", (d) => { try { d.accept(); } catch (_) {} });
+  await page.goto("/");
+  await page.locator("#splash-go-create").dispatchEvent("click");
+  await page.locator("#splash-create-name").fill("E2E Fac");
+  await page.locator("#splash-create-label").fill("consent notice");
+  await page.locator("#splash-create-pass").fill("e2e-consent-pw-long");
+  await page.locator("#splash-create-submit").dispatchEvent("click");
+  const codeNode = page.locator("#splash-shown-code");
+  await expect(codeNode).toHaveText(/^[A-Z0-9]{3}-[A-Z0-9]{3}$/i, { timeout: 15_000 });
+  const code = (await codeNode.textContent()).trim().toLowerCase();
+
+  await page.goto("/?s=" + encodeURIComponent(code));
+  await expect(page.locator("#name-input")).toBeVisible({ timeout: 15_000 });
+  await page.evaluate(() => {
+    const set = window.LocalRef.prototype.set;
+    // @ts-ignore — kept to put back below
+    window.__realSet = set;
+    window.LocalRef.prototype.set = function (v) {
+      return /^consents\//.test(this._path)
+        ? Promise.reject(Object.assign(new Error("denied"), { code: "PERMISSION_DENIED" }))
+        : set.call(this, v);
+    };
+  });
+  await page.locator("#name-input").fill("Aiko");
+  await page.locator("#uni-input").selectOption("Caen");
+  for (const id of ["#consent-workshop", "#consent-research"]) {
+    await page.locator(id).evaluate((box) => {
+      box.checked = true;
+      box.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+  }
+  await page.locator("#join-btn").dispatchEvent("click");
+  await expect(page.locator("#waiting")).toBeVisible({ timeout: 15_000 });
+
+  /* The DB first: the row landed without the record, and no record. */
+  await expect.poll(async () => ((await localTree(page)).row || {}).name, { timeout: 10_000 }).toBe("Aiko");
+  const before = await localTree(page);
+  expect(before.row.consent, "the refused record went into the pool row").toBeUndefined();
+  expect(before.rec).toBeNull();
+
+  /* The notice: at the top of the waiting screen, announced, with a touch-sized retry. */
+  const box = page.locator('#waiting > .record-blocked[data-kind="consent"]');
+  await expect(box).toBeVisible({ timeout: 10_000 });
+  await expect(box).toHaveAttribute("role", "alert");
+  await expect(box).toContainText(/consent choice could not be saved/i);
+  await expect(box).toContainText(/go on with the workshop/i);
+  const btn = box.locator("button");
+  await expect(btn).toHaveText(/try again/i);
+  expect(parseInt(await btn.evaluate((b) => getComputedStyle(b).minHeight), 10) || 0).toBeGreaterThanOrEqual(44);
+  await expect(box, "brought into view").toBeInViewport();
+  expect(await page.evaluate(() => document.querySelector("#waiting").firstElementChild.classList.contains("record-blocked")),
+    "the first thing on the waiting screen").toBe(true);
+
+  /* Try again, once the database takes it: the record lands, the notice goes. */
+  await page.evaluate(() => {
+    // @ts-ignore
+    window.LocalRef.prototype.set = window.__realSet;
+  });
+  await btn.dispatchEvent("click");
+  await expect.poll(async () => ((await localTree(page)).rec || {}).research, { timeout: 10_000 }).toBe(true);
+  await expect(page.locator("#waiting .record-blocked")).toHaveCount(0);
+  expect((await localTree(page)).row.consent, "still nothing in the pool row").toBeUndefined();
+});

@@ -1,0 +1,330 @@
+/* tests/move-pool-consent.test.js
+ *
+ * scripts/ops/move-pool-consent.js — phase 2 of moving the consent record out
+ * of the pool row. The rules now refuse a new record in a pool row
+ * (tests/consent-record.test.js, section 7); this script moves the records
+ * sessions from before shell v208 still hold there to consents/<code>/<cid>.
+ *
+ * What is pinned here, with an in-memory database:
+ *   - the plan for one record: copied when the node has none, merged as
+ *     effectiveConsent() would read the two when it has one, left alone when
+ *     the pool copy is not a record;
+ *   - the order of a move: the private record is written first, read back and
+ *     checked to hold everything the pool copy said, and only then is the pool
+ *     copy removed; a check that fails, or a write that throws, leaves the
+ *     pool copy where it is;
+ *   - a run that stops halfway loses nothing, and a second run finishes it;
+ *     a third finds nothing to do;
+ *   - every session in both trees, open AND closed; a dry run writes nothing;
+ *     no participant data is printed, and session keys only with --list.
+ */
+
+"use strict";
+
+const test = require("node:test");
+const assert = require("node:assert");
+const fs = require("node:fs");
+const path = require("node:path");
+
+const { planMove, isMovable, run, parseArgs } = require("../scripts/ops/move-pool-consent");
+const { effectiveConsent } = require("../docs/Third_session/PBL_platform/lib.js");
+
+const YES = { workshop: true, research: true, transcript: true, verification: true, version: "PIS-v13-2026-12", at: 100 };
+const NO = { workshop: true, research: false, transcript: false, verification: true, version: "PIS-v13-2026-12", at: 200 };
+const OLD_YES = { workshop: true, research: true, version: "PIS-v12-2026-10", at: 50 };
+const clone = (v) => JSON.parse(JSON.stringify(v));
+
+// ======================================================== 1. the plan
+
+test("planMove: no record at the node — the pool copy is copied as it is", () => {
+  assert.deepStrictEqual(planMove(YES, null), { action: "copy", record: YES });
+  assert.deepStrictEqual(planMove(OLD_YES, undefined), { action: "copy", record: OLD_YES });
+});
+
+test("planMove: a record at the node — the merge effectiveConsent() gives (true only if true in both)", () => {
+  const p = planMove(NO, YES);
+  assert.strictEqual(p.action, "merge");
+  assert.deepStrictEqual(p.record, effectiveConsent(NO, YES));
+  assert.strictEqual(p.record.research, false, "the pool copy's refusal stands");
+  assert.strictEqual(p.record.transcript, false);
+  assert.strictEqual(p.record.at, YES.at, "the date is the node's");
+  /* A flag only one copy has is that copy's. */
+  const q = planMove(OLD_YES, { workshop: true, research: true, verification: true, version: "PIS-v13-2026-12", at: 300 });
+  assert.strictEqual(q.record.verification, true);
+  assert.strictEqual(q.record.version, "PIS-v13-2026-12", "version and date are the node's");
+  /* Either direction: a refusal at the node stands too (nothing to write). */
+  assert.strictEqual(planMove(YES, NO).record.research, false);
+});
+
+test("planMove: the node already holds the merge — nothing to write, only the pool copy to remove", () => {
+  const merged = effectiveConsent(YES, NO);
+  assert.deepStrictEqual(planMove(YES, merged), { action: "present", record: merged });
+  assert.deepStrictEqual(planMove(NO, NO), { action: "present", record: NO });
+});
+
+test("planMove: a pool copy that is not a record is left alone", () => {
+  for (const bad of ["yes", 1, true, [YES], null]) {
+    assert.strictEqual(planMove(bad, null).action, "skip", JSON.stringify(bad));
+  }
+});
+
+test("planMove: the inputs are not changed", () => {
+  const a = clone(YES), b = clone(NO);
+  planMove(a, b);
+  assert.deepStrictEqual([a, b], [YES, NO]);
+});
+
+test("planMove is idempotent: planning again against what it wrote changes nothing", () => {
+  for (const [pool, rec] of [[YES, null], [YES, NO], [OLD_YES, NO], [NO, YES]]) {
+    const first = planMove(pool, rec).record;
+    assert.deepStrictEqual(planMove(pool, first), { action: "present", record: first });
+  }
+});
+
+test("isMovable: the record at the node says everything the pool copy said", () => {
+  assert.strictEqual(isMovable(YES, effectiveConsent(YES, NO)), true);
+  assert.strictEqual(isMovable(YES, YES), true);
+  assert.strictEqual(isMovable(NO, YES), false, "the node would read research: true once the pool's false is gone");
+  assert.strictEqual(isMovable(OLD_YES, { workshop: true, research: true, at: 50 }), false, "the version would be lost");
+  assert.strictEqual(isMovable(YES, null), false);
+  assert.strictEqual(isMovable(YES, "x"), false);
+});
+
+// ======================================================== 2. the run
+
+/* An in-memory database with the operations the script uses. `failOn` makes
+   one operation throw (a dropped connection); `tamper` changes the node after
+   the write and before the read-back (the participant rewriting it). */
+function fakeDb(tree, opts) {
+  const o = opts || {};
+  const db = { tree: clone(tree), ops: [] };
+  const parts = (p) => decodeURIComponent(p).split("/").filter(Boolean);
+  const get = (p) => parts(p).reduce((n, k) => (n && typeof n === "object" ? n[k] : undefined), db.tree);
+  const put = (p, v) => {
+    const ks = parts(p);
+    let n = db.tree;
+    for (const k of ks.slice(0, -1)) n = (n[k] = n[k] && typeof n[k] === "object" ? n[k] : {});
+    if (v === null) delete n[ks[ks.length - 1]]; else n[ks[ks.length - 1]] = clone(v);
+  };
+  const maybeFail = (op, p) => {
+    if (o.failOn && o.failOn(op, p)) throw Object.assign(new Error("network"), { code: "NETWORK_ERROR" });
+  };
+  db.io = {
+    shallow: async (p) => {
+      maybeFail("shallow", p);
+      const v = get(p);
+      return v && typeof v === "object" ? Object.fromEntries(Object.keys(v).map((k) => [k, true])) : (v === undefined ? null : v);
+    },
+    value: async (p) => {
+      maybeFail("value", p);
+      db.ops.push(["read", p]);
+      const v = get(p);
+      return v === undefined ? null : clone(v);
+    },
+  };
+  db.transaction = async (p, update) => {
+    maybeFail("transaction", p);
+    const cur = get(p);
+    const next = update(cur === undefined ? null : clone(cur));
+    if (next === undefined) { db.ops.push(["abort", p]); return { committed: false, value: cur === undefined ? null : clone(cur) }; }
+    put(p, next);
+    db.ops.push([next === null ? "remove" : "write", p]);
+    if (o.tamper && next !== null) o.tamper(p, put);
+    return { committed: true, value: next };
+  };
+  return db;
+}
+
+const LOCS = [
+  { key: "OPEN01", path: "sessions/OPEN01", consentsPath: "consents/OPEN01", orgSlug: null },
+  { key: "SHUT01", path: "sessions/SHUT01", consentsPath: "consents/SHUT01", orgSlug: null },
+  { key: "orgs/partner/ORG001", path: "orgs/partner/sessions/ORG001", consentsPath: "consents/orgs/partner/ORG001", orgSlug: "partner" },
+];
+const row = (name, consent) => Object.assign({ name, university: "Caen", at: 1 }, consent === undefined ? {} : { consent });
+function tree() {
+  return {
+    sessions: {
+      OPEN01: { pool: { cA: row("Ann", YES), cB: row("Ben", NO), cC: row("Cy"), cD: row("Di", "garbage") } },
+      SHUT01: { closed: { at: 9 }, pool: { cE: row("Eve", NO) } },
+    },
+    orgs: { partner: { sessions: { ORG001: { pool: { cF: row("Fay", OLD_YES) } } } } },
+    consents: { OPEN01: { cB: YES, cC: YES } },
+  };
+}
+const deps = (db, lines) => ({
+  locations: async () => LOCS, io: db.io, transaction: db.transaction, log: (l) => lines.push(l),
+});
+
+test("dry run: counts every pool copy in both trees, open and closed sessions; writes nothing", async () => {
+  const db = fakeDb(tree());
+  const lines = [];
+  const out = await run({ apply: false }, deps(db, lines));
+  assert.deepStrictEqual(out, { sessions: 3, withConsent: 5, copy: 3, merge: 1, present: 0, skipped: 1,
+    moved: 0, failed: 0 });
+  assert.deepStrictEqual(db.ops.filter((x) => x[0] !== "read"), [], "a dry run wrote");
+  assert.deepStrictEqual(db.tree, tree());
+  assert.ok(lines.some((l) => /dry run: nothing written/.test(l)));
+});
+
+test("dry run: reads the consent child of each row, never the row (no names, no answers)", async () => {
+  const db = fakeDb(tree());
+  await run({ apply: false }, deps(db, []));
+  for (const [, p] of db.ops) {
+    assert.ok(/\/pool\/[^/]+\/consent$/.test(p) || /^consents\//.test(p), "read outside the consent records: " + p);
+  }
+});
+
+test("nothing printed names a participant or a record; session keys only with --list", async () => {
+  for (const list of [false, true]) {
+    const lines = [];
+    await run({ apply: true, list }, deps(fakeDb(tree()), lines));
+    const text = lines.join("\n");
+    for (const secret of ["Ann", "Ben", "Eve", "Fay", "cA", "cB", "cE", "cF", "PIS-v1", "garbage"]) {
+      assert.ok(!text.includes(secret), (list ? "--list" : "default") + " printed " + secret + ":\n" + text);
+    }
+    assert.strictEqual(/OPEN01|SHUT01|ORG001/.test(text), list, "session keys " + (list ? "missing with" : "printed without") + " --list");
+  }
+});
+
+test("--apply: each record lands at its node (copied or merged), then leaves its pool row", async () => {
+  const db = fakeDb(tree());
+  const out = await run({ apply: true }, deps(db, []));
+  assert.strictEqual(out.moved, 4);
+  assert.strictEqual(out.failed, 0);
+  const t = db.tree;
+  assert.deepStrictEqual(t.consents.OPEN01.cA, YES, "copied");
+  assert.deepStrictEqual(t.consents.OPEN01.cB, effectiveConsent(NO, YES), "merged");
+  assert.strictEqual(t.consents.OPEN01.cB.research, false);
+  assert.deepStrictEqual(t.consents.OPEN01.cC, YES, "a record with no pool copy is not touched");
+  assert.deepStrictEqual(t.consents.SHUT01.cE, NO, "a CLOSED session is moved too");
+  assert.deepStrictEqual(t.consents.orgs.partner.ORG001.cF, OLD_YES, "the organisation tree");
+  for (const [s, cid] of [["OPEN01", "cA"], ["OPEN01", "cB"], ["SHUT01", "cE"]]) {
+    assert.ok(!("consent" in t.sessions[s].pool[cid]), s + "/" + cid + " kept its pool copy");
+    assert.ok(t.sessions[s].pool[cid].name, "the rest of the row stays");
+  }
+  assert.ok(!("consent" in t.orgs.partner.sessions.ORG001.pool.cF));
+  assert.strictEqual(t.sessions.OPEN01.pool.cD.consent, "garbage", "a pool copy that is not a record stays");
+  /* Every reader's answer is unchanged by the move. */
+  const before = tree();
+  for (const [s, cid] of [["OPEN01", "cA"], ["OPEN01", "cB"], ["SHUT01", "cE"]]) {
+    const was = effectiveConsent(before.sessions[s].pool[cid].consent, (before.consents[s] || {})[cid]);
+    assert.deepStrictEqual(effectiveConsent(t.sessions[s].pool[cid].consent, t.consents[s][cid]), was, s + "/" + cid);
+  }
+});
+
+test("--apply: the private record is written and read back BEFORE the pool copy is removed", async () => {
+  const db = fakeDb(tree());
+  await run({ apply: true }, deps(db, []));
+  const seq = db.ops.filter((x) => /cB/.test(x[1])).map((x) => x[0] + " " + x[1]);
+  assert.deepStrictEqual(seq, [
+    "read sessions/OPEN01/pool/cB/consent",
+    "read consents/OPEN01/cB",
+    "write consents/OPEN01/cB",
+    "read consents/OPEN01/cB",
+    "remove sessions/OPEN01/pool/cB/consent",
+  ]);
+});
+
+test("a check that fails after the write leaves the pool copy in place, and the run fails", async () => {
+  /* The participant rewrites their record with research: true between the
+     write and the read-back; the pool copy says false. */
+  const db = fakeDb(tree(), {
+    tamper: (p, put) => { if (p === "consents/SHUT01/cE") put(p, Object.assign({}, NO, { research: true })); },
+  });
+  const lines = [];
+  const out = await run({ apply: true }, deps(db, lines));
+  assert.strictEqual(out.failed, 1);
+  assert.strictEqual(out.moved, 3);
+  assert.deepStrictEqual(db.tree.sessions.SHUT01.pool.cE.consent, NO, "the pool copy was removed after a failed check");
+  assert.ok(lines.some((l) => /not verified/.test(l)));
+});
+
+test("a run that stops halfway loses nothing; the next run finishes; the one after finds nothing", async () => {
+  /* The connection drops on the first pool-copy removal: cA's record has been
+     written at its node, its pool copy is still there. */
+  let dropped = false;
+  const db = fakeDb(tree(), {
+    failOn: (op, p) => op === "transaction" && /pool\/cA\/consent$/.test(p) && !dropped && (dropped = true),
+  });
+  await assert.rejects(run({ apply: true }, deps(db, [])), /network/);
+  assert.deepStrictEqual(db.tree.consents.OPEN01.cA, YES, "the record was written first");
+  assert.deepStrictEqual(db.tree.sessions.OPEN01.pool.cA.consent, YES, "and its pool copy is still there");
+  /* Both copies agree, so every reader's answer is the same as before. */
+  assert.deepStrictEqual(effectiveConsent(db.tree.sessions.OPEN01.pool.cA.consent, db.tree.consents.OPEN01.cA), YES);
+
+  const second = await run({ apply: true }, deps(db, []));
+  assert.strictEqual(second.present, 1, "cA's record is found already at its node");
+  assert.strictEqual(second.moved, 4);
+  assert.ok(!("consent" in db.tree.sessions.OPEN01.pool.cA));
+  const settled = clone(db.tree);
+
+  const third = await run({ apply: true }, deps(db, []));
+  assert.deepStrictEqual([third.withConsent - third.skipped, third.moved, third.failed], [0, 0, 0]);
+  assert.deepStrictEqual(db.tree, settled, "a third run changed something");
+});
+
+test("a pool copy that changed between the read and the removal is kept (the run says so)", async () => {
+  const db = fakeDb(tree());
+  const realTx = db.transaction;
+  db.transaction = async (p, update) => {
+    if (p === "sessions/OPEN01/pool/cA/consent") {
+      /* A legacy shell lowers research on the pool copy meanwhile. */
+      db.tree.sessions.OPEN01.pool.cA.consent.research = false;
+    }
+    return realTx(p, update);
+  };
+  const out = await run({ apply: true }, deps(db, []));
+  assert.strictEqual(out.failed, 1);
+  assert.strictEqual(db.tree.sessions.OPEN01.pool.cA.consent.research, false, "the newer pool copy was removed");
+});
+
+test("the node transaction merges against what is there at write time, not at read time", async () => {
+  const db = fakeDb(tree());
+  const realTx = db.transaction;
+  db.transaction = async (p, update) => {
+    if (p === "consents/OPEN01/cA") db.tree.consents.OPEN01.cA = NO;   // the participant wrote it meanwhile
+    return realTx(p, update);
+  };
+  const out = await run({ apply: true }, deps(db, []));
+  assert.strictEqual(out.failed, 0);
+  assert.deepStrictEqual(db.tree.consents.OPEN01.cA, effectiveConsent(YES, NO));
+});
+
+test("a client id the database cannot hold as a key is skipped, not written", async () => {
+  const t = tree();
+  t.sessions.OPEN01.pool["a.b"] = row("Dot", YES);
+  const db = fakeDb(t);
+  const out = await run({ apply: true }, deps(db, []));
+  assert.strictEqual(out.skipped, 2);
+  assert.ok(!db.ops.some((x) => x[1].includes("a.b") && x[0] !== "read"));
+});
+
+test("arguments: --apply and --list only", () => {
+  assert.deepStrictEqual(parseArgs([]), { apply: false, list: false, bad: null });
+  assert.deepStrictEqual(parseArgs(["--apply", "--list"]), { apply: true, list: true, bad: null });
+  assert.strictEqual(parseArgs(["--force"]).bad, "--force");
+});
+
+test("the header says when to run it, that it is never run automatically, and the exit codes", () => {
+  const src = fs.readFileSync(path.join(__dirname, "..", "scripts", "ops", "move-pool-consent.js"), "utf8");
+  const header = src.slice(0, src.indexOf("\"use strict\""));
+  assert.match(header, /AFTER the rules of this change are deployed/);
+  assert.match(header, /never run automatically/i);
+  assert.match(header, /DRY RUN BY DEFAULT/);
+  for (const code of ["0", "1", "2"]) assert.match(header, new RegExp("\\n \\*   " + code + "  "));
+  /* Nothing schedules it. */
+  const wf = path.join(__dirname, "..", ".github", "workflows");
+  if (fs.existsSync(wf)) {
+    for (const f of fs.readdirSync(wf)) {
+      assert.doesNotMatch(fs.readFileSync(path.join(wf, f), "utf8"), /move-pool-consent/, f + " runs the script");
+    }
+  }
+});
+
+test("the script finds sessions through session-trees (both trees) and reads with REST shallow reads", () => {
+  const src = fs.readFileSync(path.join(__dirname, "..", "scripts", "ops", "move-pool-consent.js"), "utf8");
+  assert.match(src, /readSessionLocationsShallow\(/);
+  assert.match(src, /require\("\.\.\/lib\/session-trees"\)/);
+  assert.match(src, /effectiveConsent/);
+  assert.doesNotMatch(src, /console\.log\([^)]*(consent|name)\b/i);
+});

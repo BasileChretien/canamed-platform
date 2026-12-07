@@ -16,10 +16,11 @@
  * readable by its owner (clientMapping/<cid> == auth.uid) and the session's
  * facilitators only (database.rules.json).
  *
- * PHASE 1. A browser on a cached older shell still writes the record into the
- * pool row, sessions that already exist hold it there, and the new client
- * falls back to the pool row when the new node refuses it. So both places are
- * read, through ONE decision: effectiveConsent() in the platform's lib.js — the
+ * PHASE 1 AND 2. Sessions from before v208 hold the record in the pool row.
+ * Since v214 (phase 2) the client has no pool-row fallback, the rules refuse a
+ * new record there, and scripts/ops/move-pool-consent.js moves the old ones
+ * (run by hand). Until it has run, and until a later change drops the
+ * fallback, both places are read, through ONE decision: effectiveConsent() in the platform's lib.js — the
  * same function the facilitator's dashboard uses, so the browser and the
  * scripts cannot disagree about who is in. The new node is read first and the
  * pool row is the fallback. When both hold a record, a flag is false if either

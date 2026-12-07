@@ -2210,12 +2210,10 @@ function linkId() {
   return sessionPurpose !== "teaching" && typeof stableId === "string" && stableId;
 }
 /* The pool row (everyone reads it). A teaching session's has no year, English
-   level or linkage id; the consent record only if its node refused it in
-   this session. */
-let consentInPool = "";
+   level or linkage id. Never the consent record: that has its own node, and
+   the rules refuse a new one in a pool row (tests/consent-record.test.js). */
 function poolRow(room) {
   const row = { name: myName, university: myUniversity, at: serverNow(), room: room };
-  if (consentInPool === sessionNum) row.consent = myConsent;
   return sessionPurpose === "teaching" ? row
     : Object.assign(row, { year: myYear, english: myEnglish, stableId: stableId });
 }
@@ -3741,12 +3739,21 @@ function writeRoster() {
   }
 }
 
+/* The record goes to consents/<code>/<cid> only. Refused: no copy anywhere
+   else; the screen on view says so with a retry, and the workshop goes on.
+   A success clears that notice (tests/consent-record.test.js). */
+let consentNotice = null, consentRefusedIn = "";
 function writeConsentRecord() {
   if (!myConsent) return Promise.resolve();
-  return db.ref(consentBasePath(sessionNum) + "/" + clientId).set(myConsent).catch(e => {
-    try { consentInPool === sessionNum || CanamedTelemetry.record("consent-record-fallback", { code: String(e && e.code) }); } catch (_) {}
-    consentInPool = sessionNum;
-    return refMyPool.child("consent").set(myConsent).catch(() => {});
+  const code = sessionNum, cid = clientId;
+  const clear = () => { if (consentNotice) recordBlocked(consentNotice, null, "consent"); consentNotice = null; };
+  return db.ref(consentBasePath(code) + "/" + cid).set(myConsent).then(clear, e => {
+    try { consentRefusedIn === code || CanamedTelemetry.record("consent-record-refused", { code: String(e && e.code) }); } catch (_) {}
+    consentRefusedIn = code;
+    if (!joined || code !== sessionNum || cid !== clientId) return;
+    clear();
+    consentNotice = screenOnView();
+    recordBlocked(consentNotice, writeConsentRecord, "consent", true);
   });
 }
 
@@ -3938,21 +3945,27 @@ function ensureOwnMapping(tries) {
       : claimClientMapping().then(() => new Promise(r => setTimeout(r, 600))).then(() => ensureOwnMapping(tries - 1)));
 }
 /* In-card notice that answers cannot be saved; no retry clears it. "taken":
-   reloading with a fresh tab id is the only way out, so that is the button. */
+   reloading with a fresh tab id is the only way out, so that is the button.
+   "consent" (the consent record) is a notice of its own kind: clearing or
+   replacing one kind leaves the other in place. */
 function recordBlocked(card, retry, why, atTop) {
-  let box = card && card.querySelector(".record-blocked");
+  const kind = why === "consent" ? "consent" : "answers";
+  let box = card && card.querySelector('.record-blocked[data-kind="' + kind + '"]');
   if (box) box.remove();
   if (!card || !retry) return;
   const taken = why === "taken" || why === "rowed";
   box = document.createElement("div");
   box.className = "record-blocked";
+  box.dataset.kind = kind;
   box.setAttribute("role", "alert");
   const p = document.createElement("p");
-  p.textContent = why === "taken"
-    ? "This page is linked to another sign-in, so your answers cannot be saved here. Reload the page and join the session again."
-    : why === "rowed"
-      ? "This page could not be linked to you, so your answers cannot be saved here. Reload the page and join the session again."
-      : "Your answers cannot be saved right now. Check your connection, then try again.";
+  p.textContent = kind === "consent"
+    ? "Your consent choice could not be saved. You can go on with the workshop; check your connection, then try again."
+    : why === "taken"
+      ? "This page is linked to another sign-in, so your answers cannot be saved here. Reload the page and join the session again."
+      : why === "rowed"
+        ? "This page could not be linked to you, so your answers cannot be saved here. Reload the page and join the session again."
+        : "Your answers cannot be saved right now. Check your connection, then try again.";
   const b = document.createElement("button");
   b.type = "button";
   b.className = "teams-btn record-retry";

@@ -242,7 +242,10 @@
               ".validate": "newData.val() == null || (newData.isString() && newData.val().length <= 30)"
             },
             "consent": {
-              ".validate": "newData.val() == null || (newData.hasChildren(['workshop','research','version','at']) && newData.child('workshop').isBoolean() && newData.child('research').isBoolean() && (!newData.hasChild('transcript') || newData.child('transcript').isBoolean()) && newData.child('version').isString() && newData.child('version').val().length <= 40 && newData.child('at').isNumber() && (!newData.hasChild('purpose') || (newData.child('purpose').val() == 'teaching' && root.child('sessions').child($sessionId).child('purpose').val() == 'teaching' && newData.child('research').val() == false && newData.child('transcript').val() != true)))"
+              ".validate": "newData.val() == null || (data.exists() && newData.child('workshop').val() == data.child('workshop').val() && (newData.child('research').val() == data.child('research').val() || newData.child('research').val() == false) && newData.child('transcript').val() == data.child('transcript').val() && newData.child('verification').val() == data.child('verification').val() && newData.child('version').val() == data.child('version').val() && newData.child('at').val() == data.child('at').val() && newData.child('purpose').val() == data.child('purpose').val())",
+              "$other": {
+                ".validate": "newData.val() == data.val() || ($other == 'research' && newData.val() == false)"
+              }
             }
           }
         },
@@ -1192,7 +1195,10 @@
                   ".validate": "newData.val() == null || (newData.isString() && newData.val().length <= 30)"
                 },
                 "consent": {
-                  ".validate": "newData.val() == null || (newData.hasChildren(['workshop','research','version','at']) && newData.child('workshop').isBoolean() && newData.child('research').isBoolean() && (!newData.hasChild('transcript') || newData.child('transcript').isBoolean()) && newData.child('version').isString() && newData.child('version').val().length <= 40 && newData.child('at').isNumber() && (!newData.hasChild('purpose') || (newData.child('purpose').val() == 'teaching' && root.child('orgs').child($orgSlug).child('sessions').child($sessionId).child('purpose').val() == 'teaching' && newData.child('research').val() == false && newData.child('transcript').val() != true)))"
+                  ".validate": "newData.val() == null || (data.exists() && newData.child('workshop').val() == data.child('workshop').val() && (newData.child('research').val() == data.child('research').val() || newData.child('research').val() == false) && newData.child('transcript').val() == data.child('transcript').val() && newData.child('verification').val() == data.child('verification').val() && newData.child('version').val() == data.child('version').val() && newData.child('at').val() == data.child('at').val() && newData.child('purpose').val() == data.child('purpose').val())",
+                  "$other": {
+                    ".validate": "newData.val() == data.val() || ($other == 'research' && newData.val() == false)"
+                  }
                 }
               }
             },

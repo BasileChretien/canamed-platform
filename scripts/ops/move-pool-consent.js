@@ -1,0 +1,205 @@
+#!/usr/bin/env node
+/* Move the consent records still held in pool rows to their private node.
+ * Phase 2 of moving the consent record out of the pool row. Run by hand;
+ * never run automatically (no workflow calls it).
+ *
+ * WHY. A participant's consent record (workshop / research / transcript /
+ * verification answers, notice version, date) used to sit in their pool row,
+ * `pool/<cid>/consent`, and every participant of a session reads the whole
+ * pool. Since shell v208 the client writes it to
+ *
+ *   consents/<code>/<cid>                default tree
+ *   consents/orgs/<slug>/<code>/<cid>    organisation tree
+ *
+ * readable by its owner and the session's facilitators only, and since phase
+ * 2 (shell v214) the rules refuse a new record in a pool row. Sessions from
+ * before v208 still hold theirs there. This script moves them.
+ *
+ * WHAT IT DOES. For every session in both trees, open AND closed, and every
+ * pool row with a `consent` child:
+ *   - no record at consents/.../<cid>: the pool copy is written there as it is;
+ *   - a record there: the merge effectiveConsent() (lib.js) reads from the two
+ *     is written there (a flag is true only if neither copy says otherwise;
+ *     version and date are the node's), unless the node already holds it;
+ *   - then `pool/<cid>/consent` is removed.
+ * The private record is written FIRST (a transaction, so the merge is made
+ * against what is there at write time), read back, and checked to say
+ * everything the pool copy said (effectiveConsent(poolCopy, record) is the
+ * record itself, so removing the pool copy changes no reader's answer). Only
+ * then is the pool copy removed, by a transaction that removes it only if it
+ * is still the copy that was read. A check that fails, or a pool copy that
+ * changed meanwhile, is counted, left in place, and makes the run exit 1. A
+ * run that stops halfway has lost nothing: a record is never removed from
+ * the pool row before it is at its node, and the two copies then agree. Run
+ * again: a record already at its node is found there, and only the pool copy
+ * is removed. A pool copy that is not a record (not an object) is left alone
+ * and counted.
+ *
+ * WHAT IT READS. The session list (shallow), the keys of each session's pool
+ * (shallow), and, per row, only `pool/<cid>/consent` and the record at the
+ * node; never a name, an answer or anything else in the row. What it prints
+ * is counts; `--list` adds the session keys. No client id, name or record is
+ * printed.
+ *
+ * WHEN. AFTER the rules of this change are deployed (they refuse a new
+ * record in a pool row, so no new pool copy appears behind the script), and
+ * after #508's. Readers keep effectiveConsent()'s pool-row fallback until a
+ * later change removes it; run this before that change, and again if in
+ * doubt: it is safe to repeat. A dry run first.
+ *
+ * DRY RUN BY DEFAULT — pass --apply to write.
+ *
+ * USAGE
+ *   node scripts/ops/move-pool-consent.js            # counts only
+ *   node scripts/ops/move-pool-consent.js --list     # also the session keys
+ *   node scripts/ops/move-pool-consent.js --apply    # move the records
+ *
+ * `--list` prints session codes: do not use it anywhere a log is kept.
+ * Credentials: GOOGLE_APPLICATION_CREDENTIALS_JSON (a service account) or the
+ * application default credentials; FIREBASE_DATABASE_URL overrides the
+ * database.
+ *
+ * EXIT CODES
+ *   0  done, or a dry run, or nothing to move
+ *   1  a read or a write failed, or a record could not be verified at its node
+ *      or its pool copy changed meanwhile (that pool copy is kept; what was
+ *      moved before stays moved; run again)
+ *   2  refused before anything was read: an unknown argument
+ */
+
+"use strict";
+
+const { isDeepStrictEqual } = require("node:util");
+const { effectiveConsent } = require("../../docs/Third_session/PBL_platform/lib.js");
+const {
+  readSessionLocationsShallow, shallowKeysOf, encodeRestPath, safeLabel,
+  makeRestShallowReader, makeRestValueReader,
+} = require("../lib/session-trees");
+
+const DB_URL = process.env.FIREBASE_DATABASE_URL
+  || "https://canamed-69785-default-rtdb.europe-west1.firebasedatabase.app";
+
+const isMap = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+
+function parseArgs(argv) {
+  const out = { apply: false, list: false, bad: null };
+  for (const a of argv) {
+    if (a === "--apply") out.apply = true;
+    else if (a === "--list") out.list = true;
+    else out.bad = a;
+  }
+  return out;
+}
+
+/**
+ * What to write at the node for one pool copy. Pure.
+ * @returns {{action: "copy"|"merge"|"present"|"skip", record: object|null}}
+ *   copy     the node has no record: the pool copy
+ *   merge    the node has one: effectiveConsent(poolCopy, record)
+ *   present  the node already holds that merge: nothing to write
+ *   skip     the pool copy is not a record: left alone
+ */
+function planMove(poolCopy, record) {
+  if (!isMap(poolCopy)) return { action: "skip", record: null };
+  if (record === null || record === undefined) return { action: "copy", record: poolCopy };
+  const merged = effectiveConsent(poolCopy, record);
+  return { action: isDeepStrictEqual(merged, record) ? "present" : "merge", record: merged };
+}
+
+/** True when `record` (at the node) already says everything `poolCopy` said. */
+function isMovable(poolCopy, record) {
+  return isMap(poolCopy) && isMap(record) && isDeepStrictEqual(effectiveConsent(poolCopy, record), record);
+}
+
+/* A key RTDB could not hold; never written to. */
+const badKey = (k) => /[.#$\[\]\/]/.test(k);
+
+/**
+ * Move one record: node first, verified, then the pool copy.
+ * @returns {Promise<boolean>} true when the pool copy is gone
+ */
+async function moveOne(deps, poolPath, nodePath, poolCopy) {
+  await deps.transaction(nodePath, (cur) => planMove(poolCopy, cur).record);
+  const now = await deps.io.value(encodeRestPath(nodePath));
+  if (!isMovable(poolCopy, now)) return false;
+  const res = await deps.transaction(poolPath,
+    (cur) => (cur === null || isDeepStrictEqual(cur, poolCopy) ? null : undefined));
+  return !!(res && res.committed);
+}
+
+/**
+ * The whole run, with every side effect injected (tests use fakes).
+ * @param {{apply: boolean, list: boolean}} opts
+ * @param {object} deps { locations: () => Promise<loc[]>, io: {shallow, value},
+ *   transaction(path, update) -> Promise<{committed, value}>, log }
+ */
+async function run(opts, deps) {
+  const log = deps.log || console.log;
+  const locs = await deps.locations();
+  const n = { sessions: locs.length, withConsent: 0, copy: 0, merge: 0, present: 0, skipped: 0, moved: 0, failed: 0 };
+  for (const loc of locs) {
+    const cids = shallowKeysOf(await deps.io.shallow(encodeRestPath(loc.path + "/pool")), "pool");
+    let here = 0;
+    for (const cid of cids) {
+      if (badKey(cid)) { n.skipped++; continue; }
+      const poolPath = loc.path + "/pool/" + cid + "/consent";
+      const nodePath = loc.consentsPath + "/" + cid;
+      const poolCopy = await deps.io.value(encodeRestPath(poolPath));
+      if (poolCopy === null || poolCopy === undefined) continue;
+      n.withConsent++;
+      if (!isMap(poolCopy)) { n.skipped++; continue; }
+      here++;
+      const plan = planMove(poolCopy, await deps.io.value(encodeRestPath(nodePath)));
+      n[plan.action]++;
+      if (!opts.apply) continue;
+      if (await moveOne(deps, poolPath, nodePath, poolCopy)) n.moved++; else n.failed++;
+    }
+    if (opts.list && here) log("  " + safeLabel(loc, false) + ": " + here + " record(s) in pool rows");
+  }
+  log("sessions: " + n.sessions + " (open and closed, both trees)");
+  log("pool rows holding a consent record: " + n.withConsent + " (to copy: " + n.copy + ", to merge: " +
+    n.merge + ", already at their node: " + n.present + ", left alone: " + n.skipped + ")");
+  if (opts.apply) {
+    log("moved: " + n.moved + (n.failed ? "; not verified or changed meanwhile, kept in the pool row: " + n.failed : ""));
+  } else {
+    log("dry run: nothing written. Pass --apply to move them.");
+  }
+  return n;
+}
+
+async function main() {
+  const opts = parseArgs(process.argv.slice(2));
+  if (opts.bad) {
+    console.error("unknown argument: " + opts.bad + " (expected --apply, --list)");
+    process.exit(2);
+  }
+  const { initializeApp, getApps, cert } = require("firebase-admin/app");
+  const { getDatabase } = require("firebase-admin/database");
+  const raw = process.env.GOOGLE_APPLICATION_CREDENTIALS_JSON;
+  const app = getApps().length ? getApps()[0] : (raw
+    ? initializeApp({ credential: cert(JSON.parse(raw)), databaseURL: DB_URL })
+    : initializeApp({ databaseURL: DB_URL }));
+  const db = getDatabase(app);
+  /* Over REST, so the pool's keys are listed without reading the rows. */
+  const io = {
+    shallow: makeRestShallowReader({ databaseURL: DB_URL, app }),
+    value: makeRestValueReader({ databaseURL: DB_URL, app }),
+  };
+  let out;
+  try {
+    out = await run(opts, {
+      locations: () => readSessionLocationsShallow({ databaseURL: DB_URL, app }),
+      io,
+      transaction: (p, update) => db.ref(p).transaction(update)
+        .then((r) => ({ committed: r.committed, value: r.snapshot.val() })),
+    });
+  } catch (e) {
+    console.error("failed: " + ((e && e.code) || (e && e.name) || "error"));
+    process.exit(1);
+  }
+  process.exit(out.failed ? 1 : 0);
+}
+
+if (require.main === module) main();
+
+module.exports = { planMove, isMovable, moveOne, run, parseArgs };
