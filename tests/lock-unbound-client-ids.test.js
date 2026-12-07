@@ -84,7 +84,7 @@ const TREE = {
       rooms: { "Room 1": { tests: { cA: {}, cX: {} }, survey: { cY: {} } } } },
     shut1: { closed: { at: 1 }, rooms: { "Room 1": { tests: { cZ: {} } } } },
   },
-  orgs: { org1: { sessions: { open2: { rooms: { "Room 1": { answers: { sections: { 1: { e: { cid: "cW" } } } } } } } } } },
+  orgs: { org1: { sessions: { open2: { poll: { cQ: {} }, rooms: { "Room 1": { answers: { sections: { 1: { e: { cid: "cW" } } } } } } } } } },
 };
 const LOCS = [
   { key: "open1", path: "sessions/open1", orgSlug: null },
@@ -99,7 +99,7 @@ test("dry run: counts what it would lock, in both trees, skips closed sessions, 
     locations: async () => LOCS, io: fakeIo(TREE),
     lock: async (loc, cid) => { locks.push(loc.key + ":" + cid); return true; }, log: (l) => lines.push(l),
   });
-  assert.deepStrictEqual(out, { open: 2, closed: 1, toLock: 5, locked: 0, already: 0 });
+  assert.deepStrictEqual(out, { open: 2, closed: 1, toLock: 6, locked: 0, already: 0 });
   assert.deepStrictEqual(locks, []);
   assert.ok(lines.some((l) => /dry run: nothing written/.test(l)));
   assert.ok(!lines.some((l) => /open1|open2/.test(l)), "no session code is printed without --list");
@@ -111,9 +111,34 @@ test("--apply: one lock per unbound id; an id bound meanwhile is left alone", as
     locations: async () => LOCS, io: fakeIo(TREE),
     lock: async (loc, cid) => { locks.push(loc.key + ":" + cid); return cid !== "cY"; }, log: () => {},
   });
-  assert.deepStrictEqual(locks.sort(), ["open1:cP", "open1:cRow", "open1:cX", "open1:cY", "orgs/org1/open2:cW"]);
-  assert.strictEqual(out.locked, 4);
+  assert.deepStrictEqual(locks.sort(), ["open1:cP", "open1:cRow", "open1:cX", "open1:cY", "orgs/org1/open2:cQ", "orgs/org1/open2:cW"]);
+  assert.strictEqual(out.locked, 5);
   assert.strictEqual(out.already, 1);
+});
+
+/* The script and its fixture once shared a wrong path (the poll, read under
+   each room). This reads the RULES: every per-participant node of a session
+   whose read is the owner's (`clientMapping/<cid> == auth.uid`) must be one the
+   script lists keys from. A new such node fails here until readSession() and
+   planLocks() cover it. */
+test("the rules' owner-only nodes are exactly the ones the script reads, in both trees", () => {
+  const rules = require("../docs/Third_session/PBL_platform/database.rules.json").rules;
+  const ownerRead = /child\('clientMapping'\)\.child\(\$\w+\)\.val\(\) == auth\.uid/;
+  const walk = (node, path, out) => {
+    for (const k of Object.keys(node)) {
+      const c = node[k];
+      if (k[0] === "." || !c || typeof c !== "object") continue;
+      if (k[0] === "$" && typeof c[".read"] === "string" && ownerRead.test(c[".read"])) out.push(path.concat(k).join("/"));
+      walk(c, path.concat(k), out);
+    }
+    return out;
+  };
+  const READ_BY_SCRIPT = ["poll/$cid", "rooms/$roomId/survey/$cid", "rooms/$roomId/tests/$cid"];
+  for (const [name, t] of [["sessions", rules.sessions.$sessionId], ["orgs", rules.orgs.$orgSlug.sessions.$sessionId]]) {
+    assert.deepStrictEqual(walk(t, [], []).sort(), READ_BY_SCRIPT, name);
+  }
+  const src = require("node:fs").readFileSync(require.resolve("../scripts/ops/lock-unbound-client-ids"), "utf8");
+  for (const read of ['p("/poll")', 'rp("/tests")', 'rp("/survey")']) assert.ok(src.includes(read), read);
 });
 
 test("arguments: --apply and --list only", () => {
