@@ -15,7 +15,11 @@
  * for the product's main session layout.
  */
 
-const INTEGER_KEY = /^(0|[1-9][0-9]*)$/;
+/* @firebase/database ChildrenNode.INTEGER_REGEXP_, verbatim: the test val()
+   applies to each key. No leading zero, no sign, no int32 bound (that bound is
+   tryParseInt's, used to ORDER keys, not by val()). Pinned against the
+   installed SDK by tests/erasure-array-nodes.test.js. */
+const INTEGER_KEY = /^(0|[1-9]\d*)$/;
 
 /** A deep copy of `tree` with every node RTDB would return as an array turned
  *  into one. The input is not mutated. */
@@ -27,7 +31,8 @@ function asRtdbWould(tree) {
   const keys = Object.keys(out);
   if (!keys.length || !keys.every((k) => INTEGER_KEY.test(k))) return out;
   const max = Math.max(...keys.map(Number));
-  /* The SDK's own test (@firebase/database ChildrenNode.val):
+  /* The SDK's own test (@firebase/database ChildrenNode.val, checked against
+     the installed source by tests/erasure-array-nodes.test.js):
      `allIntegerKeys && maxKey < 2 * numKeys`. Until 2026-12-07 this read
      `max + 1 < 2 * numKeys`, one short: a lone key "1" is an array to the SDK. */
   if (!(max < 2 * keys.length)) return out;
@@ -62,4 +67,4 @@ function holdsArray(tree) {
   return Object.keys(tree).some((k) => holdsArray(tree[k]));
 }
 
-module.exports = { asRtdbWould, asArraysEverywhere, holdsArray };
+module.exports = { asRtdbWould, asArraysEverywhere, holdsArray, INTEGER_KEY };

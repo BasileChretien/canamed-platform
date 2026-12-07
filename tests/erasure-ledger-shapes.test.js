@@ -97,3 +97,35 @@ test("REAL restore: a hole or a non-record in a records list is counted and list
     assert.strictEqual(at(r.tree, "sessions/K/pool/3"), null, "the real record was not applied");
   });
 });
+
+test("REAL restore: a malformed record is reported as MALFORMED, not as an unreadable list; same exit code", () => {
+  withDir((dir) => {
+    const file = snapshotFile(dir, SNAP_UNMAPPED());
+    const r = restore(file, { erasures: { e1: { records: [{ locationKey: "K", uid: null, clientIds: "3" }] } } });
+    assert.strictEqual(r.code, 3, r.out);
+    assert.doesNotMatch(r.out, /could not read/i, "the list WAS read: the operator is told the wrong thing");
+    assert.doesNotMatch(r.out, /looks exactly like an\s+empty one/, "the unreadable-list explanation does not apply");
+    assert.match(r.out, /malformed/i);
+    assert.match(r.out, /erasures\/e1/);
+    assert.match(r.out, /clientIds/);
+    assert.match(r.out, /[Nn]othing (was|has been) written/);
+    assert.match(r.out, /repair/i, "the operator must be told what to do");
+  });
+});
+
+test("REAL restore: a malformed record for ANOTHER session blocks this restore too (fail closed), dry run included, and says so", () => {
+  withDir((dir) => {
+    const file = snapshotFile(dir, SNAP());
+    const erasures = { e9: { records: [{ locationKey: "OTHER", uid: null, clientIds: 3 }] } };
+    for (const env of [{}, { RESTORE_CONFIRM: "0" }]) {
+      const r = restore(file, { erasures }, env);
+      assert.strictEqual(r.code, 3, r.out);
+      assert.deepStrictEqual(r.writes, [], "something was written: " + r.out);
+      assert.strictEqual(at(r.tree, "sessions/K"), null, "K was restored past a malformed ledger");
+      assert.match(r.out, /every restore/i, "the message must say one malformed record blocks every restore");
+    }
+  });
+  const src = fs.readFileSync(path.join(__dirname, "..", "scripts", "restore-sessions.js"), "utf8");
+  assert.match(src.slice(0, src.indexOf('"use strict"')), /malformed[^]*every restore/i,
+    "the header must say that one malformed record, for any session, blocks every restore");
+});
