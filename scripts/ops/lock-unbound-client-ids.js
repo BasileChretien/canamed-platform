@@ -72,7 +72,8 @@ const { LOCKED_CLIENT_MAPPING } = require("../lib/locked-mapping");
 
 /* The lock's update: an empty mapping -> the lock; the lock itself -> kept
    (the SDK re-runs an update after a commit whose acknowledgement was lost,
-   with the committed value: the lock is still this run's, counted locked);
+   with the committed value; a lock another run wrote meanwhile looks the
+   same, so both are counted locked and the summary says so);
    anything else (bound meanwhile) -> abort. The SDK calls it first with its
    cached null, which reaches the server. */
 const lockUpdate = (cur) => (cur === null || cur === LOCKED_CLIENT_MAPPING ? LOCKED_CLIENT_MAPPING : undefined);
@@ -179,8 +180,12 @@ async function run(opts, deps) {
   }
   log("sessions: " + locs.length + " (" + open + " open, " + closed + " closed, skipped)");
   log("unbound client ids (records or a waiting-list row) in open sessions: " + toLock);
-  if (opts.apply) log("locked: " + locked + (already ? "; bound meanwhile, left alone: " + already : ""));
-  else log("dry run: nothing written. Pass --apply to lock them.");
+  /* lockUpdate keeps a lock it finds: its own commit re-run after a lost
+     acknowledgement, or another run's lock meanwhile, which look the same. */
+  if (opts.apply) {
+    log("locked: " + locked + " (by this run, or already locked by another run meanwhile)" +
+      (already ? "; bound meanwhile, left alone: " + already : ""));
+  } else log("dry run: nothing written. Pass --apply to lock them.");
   return { open, closed, toLock, locked, already };
 }
 

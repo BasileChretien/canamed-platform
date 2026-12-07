@@ -37,40 +37,41 @@
  * call, made with the cached value (null), with a value rather than an
  * abort, so it reaches the server (see writeNode and the functions after it).
  *
+ * IT NEVER DELETES OR EMPTIES A consents/... NODE, on any path: the node
+ * write and the merge back only ever write a record (the merge back keeps an
+ * empty node empty, and never answers a record with null).
+ *
  * A ROW THAT WENT MEANWHILE. The removal finding the pool copy already gone
  * decides nothing alone: it is also what this run's OWN removal looks like
  * when the SDK re-runs the update after a commit whose acknowledgement was
- * lost (a dropped connection), with the server's value, now null. The script
- * never removes a pool ROW, so it then reads whether the row exists (a
- * shallow read, keys only):
+ * lost (a dropped connection), with the server's value, now null. So the
+ * script reads whether the row exists (a shallow read, keys only):
  *   - the row is still there: the removal was this run's own (or the owner
  *     rewrote the row without a copy, from a current shell that also wrote
  *     its record to the node). The normal path follows (settleAfterRemove),
- *     counted moved; nothing is taken back;
+ *     counted moved;
  *   - the row is gone (scripts/erase-participant.js, or the participant's
- *     Leave; the script cannot tell the two apart; without this script the
- *     record would have gone with the row either way): counted "gone
- *     meanwhile" (not moved, not failed), and
- *       - the node was EMPTY when this run wrote it: the record this run
- *         wrote is taken back, by a compare-and-delete that removes it only
- *         while it is still exactly what was written (takeBack). Not
- *         recreating a record is preferred over keeping one;
- *       - the node held a record BEFORE this run wrote it (a merge or
- *         nothing to write): never removed. The merge may have lowered a flag
- *         in it; it never raised one;
- *       - the node changed after this run wrote it (not this run's any more):
- *         left as it is (takeBack aborts).
- *     "Empty when this run wrote it" is what the node held before THIS
- *     run's write, not what a re-run of the update saw after it
- *     (wroteIntoEmpty): a single call to the update (the cached null matched
- *     the server), or a second call that saw exactly what was committed
- *     where run() had read something else. When the node held that same
- *     value when run() read it, the two cannot be told apart, and the record
- *     is kept.
- *   - The row is read again after the take-back: a row back by then (its
- *     owner's tab resumed, rewriting its row and the same record, between
- *     the first row read and the take-back) gets the record back
- *     (restore: only into an empty node), and the normal path follows.
+ *     Leave; the script cannot tell the two apart): counted "gone
+ *     meanwhile" (not moved, not failed), and the record this run wrote or
+ *     merged STAYS at its node. The summary says so; with --list, each case
+ *     is printed with its session key and client id. If that participant was
+ *     being erased, their record is still at consents/.../<cid>:
+ *     scripts/erase-participant.js removes it only while it can still find
+ *     the participant (it resolves a client id through pool/<cid> or
+ *     clientMapping/<cid>; once an erasure has removed both, a second run
+ *     does not see that record), so the operator removes that one node by
+ *     hand, at the path --list names.
+ * The exit code stays 0 for "gone meanwhile": the record is at its node and
+ * the pool copy is gone, which is what the move is for; what is left is a
+ * decision for the operator, not a failed move.
+ *
+ * A ROW WHOSE ONLY CHILD IS THE COPY (a legacy row: `pool/<cid>` = {consent}).
+ * Removing the copy removes the row itself (RTDB keeps no empty node). The
+ * script reads the row's keys before the removal; such a row is moved as
+ * usual and counted "row had only a consent copy and is now gone" (within
+ * moved), never "gone meanwhile", even when the removal is re-run. Such a
+ * row was not a participant's waiting-list entry (no name, no `at`).
+ *
  * A row that is gone when the copy is still being read back (the record
  * this run wrote erased too) fails the read-back: counted failed, and
  * nothing is written again.
@@ -84,14 +85,14 @@
  * and counted.
  *
  * WHAT IT READS. The session list (shallow), the keys of each session's pool
- * (shallow), and, per row, only `pool/<cid>/consent` and the record at the
- * node (and, when the copy is found gone, the row's keys, shallow, to see
- * whether the row exists); never a name, an answer or anything else in the row, with one
- * exception: a pool copy put back (above) is written by a transaction on the
- * row, which loads that one row into this process (to check it is still a
- * participant's row). Nothing of it is printed or kept. What it prints
- * is counts; `--list` adds the session keys. No client id, name or record is
- * printed.
+ * (shallow), and, per row, only `pool/<cid>/consent`, the record at the node
+ * and, on --apply, the row's keys (shallow: whether it exists, and whether
+ * the copy is its only child); never a name, an answer or anything else in
+ * the row, with one exception: a pool copy put back (above) is written by a
+ * transaction on the row, which loads that one row into this process (to
+ * check it is still a participant's row). Nothing of it is printed or kept.
+ * What it prints is counts; `--list` adds the session keys, and the client
+ * id of each "gone meanwhile" case. No name or record is printed.
  *
  * WHEN. AFTER the rules of this change are deployed (they refuse a new
  * record in a pool row, so no new pool copy appears behind the script), and
@@ -100,25 +101,17 @@
  * doubt: it is safe to repeat. A dry run first.
  *
  * RUN IT WHILE NO SESSION IS IN PROGRESS AND NO ERASURE IS RUNNING
- * (scripts/erase-participant.js). That is the procedure; what the script
- * does when one overlaps it anyway:
- *   - An erasure (or a Leave) between this script's read of the pool copy
- *     and the removal of that copy: handled as "a row that went meanwhile"
- *     above. For the few milliseconds between the node write and the
- *     compare-and-delete that takes it back, the erased participant's record
- *     is at its node again; the run ends with it gone, except: the
- *     participant's own client rewrote it in that time (kept); or the node
- *     already held that exact record when the run read it and the node
- *     write was re-run after a lost acknowledgement (kept: it cannot be told
- *     from a record the node held before, and those are never removed).
- *   - The row reads and the take-back are separate steps (RTDB has no
- *     transaction over two paths). Residual windows, each a few
- *     milliseconds: the row comes back AFTER the second row read (its owner
- *     resumed): their client writes its record after its row, so after the
- *     take-back, and it stands; the row comes back and is erased again
- *     between the second row read and the restore: the record is restored
- *     for an erased participant.
- *   - The put-back (above) into a row whose owner has since rejoined on a
+ * (scripts/erase-participant.js). That is the procedure. What happens if one
+ * overlaps it anyway:
+ *   - A participant who leaves (their row goes) after the script read their
+ *     copy: "gone meanwhile"; their record stays at its node, where their
+ *     own client also keeps it. Nothing is lost.
+ *   - An erasure that lands after the script read the copy: if it lands
+ *     before the node write, the node write puts the record back at its node
+ *     (the write cannot see the row); after it, the record stays. Either way
+ *     the erased participant's record is at its node when the run ends,
+ *     counted "gone meanwhile" and named by --list: remove it by hand (above).
+ *   - A participant who rejoins while their copy is put back (above) on a
  *     current shell: the old copy goes back next to the newer record at the
  *     node, and effectiveConsent() reads a flag as true only if both say
  *     true, so the old copy's false wins over a newer grant. Readers then see
@@ -132,7 +125,8 @@
  *   node scripts/ops/move-pool-consent.js --list     # also the session keys
  *   node scripts/ops/move-pool-consent.js --apply    # move the records
  *
- * `--list` prints session codes: do not use it anywhere a log is kept.
+ * `--list` prints session codes, and with --apply the client ids of the
+ * "gone meanwhile" cases: do not use it anywhere a log is kept.
  * Credentials: GOOGLE_APPLICATION_CREDENTIALS_JSON (a service account) or the
  * application default credentials; FIREBASE_DATABASE_URL overrides the
  * database. FIREBASE_DATABASE_EMULATOR_HOST (+ FIREBASE_DATABASE_EMULATOR_NS)
@@ -140,8 +134,8 @@
  * those (scripts/lib/db-target.js); the emulator suite runs it that way.
  *
  * EXIT CODES
- *   0  done (records "gone meanwhile" included), or a dry run, or nothing
- *      to move
+ *   0  done (records "gone meanwhile" included: see above), or a dry run,
+ *      or nothing to move
  *   1  a read or a write failed, or a record could not be verified at its node
  *      or its pool copy changed meanwhile (that pool copy is kept; what was
  *      moved before stays moved; run again)
@@ -201,36 +195,31 @@ function isMovable(poolCopy, record) {
 const badKey = (k) => /[.#$\[\]\/]/.test(k);
 
 /**
- * Move one record: node first, verified, then the pool copy.
- * @param {object|null} readBefore  the node as run() read it, before this write
- * @returns {Promise<"moved"|"failed"|"gone">}
+ * Move one record: node first, verified, then the pool copy. Nothing here
+ * deletes or empties a consents node (see the header).
+ * @returns {Promise<"moved"|"onlyConsent"|"failed"|"gone">}
+ *   onlyConsent  moved, from a row whose only child was the copy: removing
+ *                the copy removed the row
  */
-async function moveOne(deps, poolPath, nodePath, poolCopy, readBefore) {
-  /* Every value the node write's update was called with, in order. */
-  const atNode = [];
-  const write = writeNode(poolCopy);
-  const wrote = await deps.transaction(nodePath, (cur) => { atNode.push(cur); return write(cur); });
+async function moveOne(deps, poolPath, nodePath, poolCopy) {
+  await deps.transaction(nodePath, writeNode(poolCopy));
   const now = await deps.io.value(encodeRestPath(nodePath));
   if (!isMovable(poolCopy, now)) return "failed";
+  const rowPath = poolPath.slice(0, -"/consent".length);
+  const onlyConsent = isOnlyConsent(await deps.io.shallow(encodeRestPath(rowPath)));
   let seen;
   const remove = removeCopy(poolCopy);
   const res = await deps.transaction(poolPath, (cur) => { seen = cur; return remove(cur); });
   if (!(res && res.committed)) return "failed";
   /* seen === null is also what this run's OWN removal looks like when the SDK
      re-runs it after a lost acknowledgement, so it decides nothing alone.
-     The script never removes a pool row: only a row that is absent says its
-     owner left or an operator erased it after the copy was read. */
-  const rowPath = poolPath.slice(0, -"/consent".length);
-  if (seen === null && !(await rowExists(deps, rowPath))) {
-    if (!(wrote && wrote.committed && wroteIntoEmpty(atNode, wrote.value, readBefore))) return "gone";
-    await deps.transaction(nodePath, takeBack(wrote.value));
-    /* The row read and the take-back are two steps: a row back by now (its
-       owner's tab resumed, rewriting its row and the same record) gets the
-       record back unless the node holds another one. */
-    if (!(await rowExists(deps, rowPath))) return "gone";
-    await deps.transaction(nodePath, restore(wrote.value));
-  }
-  return (await settleAfterRemove(deps, poolPath, nodePath, poolCopy)) ? "moved" : "failed";
+     "Gone meanwhile" needs the row absent too, and the row not one whose only
+     child was the copy (this run's removal took such a row with it). The
+     record stays at its node either way. */
+  if (!onlyConsent && seen === null && !(await rowExists(deps, rowPath))) return "gone";
+  const settled = await settleAfterRemove(deps, poolPath, nodePath, poolCopy);
+  if (!settled) return "failed";
+  return onlyConsent && !(await rowExists(deps, rowPath)) ? "onlyConsent" : "moved";
 }
 
 /* Whether the pool row exists: a shallow read, its keys only (never a value). */
@@ -239,22 +228,8 @@ async function rowExists(deps, rowPath) {
   return keys !== null && keys !== undefined;
 }
 
-/**
- * Whether the node write went into an EMPTY node: what the node held before
- * THIS run's write, not what a re-run of the update saw after it.
- *   - one call only: the cached null matched the server, so the node was
- *     empty when the write committed;
- *   - a second call that saw exactly what was committed, where run() had read
- *     the node as something else: that call is the re-run after a lost
- *     acknowledgement of a write into an empty node (or a record identical to
- *     the pool copy, written meanwhile by its owner's own tab);
- *   - otherwise (the second call saw another record, or the node held this
- *     very value when run() read it): not this run's to take back.
- */
-function wroteIntoEmpty(atNode, written, readBefore) {
-  if (atNode.length === 1) return true;
-  return isDeepStrictEqual(atNode[1], written) && !isDeepStrictEqual(atNode[1], readBefore);
-}
+/* A shallow read of a row whose only key is `consent`. */
+const isOnlyConsent = (keys) => isMap(keys) && Object.keys(keys).length === 1 && "consent" in keys;
 
 /* Merges after the removal, at most. */
 const SETTLE_TRIES = 3;
@@ -300,20 +275,10 @@ const writeNode = (poolCopy) => (cur) => planMove(poolCopy, cur).record;
    that was read -> null; anything else (changed meanwhile) -> abort. */
 const removeCopy = (poolCopy) => (cur) => (cur === null || isDeepStrictEqual(cur, poolCopy) ? null : undefined);
 
-/* The merge back: null -> null (an erased record stays erased); a record ->
-   the merge; anything else -> abort. */
+/* The merge back: null -> null (an erased record stays erased: null over
+   null, never over a record); a record -> the merge; anything else -> abort.
+   Like writeNode, it never answers a record with null. */
 const mergeBack = (poolCopy) => (cur) => (cur === null ? null : isMap(cur) ? planMove(poolCopy, cur).record : undefined);
-
-/* Taking back a record this run wrote into an empty node, once its pool copy
-   turned out to be gone: null -> null (already gone); exactly what was
-   written -> null; anything else (changed since: not this run's any more)
-   -> abort. */
-const takeBack = (written) => (cur) => (cur === null || isDeepStrictEqual(cur, written) ? null : undefined);
-
-/* The record back, when the row came back before the take-back: null -> the
-   record; the record itself -> kept (a re-run after this commit); anything
-   else (the owner's own newer record) -> abort. */
-const restore = (written) => (cur) => (cur === null || isDeepStrictEqual(cur, written) ? written : undefined);
 
 /* The put-back, on the ROW, so the check that the row exists and the write
    are one atomic step: null -> null (a row that is gone stays gone, never a
@@ -339,7 +304,8 @@ const putBack = (poolCopy) => (row) => {
 async function run(opts, deps) {
   const log = deps.log || console.log;
   const locs = await deps.locations();
-  const n = { sessions: locs.length, withConsent: 0, copy: 0, merge: 0, present: 0, skipped: 0, moved: 0, failed: 0, gone: 0 };
+  const n = { sessions: locs.length, withConsent: 0, copy: 0, merge: 0, present: 0, skipped: 0, moved: 0, failed: 0, gone: 0,
+    onlyConsent: 0 };
   for (const loc of locs) {
     const cids = shallowKeysOf(await deps.io.shallow(encodeRestPath(loc.path + "/pool")), "pool");
     let here = 0;
@@ -352,11 +318,14 @@ async function run(opts, deps) {
       n.withConsent++;
       if (!isMap(poolCopy)) { n.skipped++; continue; }
       here++;
-      const readBefore = await deps.io.value(encodeRestPath(nodePath));
-      const plan = planMove(poolCopy, readBefore);
+      const plan = planMove(poolCopy, await deps.io.value(encodeRestPath(nodePath)));
       n[plan.action]++;
       if (!opts.apply) continue;
-      n[await moveOne(deps, poolPath, nodePath, poolCopy, readBefore)]++;
+      const result = await moveOne(deps, poolPath, nodePath, poolCopy);
+      if (result === "onlyConsent") { n.moved++; n.onlyConsent++; } else n[result]++;
+      /* With --list only: the session key and client id, so the operator can
+         find the record left at its node. */
+      if (result === "gone" && opts.list) log("  gone meanwhile: " + safeLabel(loc, false) + " " + cid);
     }
     if (opts.list && here) log("  " + safeLabel(loc, false) + ": " + here + " record(s) in pool rows");
   }
@@ -365,8 +334,9 @@ async function run(opts, deps) {
     n.merge + ", already at their node: " + n.present + ", left alone: " + n.skipped + ")");
   if (opts.apply) {
     log("moved: " + n.moved + (n.failed ? "; not verified or changed meanwhile, kept in the pool row: " + n.failed : "") +
-      (n.gone ? "; gone meanwhile: " + n.gone + " (their row was removed after the copy was read: a record this run " +
-        "wrote into an empty node is taken back; a node that held a record before keeps it, with this run's merge)" : ""));
+      (n.onlyConsent ? "; row had only a consent copy and is now gone: " + n.onlyConsent : "") +
+      (n.gone ? "; gone meanwhile: " + n.gone + " (their waiting-list row went while this ran; the consent record was " +
+        "left in place at its node. --list names them; the header, A ROW THAT WENT MEANWHILE, says what to do)" : ""));
   } else {
     log("dry run: nothing written. Pass --apply to move them.");
   }
@@ -412,5 +382,5 @@ if (require.main === module) main();
 module.exports = {
   planMove, isMovable, moveOne, run, parseArgs,
   /* The update functions, for the rerun-after-commit test. */
-  updates: { writeNode, removeCopy, mergeBack, takeBack, restore, putBack },
+  updates: { writeNode, removeCopy, mergeBack, putBack },
 };
