@@ -79,7 +79,7 @@ function erase(tree, args, env) {
 
 test("planLeftoverClientId: a consent record with no pool row and no mapping is planned, and nothing else", () => {
   const plan = planLeftoverClientId(session(), "cGone", { consentRecord: true });
-  assert.deepStrictEqual(plan, { clientId: "cGone", sessionDeletes: [], consentRecord: true });
+  assert.deepStrictEqual(plan, { clientId: "cGone", sessionDeletes: [], consentRecord: true, kept: [] });
 });
 
 test("planLeftoverClientId: nodes keyed by that id inside the session are planned; another participant's are not", () => {
@@ -544,4 +544,57 @@ test("a restore cannot bring the leftover back: the consent record is never arch
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+// ------------------------------------- deleted-answer records under the id
+
+/* answersDeleted holds a text under the DELETER's id. Under a leftover id no
+   account is bound, so nothing shows whose text it is: never deleted, and
+   never passed over in silence either. */
+const withArchive = () => {
+  const tree = leftoverTree();
+  tree.sessions["LIVE-1"].rooms.r1.answersDeleted = {
+    z1: { cid: "cGone", by: "Gone", module: "moduleA", text: "ARCHIVED-TEXT", at: 1 },
+    z2: { cid: "c3", by: "Bystander", module: "moduleA", text: "bystander", at: 2 },
+  };
+  return tree;
+};
+
+test("planLeftoverClientId: a deleted-answer record under the id is kept and returned, also when it is all there is", () => {
+  const s = withArchive().sessions["LIVE-1"];
+  const plan = planLeftoverClientId(s, "cGone", { consentRecord: false });
+  assert.deepStrictEqual(plan, { clientId: "cGone", sessionDeletes: [], consentRecord: false,
+    kept: ["rooms/r1/answersDeleted/z1"] });
+});
+
+test("REAL: the leftover is deleted, the deleted-answer record under the id is kept and named, its text never printed", () => {
+  const r = erase(withArchive(), ["--client-id", "cGone", "--session", "LIVE-1"], LIVE);
+  assert.strictEqual(r.code, 0, r.out);
+  assert.strictEqual(at(r.tree, "consents/LIVE-1/cGone"), null);
+  assert.strictEqual(at(r.tree, "sessions/LIVE-1/rooms/r1/answersDeleted/z1").text, "ARCHIVED-TEXT");
+  assert.match(r.out, /KEPT — 1 deleted-answer record\(s\)/);
+  assert.match(r.out, /sessions\/LIVE-1\/rooms\/r1\/answersDeleted\/z1/);
+  assert.doesNotMatch(r.out, /answersDeleted\/z2|ARCHIVED-TEXT/);
+});
+
+test("REAL: with only a deleted-answer record under the id, nothing is written and the run says it did not act", () => {
+  const tree = withArchive();
+  delete tree.consents["LIVE-1"].cGone;
+  const r = erase(tree, ["--client-id", "cGone", "--session", "LIVE-1"], LIVE);
+  assert.strictEqual(r.writes.length, 0, r.out);
+  assert.strictEqual(r.code, 3, r.out);
+  assert.match(r.out, /NOT ACTED ON[\s\S]*KEPT — 1 deleted-answer record\(s\)/);
+  assert.match(r.out, /delete by hand what is the erased person's/);
+  assert.doesNotMatch(r.out, /No erasure record that counts names this client id/,
+    "an erasure record does name it: the reason given must be the true one");
+});
+
+test("REAL: under an id no erasure record names, the kept records are named without calling them an erased person's", () => {
+  const tree = withArchive();
+  delete tree.erasures;
+  const r = erase(tree, ["--client-id", "cGone", "--session", "LIVE-1"], LIVE);
+  assert.strictEqual(r.writes.length, 0, r.out);
+  assert.strictEqual(r.code, 3, r.out);
+  assert.match(r.out, /KEPT — 1 deleted-answer record\(s\)[\s\S]*may be nobody's who was erased/);
+  assert.doesNotMatch(r.out, /delete by hand what is the erased person's/);
 });

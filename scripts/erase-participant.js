@@ -76,6 +76,17 @@
  * only a browser bound to the id by its mapping may write one — and is not
  * looked for.
  *
+ * WHAT IT KEEPS ON PURPOSE:
+ *   reports/scenarios/<shareId>/<uid> — the moderation reports the account
+ *                filed on shared scenarios (owner's decision, 2026-12-07). A
+ *                report is evidence about content that may still be published
+ *                and that nobody may have reviewed; the retention job keeps
+ *                it for the same reason (lib/anonymous-retention.js). It is
+ *                keyed by the account id and may hold a free-text reason, so
+ *                every run that acts on an account NAMES each one (a live
+ *                session or a purged one): the operator reads it and deletes
+ *                by hand what the request covers once it has been dealt with.
+ *
  * WHAT IT STILL CANNOT REACH:
  *   the nightly archive — snapshots are not rewritten. A suppression record is
  *                written instead so a restore cannot bring the participant
@@ -138,7 +149,7 @@ const {
   readSessionLocations, withdrawalLocations, purgedMarkers, locationForKey,
   PURGED_MARKERS_BACKFILLED_PATH,
 } = require("./lib/session-trees");
-const { resolveIdentity, planSessionErasure, planLeftoverClientId } = require("./lib/erasure");
+const { resolveIdentity, seedAccounts, planSessionErasure, planLeftoverClientId } = require("./lib/erasure");
 const { buildRecord, canonicalReason, describeReasons } = require("./lib/suppression");
 const { answeredIndex, flattenErasures, requestKey } = require("./lib/data-rights");
 const { isOpenRequest } = require("./lib/withdrawal-retention");
@@ -214,6 +225,28 @@ function initAdmin() {
  * to delete. `refusedLeftovers`: what is left under a --client-id that no
  * erasure record names (see planLeftover) — reported, never deleted.
  */
+/* reports/scenarios/<shareId>/<uid>: the moderation reports an account filed.
+   Written by any signed-in account (a participant's anonymous one included:
+   the Report button is in the create form, behind an ungated link on the entry
+   page) with an optional free-text reason. KEPT (see the header): only the
+   paths are returned, the reports themselves are not read into the plan. */
+async function keptReportsOf(db, uid) {
+  const snap = await db.ref("reports/scenarios").get();
+  const shares = asKeyed(snap.exists() ? snap.val() : null) || {};
+  return Object.keys(shares)
+    .filter((shareId) => Object.prototype.hasOwnProperty.call(asKeyed(shares[shareId]) || {}, uid))
+    .map((shareId) => `reports/scenarios/${shareId}/${uid}`);
+}
+
+function printKeptReports(paths) {
+  if (!paths.length) return;
+  console.log(`  KEPT — ${paths.length} moderation report(s) this account filed on shared ` +
+              "scenarios. They are evidence about content that may still be published, so " +
+              "this tool does not delete them. Each is keyed by the account id and may hold " +
+              "a free-text reason: read it, and delete it by hand once it has been dealt with.");
+  for (const p of paths) console.log(`    ${p}`);
+}
+
 async function planLive(db, locations, args) {
   const updates = {};
   const report = [];
@@ -231,11 +264,15 @@ async function planLive(db, locations, args) {
     if (args.session && loc.key !== args.session) continue;
     const identity = resolveIdentity(loc.data, args);
     const resolved = !!(identity.uid || identity.clientIds.length || identity.stableIds.length);
-    const plan = resolved ? planSessionErasure(loc.data, identity) : { deletes: [], ambiguous: [] };
+    const plan = resolved
+      ? planSessionErasure(loc.data, identity, { facilitatorUids: await facilitatorUids(db, loc) })
+      : { deletes: [], ambiguous: [] };
     const found = plan.deletes.length > 0 || plan.ambiguous.length > 0;
     const leftover = await planLeftover(db, loc, args, identity);
-    if (leftover && !leftover.coveredBy) refusedLeftovers.push(leftover);
-    if (leftover && leftover.coveredBy) {
+    /* Nothing to delete under it (only deleted-answer records, which are
+       kept): said with the leftovers not acted on, whatever the ledger holds. */
+    if (leftover && (!leftover.coveredBy || !leftover.paths.length)) refusedLeftovers.push(leftover);
+    else if (leftover) {
       for (const p of leftover.paths) updates[p] = null;
       leftovers.push(leftover);
     }
@@ -253,12 +290,14 @@ async function planLive(db, locations, args) {
      identity resolved. A leftover alone reaches no account. */
   const uid = suppressed.length ? ((identityForRecord && identityForRecord.uid) || args.uid || null) : null;
   const outside = [];
+  const keptReports = [];
   if (uid) {
     for (const loc of locations) {
       if (args.session && loc.key !== args.session) continue;
       outside.push(`${loc.rosterPath}/${uid}`);
     }
     outside.push(`users/${uid}`);
+    keptReports.push(...await keptReportsOf(db, uid));
   }
   /* certIds/<session>/<cid> holds the published certificate id, and
      credentials/<certId> is the world-readable record it names. Deleting the
@@ -314,9 +353,19 @@ async function planLive(db, locations, args) {
   }
 
   return {
-    live: { updates, report, allAmbiguous, suppressed, outside, chatTurns, legacyTurns, leftovers },
+    live: { updates, report, allAmbiguous, suppressed, outside, keptReports, chatTurns, legacyTurns, leftovers },
     refusedLeftovers,
   };
+}
+
+/* The accounts holding a facilitator proof for this session: the co-facilitators
+   (the creator is in the session itself). The planner needs them to tell whose
+   text a deleted-answer record holds (lib/erasure.js, DELETED_ANSWER_REASON).
+   Only the keys are read into the plan; a failed read throws. */
+async function facilitatorUids(db, loc) {
+  if (!loc.adminSecretPath) return [];
+  const snap = await db.ref(`${loc.adminSecretPath}/proof`).get();
+  return Object.keys(asKeyed(snap.exists() ? snap.val() : null) || {});
 }
 
 /**
@@ -350,7 +399,8 @@ async function planLeftover(db, loc, args, identity) {
   const paths = plan.sessionDeletes.map((rel) => `${loc.path}/${rel}`);
   if (plan.consentRecord) paths.push(consentPath);
   return { session: loc.key, clientId: plan.clientId, paths, consentPath: plan.consentRecord ? consentPath : null,
-           sessionNodes: plan.sessionDeletes.length, coveredBy };
+           sessionNodes: plan.sessionDeletes.length, coveredBy,
+           kept: plan.kept.map((rel) => `${loc.path}/${rel}`) };
 }
 
 /** The key of the first `erasures/<key>` entry holding a record for this
@@ -472,6 +522,7 @@ function printLivePlan(live) {
   }
   if (live.report.length) {
     console.log(`  outside sessions: ${live.outside.length} path(s) (rosters, certIds, users)`);
+    printKeptReports(live.keptReports);
     console.log(`  roomChat: ${live.chatTurns} turn(s) (+ their author rows)`);
   }
   for (const l of live.leftovers) {
@@ -495,9 +546,10 @@ function printLivePlan(live) {
   if (live.allAmbiguous.length) {
     console.log(`AMBIGUOUS — ${live.allAmbiguous.length} entry(ies) NOT deleted:`);
     for (const a of live.allAmbiguous) console.log(`  ${a.session}/${a.path}  (${a.reason})`);
-    console.log("  These are attributed by display name with no id beside them. " +
-                "Deleting them could destroy a namesake's work, so they are left " +
-                "for a human to decide.");
+    console.log("  Each line gives its reason: attributed by display name only; a deleted " +
+                "answer whose author is not recorded; or a stable id this run could not tie " +
+                "to the participant. Deleting them could destroy someone else's work, so " +
+                "they are left for a human to decide.");
     console.log("");
   }
 
@@ -516,6 +568,15 @@ function printLivePlan(live) {
 function printLeftoverPaths(l) {
   if (l.consentPath) console.log(`    the private consent record: ${l.consentPath}`);
   if (l.sessionNodes) console.log(`    ${l.sessionNodes} node(s) keyed by that id inside the session`);
+  if (l.kept && l.kept.length) {
+    console.log(`    KEPT — ${l.kept.length} deleted-answer record(s) archived under that id. No account ` +
+                "is bound to it, so nothing shows whose text they hold: this tool never deletes them. " +
+                (l.coveredBy ? "Read each and delete by hand what is the erased person's:"
+                  : "No erasure record that counts names this id here (one written for a purged " +
+                    "session does not), so they may be nobody's who was erased. " +
+                    "Check the id first, then read each:"));
+    for (const p of l.kept) console.log(`      ${p}`);
+  }
 }
 
 /** Left under a --client-id that no erasure record names: reported, not deleted. */
@@ -524,6 +585,7 @@ function printRefusedLeftovers(refused) {
     console.log(`NOT ACTED ON — ${l.session}: ${l.paths.length} path(s) under client id ${l.clientId}, ` +
                 "which has no pool row and no mapping in this session:");
     printLeftoverPaths(l);
+    if (!l.paths.length) { console.log(""); continue; }
     console.log("  No erasure record that counts names this client id under this session; " +
                 "this tool does not delete under an id it cannot show was erased. Nothing " +
                 "was deleted under it. Only a record whose client ids were resolved inside " +
@@ -709,7 +771,8 @@ async function dismiss(db, locations, args, backfilled) {
 
 /** Has this person left anything in a session that is in the database? */
 async function hasTraceIn(db, loc, uid) {
-  const plan = planSessionErasure(loc.data, resolveIdentity(loc.data, { uid }));
+  const plan = planSessionErasure(loc.data, resolveIdentity(loc.data, { uid }),
+    { facilitatorUids: await facilitatorUids(db, loc) });
   if (plan.deletes.length || plan.ambiguous.length) return true;
   if ((await db.ref(`${loc.rosterPath}/${uid}`).get()).exists()) return true;
   const authorsSnap = await db.ref(loc.roomChatAuthorsPath).get();
@@ -774,6 +837,34 @@ async function main() {
   const backfilled = (await db.ref(PURGED_MARKERS_BACKFILLED_PATH).get()).exists();
   if (args.dismiss) return dismiss(db, locations, args, backfilled);
 
+  /* MORE THAN ONE ACCOUNT IN ONE REQUEST. Every identifier given is taken as
+     the same person's. If the sessions this run covers bind them to different
+     accounts — inside one session, or one identifier here and another there —
+     the run would erase them all: refused before anything is planned. */
+  const FLAG = { uid: "--uid", clientId: "--client-id", stableId: "--stable-id" };
+  const boundIn = [];                       // [session key, flag, account]
+  for (const loc of locations) {
+    if (args.session && loc.key !== args.session) continue;
+    const accounts = seedAccounts(loc.data, args);
+    for (const k of Object.keys(FLAG)) if (accounts[k] !== null) boundIn.push([loc.key, FLAG[k], accounts[k]]);
+  }
+  if (new Set(boundIn.map((b) => b[2])).size > 1) {
+    /* One line per account, naming where each flag is bound to it. The
+       account ids themselves are never printed. */
+    const groups = new Map();
+    for (const [key, flag, account] of boundIn) {
+      const where = flag === "--uid" ? "--uid" : `${flag} in ${key}`;
+      groups.set(account, new Set([...(groups.get(account) || []), where]));
+    }
+    console.error("REFUSED — the identifiers given are bound to different accounts:");
+    let n = 0;
+    for (const where of groups.values()) console.error(`  account ${++n}: ${[...where].join(", ")}`);
+    console.error("That is two people, or one person's two accounts (a visitor who signed in to an " +
+                  "account that already existed can have both). Run once per account, with that account's identifiers only; " +
+                  "--session narrows a run to one session. Nothing was written.");
+    return EXIT_REFUSED;
+  }
+
   const { live, refusedLeftovers } = await planLive(db, locations, args);
   const gone = await planPurged(db, locations, args);
   /* Requests under a session that is in the database, where the erasure path
@@ -832,6 +923,14 @@ async function main() {
   }
   if (live) printLivePlan(live);
   if (gone.closable.length) printPurgedPlan(gone.closable);
+  /* A run that only answers a request for a purged session has no live plan
+     to carry the reports: named here, so every run that acts on an account
+     says which of its reports stay. */
+  if (!live && gone.closable.length && args.uid) {
+    const kept = await keptReportsOf(db, args.uid);
+    printKeptReports(kept);
+    if (kept.length) console.log("");
+  }
   printRefusedLeftovers(refusedLeftovers);
   printCidUnchecked();
   printNotActedOn(gone, liveNothing, backfilled);
