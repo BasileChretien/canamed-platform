@@ -217,3 +217,16 @@ test("restore: a typed id that is locked in the snapshot is asked about, not tak
   const used = applySuppression(payload, [rec], { typedIds: { theirs: ["cL"] } });
   assert.deepStrictEqual(Object.keys(used.payload.sessions["GONE-1"].pool), []);
 });
+
+/* Review of #508 at 98c27eb. The lock was cleared AFTER the stable-id
+   fallback had been skipped (the locked value is truthy), so a stable id
+   given beside a locked client id resolved nobody and the account's other
+   ids stayed. */
+test("erasure: a stable id given beside a locked client id still resolves the account", () => {
+  const session = { clientMapping: { c1: LOCKED_CLIENT_MAPPING, c2: "u1" }, stableIdMapping: { s1: "u1" },
+                    pool: { c1: { name: "A" }, c2: { name: "A" } } };
+  const id = resolveIdentity(session, { clientId: "c1", stableId: "s1" });
+  assert.strictEqual(id.uid, "u1");
+  assert.deepStrictEqual(id.clientIds, ["c1", "c2"]);
+  assert.deepStrictEqual(id.stableIds, ["s1"]);
+});
