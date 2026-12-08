@@ -970,7 +970,9 @@ async function main() {
      browser that dropped out mid-join left a pool row and no mapping row, and
      nothing here can find that once the session is gone — so an identifier the
      operator supplies alongside --uid is carried into the record, and the
-     restore will strip that row too. */
+     restore will strip that row too. NOTHING CAN CHECK IT HERE: the session
+     is gone. The restore checks it against the snapshot instead, and leaves
+     out an id the snapshot binds to another account (lib/suppression.js). */
   const purgedIdentity = {
     uid: args.uid,
     clientIds: args.clientId ? [args.clientId] : [],

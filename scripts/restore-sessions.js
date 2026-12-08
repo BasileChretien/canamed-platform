@@ -228,6 +228,24 @@ async function main() {
   console.log(`Applied to this archive: ${applied.length} record(s), ${removed} path(s) removed.`);
   for (const a of applied) {
     console.log(`  ${a.locationKey}: ${a.removed} path(s) — uid=${a.identity.uid || "-"}`);
+    for (const n of a.notUsed || []) {
+      const what = `${n.kind === "clientId" ? "client id" : "stable id"} ${n.id}`;
+      if (n.noUid) {
+        console.log(`    NOT USED — ${what}: the erasure record is for a purged session and names no ` +
+                    "account (this tool writes none like it). This archive binds the id to an account, " +
+                    "which MAY BE THE ERASED PERSON'S: it is restored. Check the record, and erase that " +
+                    "person once restored if it is theirs.");
+        continue;
+      }
+      console.log(`    NOT USED — ${what}: the erasure ` +
+                  "record was written after the session was purged, with this id typed beside the uid, and " +
+                  (n.claimed
+                    ? "in this archive its waiting-list row declares a stable id bound to a different " +
+                      "account. That is the row's own claim, not proof: the row is restored, and it MAY " +
+                      "BE THE ERASED PERSON'S. Read it, and erase it once restored if it is."
+                    : "this archive binds it to a different account. That person is restored untouched. " +
+                      "If the id was the erased person's after all, erase them again once restored."));
+    }
   }
   if (skipped.length) {
     console.log(`Not applicable to this archive: ${skipped.length} record(s) ` +

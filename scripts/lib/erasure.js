@@ -250,28 +250,32 @@ function resolveIdentity(session, seed) {
  * accounts would erase more than one account's data: the caller refuses it.
  *
  * A client id with no clientMapping row is read through the stable id its own
- * pool row declares. That row is its writer's claim, not proof; it is used
- * here only to REFUSE, which deletes nothing.
+ * pool row declares (`claimed: true`). That row is its writer's claim, not
+ * proof. It is used only to HOLD BACK: the erasure tool refuses the run, and
+ * the restore leaves the id out of a purged-session record and says so
+ * (lib/suppression.js). Neither deletes on it.
  *
- * @returns {{uid: string|null, clientId: string|null, stableId: string|null}}
+ * @returns {{uid: string|null, clientId: string|null, stableId: string|null, claimed: boolean}}
  */
 function seedAccounts(session, seed) {
   const s = keyed(session);
   const str = (v) => (typeof v === "string" && v !== "" ? v : null);
   const bound = (node, id) => (id && has(s[node], id) ? str(keyed(s[node])[id]) : null);
   let ofClient = bound("clientMapping", seed.clientId);
+  let claimed = false;
   if (!ofClient && seed.clientId) {
     const row = child(s, `pool/${seed.clientId}`);
     if (isObj(row)) ofClient = bound("stableIdMapping", str(row.stableId));
+    claimed = ofClient !== null;
   }
-  return { uid: str(seed.uid), clientId: ofClient, stableId: bound("stableIdMapping", seed.stableId) };
+  return { uid: str(seed.uid), clientId: ofClient, stableId: bound("stableIdMapping", seed.stableId), claimed };
 }
 
 /** The seeds bound to different accounts IN THIS SESSION ("uid", "clientId",
  *  "stableId"); empty when they agree. No account id is returned. */
 function seedConflict(session, seed) {
   const accounts = seedAccounts(session, seed);
-  const named = Object.keys(accounts).filter((k) => accounts[k] !== null);
+  const named = ["uid", "clientId", "stableId"].filter((k) => accounts[k] !== null);
   return new Set(named.map((k) => accounts[k])).size > 1 ? named : [];
 }
 
