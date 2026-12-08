@@ -226,9 +226,6 @@ const OPEN = {
   "/rooms/$roomId/votes/$voteId/ballots/$clientId": UNCLAIMED_CLIENT_ID,
   "/rooms/$roomId/observers/$clientId": UNCLAIMED_CLIENT_ID,
   "/rooms/$roomId/roleChoices/$clientId": UNCLAIMED_CLIENT_ID,
-  "/rooms/$roomId/tests/$cid/pre": UNCLAIMED_CLIENT_ID,
-  "/rooms/$roomId/tests/$cid/post": UNCLAIMED_CLIENT_ID,
-  "/rooms/$roomId/survey/$cid": UNCLAIMED_CLIENT_ID,
 };
 
 test("the reader takes a rule apart correctly (anti-vacuity)", () => {

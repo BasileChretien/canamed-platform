@@ -3627,6 +3627,14 @@ function claimClientMapping(fresh, joining) {
     const ref = db.ref(sPath("clientMapping/" + clientId));
     return ref.once("value").then(snap => {
       if (snap.exists()) {
+        /* JOIN PATH ONLY: an id the ops script LOCKED (an older shell's
+           unbound row; the reserved value is longer than any uid, see
+           scripts/lib/locked-mapping.js) can never be this account's either.
+           Same way out as freshIfRowed: a fresh id, and the join goes on. */
+        if (!fresh && joining && typeof snap.val() === "string" && snap.val().length > 128) {
+          clientId = mintClientId();
+          return claimClientMapping(1);
+        }
         if (!fresh || snap.val() === currentUser.uid) return;
         clientId = mintClientId();
         return again();

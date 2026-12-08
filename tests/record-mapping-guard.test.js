@@ -21,6 +21,10 @@
  * LOCAL mode has no rules and skips the check. The device-level rendering is
  * tests-e2e/record-blocked-notice.spec.js; the rule dependency itself is pinned
  * by the emulator spec on #508.
+ *
+ * Since the review of #508's merged head the WRITE rules need the writer's own
+ * mapping too (tests/round3-clientmapping.test.js): the check above is then
+ * what keeps a participant from answering into a refusal.
  */
 
 "use strict";
@@ -229,6 +233,56 @@ test("claim (join path): refused because the id already has an unbound row: a fr
   await vm.runInContext("claimClientMapping(0, true)", sandbox);
   assert.strictEqual(vm.runInContext("clientId", sandbox), "cFRESH1");
   assert.deepStrictEqual(sets, ["sessions/abc123/clientMapping/cLEGACY", "sessions/abc123/clientMapping/cFRESH1"]);
+});
+
+/* Review of #508 after the merge with main. The ops script LOCKS such an id
+   (its mapping then EXISTS, with a reserved value no uid can equal), and the
+   join read "a mapping that is not mine" and kept the id: the waiting-list
+   write was refused and the participant was told the page is linked to
+   another sign-in. On the join path a locked id is swapped like a rowed one;
+   anywhere else, and for an id bound to a real account, nothing changes. */
+function claimWith(mappingOf, args) {
+  const sets = [];
+  let minted = 0;
+  const sandbox = {
+    db: { ref: (p) => ({
+      once: () => {
+        const v = Object.prototype.hasOwnProperty.call(mappingOf, p) ? mappingOf[p] : null;
+        return Promise.resolve({ val: () => v, exists: () => v !== null });
+      },
+      set: (v) => { sets.push(p); return Promise.resolve(); },
+    }) },
+    currentUser: { uid: "u1" }, sessionNum: "abc123", clientId: "cOLD",
+    sPath: (p) => "sessions/abc123/" + p,
+    mintClientId: () => "cFRESH" + (++minted),
+    console: { warn() {} },
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(fnSource("claimClientMapping"), sandbox);
+  return vm.runInContext("claimClientMapping(" + args + ")", sandbox)
+    .then(() => ({ clientId: vm.runInContext("clientId", sandbox), sets }));
+}
+const { LOCKED_CLIENT_MAPPING } = require("../scripts/lib/locked-mapping");
+const OLD = "sessions/abc123/clientMapping/cOLD";
+
+test("claim (join path): a LOCKED id is replaced by a fresh one, bound at once", async () => {
+  assert.ok(LOCKED_CLIENT_MAPPING.length > 128, "the client tells a lock by its length: longer than any uid");
+  const r = await claimWith({ [OLD]: LOCKED_CLIENT_MAPPING }, "0, true");
+  assert.strictEqual(r.clientId, "cFRESH1");
+  assert.deepStrictEqual(r.sets, ["sessions/abc123/clientMapping/cFRESH1"], "the locked mapping is never written to");
+});
+
+test("claim: a locked id is kept off the join path, and an id bound to an account is kept on it", async () => {
+  /* ensureOwnMapping()'s re-claim, mid-session: the id never changes there. */
+  const mid = await claimWith({ [OLD]: LOCKED_CLIENT_MAPPING }, "");
+  assert.strictEqual(mid.clientId, "cOLD");
+  assert.deepStrictEqual(mid.sets, []);
+  /* Somebody else's account (128 characters is still a uid), and one's own. */
+  for (const owner of ["uOTHER", "x".repeat(128), "u1"]) {
+    const r = await claimWith({ [OLD]: owner }, "0, true");
+    assert.strictEqual(r.clientId, "cOLD", owner.slice(0, 8));
+    assert.deepStrictEqual(r.sets, []);
+  }
 });
 
 test("claim: refused with no row for the id: the id is kept (closed session, a race)", async () => {
