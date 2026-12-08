@@ -17,6 +17,14 @@
  * scripts do their own I/O and hand it the two subtree values.
  */
 
+/* A node read through the Admin SDK comes back as an ARRAY when its keys are
+ * all small integers (0, 1, 2…), with null in the gaps. A tree keyed by
+ * session code is not normally shaped like that — but a code is chosen by
+ * whoever creates the session, and "an array, so nothing here" is, for the
+ * monitor, the answer that hides requests. Arrays are read as what they are:
+ * a map from index to value. Anything that is not a tree at all is null. */
+const { asKeyed } = require("./keyed");
+
 /**
  * Flatten both trees into one list of session locations.
  *
@@ -204,21 +212,6 @@ function withdrawalLocations(withdrawalsVal) {
     }
   }
   return out;
-}
-
-/* A node read through the Admin SDK comes back as an ARRAY when its keys are
- * all small integers (0, 1, 2…), with null in the gaps. A tree keyed by
- * session code is not normally shaped like that — but a code is chosen by
- * whoever creates the session, and "an array, so nothing here" is, for the
- * monitor, the answer that hides requests. Arrays are read as what they are:
- * a map from index to value. Anything that is not a tree at all is null. */
-function asKeyed(v) {
-  if (Array.isArray(v)) {
-    const out = {};
-    v.forEach((child, i) => { if (child !== null && child !== undefined) out[String(i)] = child; });
-    return out;
-  }
-  return v !== null && typeof v === "object" ? v : null;
 }
 
 /**

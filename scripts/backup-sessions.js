@@ -99,9 +99,18 @@ async function main() {
   // Keyed by location key, not bare code: two orgs may legitimately use the
   // same session code, and keying by code would silently drop one of them.
   /* Consent records live outside the session tree since shell v208
-   * (consents/<code>). They go into the archive inside the pool rows, where a
-   * restore puts them back and every reader still looks (lib/consent-record.js),
-   * so the archive keeps its shape and the erasure suppression covers them. */
+   * (consents/<code>). They go into the archive inside the pool rows
+   * (lib/consent-record.js), so the archive keeps the shape every older
+   * snapshot has, and the erasure suppression, which removes an erased
+   * participant's pool row, removes their record with it. The restore takes
+   * each one back OUT of its row and writes it to its private node, never to
+   * the pool, which every member reads (lib/restore-consent.js).
+   *
+   * A record with no pool row is not archived. Every participant who joined
+   * has a row; a record without one is what is left after the row went (a
+   * Leave, or an erasure that could not reach the record), and a restore
+   * would only bring that leftover back for someone the session no longer
+   * names. It is counted below. */
   const sessions = {};
   const consents = {};
   for (const loc of locations) {
