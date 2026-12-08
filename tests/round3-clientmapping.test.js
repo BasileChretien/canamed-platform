@@ -83,12 +83,18 @@ test("CM2: /sessions observers + poll carry the ownership guard", () => {
   assert.ok(sess.poll["$cid"][".write"].includes(ownerGuard(SESS_PREFIX, "$cid")),
     "poll/$cid must carry the ownership guard");
 });
-test("CM2: /sessions tests pre + post carry the ownership guard", () => {
-  const tests = sess.rooms["$roomId"].tests["$cid"];
-  assert.ok(tests.pre[".write"].includes(ownerGuard(SESS_PREFIX, "$cid")),
-    "tests/$cid/pre must carry the ownership guard");
-  assert.ok(tests.post[".write"].includes(ownerGuard(SESS_PREFIX, "$cid")),
-    "tests/$cid/post must carry the ownership guard");
+/* tests/$cid and survey/$cid are STRICT too since 2026-12 (review of #508):
+   writable only under a mapping the writer owns. While an unmapped id could be
+   written under, a member who saw it in presence could claim it afterwards and
+   read the quiz and survey answers through the owner read. */
+const strictOnly = (w, prefix, key, what) => assert.ok(
+  w.includes(strictOwner(prefix, key)) && !w.includes(".exists() ||"),
+  what + " .write must require the writer's own mapping: " + w);
+test("CM2: /sessions tests pre + post and survey require the writer's own mapping", () => {
+  const room = sess.rooms["$roomId"];
+  strictOnly(room.tests["$cid"].pre[".write"], SESS_PREFIX, "$cid", "tests/$cid/pre");
+  strictOnly(room.tests["$cid"].post[".write"], SESS_PREFIX, "$cid", "tests/$cid/post");
+  strictOnly(room.survey["$cid"][".write"], SESS_PREFIX, "$cid", "survey/$cid");
 });
 test("CM2: /orgs pool + presence + typing + tests carry the ownership guard", () => {
   assert.ok(org.pool["$clientId"][".write"].includes(strictOwner(ORG_PREFIX, "$clientId")),
@@ -98,10 +104,9 @@ test("CM2: /orgs pool + presence + typing + tests carry the ownership guard", ()
     "orgs presence must carry the ownership guard");
   assert.ok(room.typing["$clientId"][".write"].includes(ownerGuard(ORG_PREFIX, "$clientId")),
     "orgs typing must carry the ownership guard");
-  assert.ok(room.tests["$cid"].pre[".write"].includes(ownerGuard(ORG_PREFIX, "$cid")),
-    "orgs tests pre must carry the ownership guard");
-  assert.ok(room.tests["$cid"].post[".write"].includes(ownerGuard(ORG_PREFIX, "$cid")),
-    "orgs tests post must carry the ownership guard");
+  strictOnly(room.tests["$cid"].pre[".write"], ORG_PREFIX, "$cid", "orgs tests/$cid/pre");
+  strictOnly(room.tests["$cid"].post[".write"], ORG_PREFIX, "$cid", "orgs tests/$cid/post");
+  strictOnly(room.survey["$cid"][".write"], ORG_PREFIX, "$cid", "orgs survey/$cid");
 });
 
 // ------------------------------------------------------------------

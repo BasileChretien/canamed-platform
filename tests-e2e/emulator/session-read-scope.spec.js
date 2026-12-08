@@ -251,16 +251,18 @@ function tryTx(page, path) {
 }
 
 /* Review of #508, finding 1, pinned. The owner read on tests/<cid> and
-   survey/<cid> rests on clientMapping/<cid> == auth.uid, while the write rules
-   still accept a write when no mapping exists. A participant whose
-   best-effort mapping write never landed can therefore WRITE but not READ, and
-   the client's startedAt is a transaction (_saveTestStart, _saveSurveyStart),
-   which needs the read: it is refused. Once the mapping is written, the same
-   transaction commits. The client now checks the mapping before offering a
+   survey/<cid> rests on clientMapping/<cid> == auth.uid. Until the review of
+   the merged head the write rules still accepted a write when no mapping
+   existed, so a participant whose best-effort mapping write never landed
+   could WRITE but not READ, and any member who saw that id in presence could
+   then claim it and read the answers. The write now needs the writer's own
+   mapping as well: with none, nothing is written and nothing can be claimed
+   into. Once the mapping is written, the write and the client's startedAt
+   transaction (_saveTestStart, _saveSurveyStart) go through. The client checks the mapping before offering a
    test or survey and says so when it cannot (ensureOwnMapping / recordBlocked,
    tests/record-mapping-guard.test.js, tests-e2e/record-blocked-notice.spec.js). */
 for (const [tree, baseOf] of TREES) {
-  test(`rules: ${tree} — with no clientMapping the startedAt transaction is refused; with it, it commits`, async ({ browser }) => {
+  test(`rules: ${tree} — with no clientMapping nothing is written under tests or survey; with it, the write and the startedAt transaction go through`, async ({ browser }) => {
     test.setTimeout(120_000);
     const id = uniq("nomap-");
     const base = baseOf(id);
@@ -277,10 +279,28 @@ for (const [tree, baseOf] of TREES) {
     }), "no pool row without a mapping").not.toBe("ALLOWED");
     expect(await dbReadAsOwner(`${base}/clientMapping/${cid}`), "set-up: no mapping").toBeNull();
 
-    /* The asymmetry: a plain write is accepted, the read the transaction needs is not. */
+    /* With no mapping nothing is written: survey, pre-test or post-test. */
     expect(await tryWrite(p.page, `${R1}/survey/${cid}`, { startedAt: Date.now() }),
-      "a plain write with no mapping is accepted").toBe("ALLOWED");
-    expectDenied(await tryRead(p.page, `${R1}/survey/${cid}`), "…but the participant cannot read it back");
+      "a survey write with no mapping").not.toBe("ALLOWED");
+    expect(await tryWrite(p.page, `${R1}/tests/${cid}/pre`, { startedAt: Date.now() }),
+      "a pre-test write with no mapping").not.toBe("ALLOWED");
+    expect(await tryWrite(p.page, `${R1}/tests/${cid}/post`, { startedAt: Date.now() }),
+      "a post-test write with no mapping").not.toBe("ALLOWED");
+    expect(await dbReadAsOwner(`${R1}/survey/${cid}`), "nothing landed").toBeNull();
+    expectDenied(await tryRead(p.page, `${R1}/survey/${cid}`), "nor can the participant read there");
+    /* So there is nothing for another member to claim into: one who binds
+       that id to their own account finds no answers under it. */
+    const other = await someone(browser);
+    expect(await join(other.page, base, other.uid)).toBe("ALLOWED");
+    const spare = "cnomapspare" + Date.now().toString(36);
+    expect(await tryWrite(p.page, `${R1}/tests/${spare}/pre`, { startedAt: Date.now() }),
+      "the same under a second unmapped id").not.toBe("ALLOWED");
+    expect(await tryWrite(other.page, `${base}/clientMapping/${spare}`, other.uid),
+      "another member may bind an id nobody holds").toBe("ALLOWED");
+    const claimed = await tryRead(other.page, `${R1}/tests/${spare}`);
+    expect(claimed.verdict, "the claimer may look under the id").toBe("ALLOWED");
+    expect(claimed.value, "and finds nothing: no answers were ever stored there").toBeNull();
+    await other.ctx.close();
     const refused = await tryTx(p.page, `${R1}/tests/${cid}/pre/startedAt`);
     expect(refused, "the startedAt transaction is refused without a mapping").not.toBe("COMMITTED");
     expect(String(refused)).toMatch(/permission_denied|denied/i);
@@ -290,6 +310,8 @@ for (const [tree, baseOf] of TREES) {
     expect(await tryWrite(p.page, `${base}/clientMapping/${cid}`, p.uid)).toBe("ALLOWED");
     expect(await tryTx(p.page, `${R1}/tests/${cid}/pre/startedAt`)).toBe("COMMITTED");
     expect(typeof (await dbReadAsOwner(`${R1}/tests/${cid}/pre/startedAt`))).toBe("number");
+    expect(await tryWrite(p.page, `${R1}/survey/${cid}`, { startedAt: Date.now() }),
+      "with the mapping the survey write is accepted").toBe("ALLOWED");
     expect((await tryRead(p.page, `${R1}/survey/${cid}`)).verdict, "and the survey reads back").toBe("ALLOWED");
 
     await p.ctx.close();
@@ -508,6 +530,56 @@ test("the real client: a tab whose id has an unbound legacy row joins under a fr
   const pool = (await dbReadAsOwner(`${base}/pool`)) || {};
   expect(Object.keys(pool).sort(), "two rows: the legacy one and the new one").toEqual([cid, legacy].sort());
   expect(Object.values(pool).map((r) => r.name)).toEqual(["Aiko Legacy", "Aiko Legacy"]);
+  await expect(tab.locator("#waiting .record-blocked"), "no refusal notice").toHaveCount(0);
+  await ctx.close();
+});
+
+/* Review of #508 after the merge with main. Once the ops script has LOCKED
+   that legacy id, its mapping exists with a value no account can equal. The
+   join used to keep the id (a mapping that is not mine), the waiting-list
+   write was refused, and the participant was told the page is linked to
+   another sign-in. Now the join takes a fresh id here too. */
+test("the real client: a tab whose id has been LOCKED joins under a fresh id, with no refusal notice", async ({ page, browser }) => {
+  test.setTimeout(180_000);
+  page.on("dialog", (d) => { try { d.accept(); } catch (_) {} });
+  await page.goto("/");
+  await page.locator("#splash-go-create").click();
+  await page.locator("#splash-create-name").fill("Emu Fac");
+  await page.locator("#splash-create-label").fill("locked-row");
+  await page.locator("#splash-create-pass").fill("emu-pw-long-enough");
+  await page.locator("#splash-create-submit").click();
+  const codeNode = page.locator("#splash-shown-code");
+  await expect(codeNode).toHaveText(/^[A-Z0-9]{3}-[A-Z0-9]{3}$/i, { timeout: 20_000 });
+  const code = (await codeNode.textContent()).trim();
+  const base = "sessions/" + code.toLowerCase();
+
+  const legacy = "clockedtab" + Date.now().toString(36);
+  await ownerPut(`${base}/pool/${legacy}`, { name: "Aiko Locked", university: "Caen", year: 4, english: "B2", at: Date.now() });
+  await ownerPut(`${base}/clientMapping/${legacy}`, LOCKED_CLIENT_MAPPING);
+
+  const ctx = await browser.newContext();
+  const tab = await ctx.newPage();
+  await useEmulator(tab);
+  await tab.addInitScript((cid) => { try { sessionStorage.setItem("canamed_client", cid); } catch (_) {} }, legacy);
+  tab.on("dialog", (d) => { try { d.accept(); } catch (_) {} });
+  await tab.goto("/");
+  await tab.locator("#splash-code").fill(code);
+  await tab.locator("#splash-enter").click();
+  await expect(tab.locator("#name-input")).toBeVisible({ timeout: 15_000 });
+  await tab.locator("#name-input").fill("Aiko Locked");          // the same name: ownClientId() keeps the id
+  const uni = await tab.locator("#uni-input option:not([disabled])").first().getAttribute("value");
+  await tab.locator("#uni-input").selectOption(uni);
+  await tab.locator("#consent-workshop").check();
+  await expect(tab.locator("#join-btn")).toBeEnabled({ timeout: 10_000 });
+  await tab.locator("#join-btn").click();
+  await expect(tab.locator("#waiting")).toBeVisible({ timeout: 15_000 });
+
+  const uid = await tab.evaluate(() => firebase.auth().currentUser.uid);
+  await expect.poll(() => tab.evaluate(() => sessionStorage.getItem("canamed_client")), "the tab took a fresh id").not.toBe(legacy);
+  const cid = await tab.evaluate(() => sessionStorage.getItem("canamed_client"));
+  await expect.poll(() => dbReadAsOwner(`${base}/clientMapping/${cid}`), "the fresh id is bound to the participant").toBe(uid);
+  await expect.poll(async () => ((await dbReadAsOwner(`${base}/pool/${cid}`)) || {}).name, "and has the waiting-list row").toBe("Aiko Locked");
+  expect(await dbReadAsOwner(`${base}/clientMapping/${legacy}`), "the lock is untouched").toBe(LOCKED_CLIENT_MAPPING);
   await expect(tab.locator("#waiting .record-blocked"), "no refusal notice").toHaveCount(0);
   await ctx.close();
 });

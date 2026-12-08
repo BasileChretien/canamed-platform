@@ -323,12 +323,17 @@ test("that client id is bound to the account before the participant can reach a 
      facilitator's join — tested by running it, below). Since 2026-12 the
      binding has a second such place, for a participant whose id already has a
      waiting-list row and no binding: it takes a fresh id and binds it at once
-     (tests/record-mapping-guard.test.js). */
-  assert.strictEqual(count(code(SCRIPT), /\bclientId = mintClientId\(\)/g), 4,
+     (tests/record-mapping-guard.test.js). And a third, for a participant
+     whose id the ops script has LOCKED: on the join path it takes a fresh id
+     and binds it at once, the same way. */
+  assert.strictEqual(count(code(SCRIPT), /\bclientId = mintClientId\(\)/g), 5,
     "clientId is assigned somewhere new: is it bound before an entry is written under it?");
   assert.match(code(bodyOf(SCRIPT, "claimClientMapping")),
     /clientId = mintClientId\(\);\s*return claimClientMapping\(1\);/,
     "the participant's fresh id must be bound at once");
+  assert.match(code(bodyOf(SCRIPT, "claimClientMapping")),
+    /if \(!fresh && joining && typeof snap\.val\(\) === "string" && snap\.val\(\)\.length > 128\) \{\s*clientId = mintClientId\(\);\s*return claimClientMapping\(1\);/,
+    "a locked id on the join path must be replaced by a fresh one, bound at once");
   assert.match(code(bodyOf(SCRIPT, "ownClientId")), /clientId = mintClientId\(\)/);
   assert.match(code(bodyOf(SCRIPT, "claimClientMapping")),
     /if \(!fresh \|\| snap\.val\(\) === currentUser\.uid\) return;\s*clientId = mintClientId\(\);\s*return again\(\);/,

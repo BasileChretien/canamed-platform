@@ -3625,6 +3625,14 @@ function claimClientMapping(fresh, joining) {
     const ref = db.ref(sPath("clientMapping/" + clientId));
     return ref.once("value").then(snap => {
       if (snap.exists()) {
+        /* JOIN PATH ONLY: an id the ops script LOCKED (an older shell's
+           unbound row; the reserved value is longer than any uid, see
+           scripts/lib/locked-mapping.js) can never be this account's either.
+           Same way out as freshIfRowed: a fresh id, and the join goes on. */
+        if (!fresh && joining && typeof snap.val() === "string" && snap.val().length > 128) {
+          clientId = mintClientId();
+          return claimClientMapping(1);
+        }
         if (!fresh || snap.val() === currentUser.uid) return;
         clientId = mintClientId();
         return again();
@@ -3972,7 +3980,10 @@ function _testRef(which) {
 function ensureOwnMapping(tries) {
   if (MODE !== "shared" || !db || !currentUser || !currentUser.uid || !sessionNum || !clientId) return Promise.resolve("ok");
   return db.ref(sPath("clientMapping/" + clientId)).once("value")
-    .then(s => s.val() == null ? "missing" : s.val() === currentUser.uid ? "ok" : "taken", () => "missing")
+    /* A LOCKED id (reserved value, longer than any uid) is nobody's sign-in:
+       "rowed", whose notice says the page could not be linked to you. */
+    .then(s => s.val() == null ? "missing" : s.val() === currentUser.uid ? "ok"
+      : typeof s.val() === "string" && s.val().length > 128 ? "rowed" : "taken", () => "missing")
     .then(st => st !== "missing" ? st : tries <= 0
       ? db.ref(sPath("pool/" + clientId)).once("value").then(p => (p.val() == null ? st : "rowed"), () => st)
       : claimClientMapping().then(() => new Promise(r => setTimeout(r, 600))).then(() => ensureOwnMapping(tries - 1)));
