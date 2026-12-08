@@ -359,3 +359,16 @@ test("\"rowed\" gets the reload-and-join-again notice", () => {
   assert.match(body, /could not be linked to you/);
   assert.match(fnSource("writeOwnPoolRow"), /st === "taken" \|\| st === "rowed" \? st : ""/);
 });
+
+/* Second review of #508's merged head. Mid-session the id never changes, so a
+   locked id still ends in the notice; but it is nobody's sign-in, and the
+   notice must not say the page is linked to another one. */
+test("ensureOwnMapping: a LOCKED id is 'rowed' (could not be linked to you), another account's is 'taken'", async () => {
+  const locked = await guard({ mapped: LOCKED_CLIENT_MAPPING });
+  assert.strictEqual(locked.ok, "rowed");
+  assert.strictEqual(locked.claims, 0, "nothing to claim again: the mapping exists");
+  assert.strictEqual((await guard({ mapped: "uOTHER" })).ok, "taken");
+  assert.strictEqual((await guard({ mapped: "x".repeat(128) })).ok, "taken", "128 characters is still a uid");
+  assert.strictEqual((await guard({ mapped: "u1" })).ok, "ok");
+  assert.match(fnSource("recordBlocked"), /why === "rowed"\s*\? "This page could not be linked to you/);
+});

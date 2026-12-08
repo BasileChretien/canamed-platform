@@ -297,8 +297,9 @@ for (const [tree, baseOf] of TREES) {
       "the same under a second unmapped id").not.toBe("ALLOWED");
     expect(await tryWrite(other.page, `${base}/clientMapping/${spare}`, other.uid),
       "another member may bind an id nobody holds").toBe("ALLOWED");
-    expect((await tryRead(other.page, `${R1}/tests/${spare}`)).value ?? null,
-      "and reads nothing under it: no answers were ever stored there").toBeNull();
+    const claimed = await tryRead(other.page, `${R1}/tests/${spare}`);
+    expect(claimed.verdict, "the claimer may look under the id").toBe("ALLOWED");
+    expect(claimed.value, "and finds nothing: no answers were ever stored there").toBeNull();
     await other.ctx.close();
     const refused = await tryTx(p.page, `${R1}/tests/${cid}/pre/startedAt`);
     expect(refused, "the startedAt transaction is refused without a mapping").not.toBe("COMMITTED");
