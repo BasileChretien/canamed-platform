@@ -343,3 +343,23 @@ test("RESTORE: `answered` names the ids used on the operator's word, and only th
     [typedRec({ clientIds: ["cOrphan", "cNowhere"] })], { typedIds: { theirs: ["cOrphan", "cNowhere"] } });
   assert.deepStrictEqual(applied[0].answered, [{ kind: "clientId", id: "cOrphan" }]);
 });
+
+/* Second review round. A purged code that is a session again, with the person
+   in it, gets its record from the live half (mark read from the proofs): it
+   does not count against the flag. And the hint does not send the operator
+   into the refusal. */
+test("PURGED sessions: a code that is live again does not count against --was-facilitator; the hint names --session when there are several", () => {
+  const t = purged();
+  t.purgedSessions["GONE-2"] = ago(39);
+  t.withdrawals["GONE-2"] = { uF: { research: false, erasure: true, at: ago(44) } };
+  t.users.uF.history["GONE-2"] = { code: "GONE-2", joinedAt: ago(79) };
+  const hint = runOpsScript("erase-participant.js", { tree: t, now: NOW, args: ["--uid", "uF"], env: {} });
+  assert.match(hint.out, /CO-FACILITATED a session above, run again for that session alone \(--session <its key>\) with --was-facilitator/);
+
+  t.sessions = { "GONE-1": facilitated() };                 // the code is a session again, uF in it, no proof
+  const r = runOpsScript("erase-participant.js", { tree: t, now: NOW,
+    args: ["--uid", "uF", "--research-copy-checked", "--was-facilitator"], env: { ERASE_CONFIRM: "1" } });
+  assert.strictEqual(r.code, 0, r.out);
+  const marks = Object.fromEntries(records(r.tree).map((x) => [x.locationKey, x.facilitator === true]));
+  assert.deepStrictEqual(marks, { "GONE-1": false, "GONE-2": true });
+});

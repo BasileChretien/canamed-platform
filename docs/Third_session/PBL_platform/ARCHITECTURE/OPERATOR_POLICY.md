@@ -225,6 +225,8 @@ archive file, then answer each id: `--typed-id-theirs <id>` withholds them,
 nothing written) while one is unanswered in a session it would restore. An
 answer is for one session: if it settles the same id in several sessions of
 the run, the live run refuses and asks for one session at a time (`--session`).
+That is what you get after an erasure that answered several purged sessions in
+one run with a typed id: the id is in each of their records.
 
 A record marked `facilitator` is for an account that co-facilitated the
 session: the restore keeps the deleted-answer records under that account's

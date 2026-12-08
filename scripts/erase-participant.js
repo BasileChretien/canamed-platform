@@ -623,7 +623,9 @@ function printPurgedPlan(closable, wasFacilitator) {
               "and that session's row is removed from their history. Nothing is " +
               "deleted from the session itself — the purge already removed it, " +
               "for everyone.");
-  console.log("  If this person CO-FACILITATED a session above, add --was-facilitator: " +
+  console.log("  If this person CO-FACILITATED a session above, " +
+              (closable.length > 1 ? "run again for that session alone (--session <its key>) with " : "add ") +
+              "--was-facilitator: " +
               "the facilitator proofs went with the session, and a restore otherwise " +
               "withholds the deleted-answer records under their id, which may hold a " +
               "student's words. " +
@@ -951,10 +953,15 @@ async function main() {
   printCidUnchecked();
   printNotActedOn(gone, liveNothing, backfilled);
 
-  if (args.wasFacilitator && gone.closable.length > 1) {
+  /* The purged sessions the flag would be written for: not one whose code is
+     a session again with this person in it, whose record the live half writes
+     with the mark read from the proofs. */
+  const liveKeys = new Set((live ? live.suppressed : []).map((s) => s.locationKey));
+  const flagged = gone.closable.filter((g) => !liveKeys.has(g.locationKey));
+  if (args.wasFacilitator && flagged.length > 1) {
     /* One switch, and it would be written on every record of the run: a
        false mark makes a restore keep the person's own withdrawn answers. */
-    console.error(`REFUSED: --was-facilitator was given and this run would answer ${gone.closable.length} ` +
+    console.error(`REFUSED: --was-facilitator was given and this run would answer ${flagged.length} ` +
                   "purged sessions. The mark is a statement about ONE session: run again with " +
                   "--session <locationKey> for each, and give the flag only where it is true.");
     console.error("Nothing was written.");
