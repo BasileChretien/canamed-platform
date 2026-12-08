@@ -212,7 +212,23 @@ only printed and may say what you like.)
 
 `scripts/restore-sessions.js` applies the list before writing, and refuses to
 run if it cannot read it. Restore is likewise dry-run by default
-(`RESTORE_CONFIRM=1` to write). It writes each consent record back to its
+(`RESTORE_CONFIRM=1` to write).
+
+**A typed id nothing can check.** A record written after its session was
+purged carries the client or stable id you typed beside `--uid`. Where the
+snapshot binds such an id to nobody and it holds data, it is either the erased
+person's (a join that never got its binding) or a mistyped id on someone
+else's row, and the snapshot cannot tell which. The dry run prints
+`NEEDS YOUR WORD` with the id and every path under it. Read those paths in the
+archive file, then answer each id: `--typed-id-theirs <id>` withholds them,
+`--typed-id-not-theirs <id>` restores them. The live run refuses (exit 5,
+nothing written) while one is unanswered in a session it would restore.
+
+A record marked `facilitator` is for an account that co-facilitated the
+session: the restore keeps the deleted-answer records under that account's
+id, as the erasure did, because they may hold a student's words.
+
+The restore writes each consent record back to its
 private node (`consents/…`), never into the pool row the whole session reads,
 and gives an erased participant none. It writes a record only for a participant
 the snapshot holds (a pool row in the restored session): from their archived
@@ -300,7 +316,16 @@ the flag asserts — the record shows only that you said so.
 The record reaches what the session's own tables join to the account. If the
 participant had a browser that dropped out mid-join, its row is joined to
 nothing; if you know that browser's id, add `--client-id <id>` and it goes into
-the record too.
+the record too. Nothing can check that id here, since the session is gone. A
+restore checks it against the snapshot: an id the snapshot binds to another
+account is left out, and one it binds to nobody is listed with what it holds
+and waits for your answer (below, "A typed id nothing can check").
+
+If the person **co-facilitated** that session, add `--was-facilitator`. The
+facilitator proofs went with the session, and without the mark a restore
+withholds the deleted-answer records under their id, which may hold a
+student's words. For a session still in the database the tool reads the proofs
+itself and writes the mark; the flag changes nothing there.
 
 **Exit code 3 means the tool found a request it could not act on.** It says
 which of these it is:

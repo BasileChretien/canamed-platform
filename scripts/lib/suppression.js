@@ -120,8 +120,18 @@ function describeReasons() {
  * @param {boolean} [args.researchCopyChecked] with `sessionPurged`: the
  *   operator stated that the participant is not in the research copy. The
  *   record cannot show that it is true, only that it was said.
+ * @param {boolean} [args.facilitator] the erased account held a facilitator
+ *   proof for this session when the record was written (read from the
+ *   database for a live session; the operator's word, --was-facilitator, for
+ *   a purged one). A snapshot holds the session's creator and nothing about a
+ *   co-facilitator, so without this a restore reads a co-facilitator as a
+ *   participant and withholds the deleted-answer records under their id,
+ *   which may hold a student's words (lib/erasure.js, DELETED_ANSWER_REASON).
+ *   A yes or nothing, about the account the record already names: no new
+ *   identifier.
  */
-function buildRecord({ locationKey, identity, at, reason, requestAt, sessionPurged, researchCopyChecked }) {
+function buildRecord({ locationKey, identity, at, reason, requestAt, sessionPurged, researchCopyChecked,
+                       facilitator }) {
   if (!locationKey) throw new Error("suppression record needs a locationKey");
   if (!at) throw new Error("suppression record needs an explicit `at`");
   /* WHICH REQUEST THIS ANSWERS: the `at` of the withdrawal record it was
@@ -180,6 +190,7 @@ function buildRecord({ locationKey, identity, at, reason, requestAt, sessionPurg
     record.sessionPurged = true;
     if (researchCopyChecked) record.researchCopyChecked = true;
   }
+  if (facilitator === true && record.uid) record.facilitator = true;
   return record;
 }
 
@@ -193,12 +204,23 @@ function buildRecord({ locationKey, identity, at, reason, requestAt, sessionPurg
  * @returns {{payload: object, applied: object[], skipped: object[]}}
  *   `applied` records what each suppression actually removed, so a restore can
  *   report it rather than assert it. Its `notUsed` lists the ids of a
- *   purged-session record that this snapshot binds to another account. `skipped` are records whose session is not
+ *   purged-session record that this snapshot binds to another account, or
+ *   that the operator said are not the erased person's. Its `undecided` lists
+ *   the ids of such a record that this snapshot binds to NOBODY and that hold
+ *   data here, with the paths: nothing can check whose they are, so they are
+ *   left out until `opts.typedIds` says (the restore refuses to write before
+ *   that). `skipped` are records whose session is not
  *   in this snapshot — expected and harmless (a snapshot predating the session,
  *   or a different location), reported so a run that suppressed NOTHING is
  *   visibly different from one that had nothing to suppress.
+ * @param {{typedIds?: {theirs?: string[], notTheirs?: string[]}}} [opts] the
+ *   operator's word on typed ids of purged-session records that the snapshot
+ *   binds to nobody: `theirs` are used, `notTheirs` are left out.
  */
-function applySuppression(payload, records) {
+function applySuppression(payload, records, opts) {
+  const typed = (opts && opts.typedIds) || {};
+  const saidTheirs = new Set(typed.theirs || []);
+  const saidNotTheirs = new Set(typed.notTheirs || []);
   const src = payload && typeof payload === "object" ? payload : {};
   const out = JSON.parse(JSON.stringify(src));
   const sessions = out.sessions && typeof out.sessions === "object" ? out.sessions : {};
@@ -232,17 +254,33 @@ function applySuppression(payload, records) {
        waiting-list row declares, which is its writer's word; the row is then
        restored and said, as an ambiguous entry is kept and said by a live
        erasure, and it may be the erased person's.
-       WHAT THIS DOES NOT CATCH: an id the snapshot binds to nobody is used.
-       That is the case typed ids exist for (a row left by a join that never
-       got its binding), and a mistyped id landing on someone else's such row
-       strips it, as before. Ids in any other record were resolved inside the
-       session when it was written, and are used as they are. */
+       AN ID THE SNAPSHOT BINDS TO NOBODY is the case typed ids exist for (a
+       row left by a join that never got its binding), and it is also what a
+       mistyped or mis-pasted id landing on someone else's such row looks
+       like. Nothing in the snapshot tells the two apart, so a person does:
+       while the id holds data here and `opts.typedIds` does not name it, it
+       is left out and listed with its paths (`undecided`), and the restore
+       refuses to write. Said theirs, it is used; said not theirs, it is left
+       out (`notUsed`, `decided`). An id that holds nothing here needs no
+       word. Ids in any other record were resolved inside the session when it
+       was written, and are used as they are. */
     const notUsed = [];
+    const undecided = [];
     const mine = (flag, id) => {
       if (rec.sessionPurged !== true) return true;
       const accounts = seedAccounts(sessions[key], { [flag]: id });
       const account = accounts[flag];
-      if (account === null || account === rec.uid) return true;
+      if (account !== null && account === rec.uid) return true;
+      if (account === null) {
+        if (saidTheirs.has(id)) return true;
+        const alone = { uid: null, clientIds: flag === "clientId" ? [id] : [],
+                        stableIds: flag === "stableId" ? [id] : [] };
+        const paths = planSessionErasure(sessions[key], alone).deletes;
+        if (!paths.length) return true;
+        if (saidNotTheirs.has(id)) notUsed.push({ kind: flag, id, claimed: false, decided: true });
+        else undecided.push({ kind: flag, id, paths });
+        return false;
+      }
       const entry = { kind: flag, id, claimed: flag === "clientId" && accounts.claimed };
       /* No uid in the record: nothing says the bound account is NOT the
          erased person's. Said differently by the restore. */
@@ -272,7 +310,9 @@ function applySuppression(payload, records) {
       clientIds: [...merged.clientIds].sort(),
       stableIds: [...merged.stableIds].sort(),
     };
-    const plan = planSessionErasure(sessions[key], identity);
+    /* A co-facilitator is known only from the record (buildRecord). */
+    const plan = planSessionErasure(sessions[key], identity,
+      { facilitatorUids: rec.facilitator === true && identity.uid ? [identity.uid] : [] });
     sessions[key] = applyPlan(sessions[key], plan);
     applied.push({
       locationKey: key,
@@ -281,6 +321,7 @@ function applySuppression(payload, records) {
       paths: plan.deletes,
       ambiguous: plan.ambiguous,
       notUsed,
+      undecided,
     });
   }
 
