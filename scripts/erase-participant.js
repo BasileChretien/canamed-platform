@@ -120,6 +120,12 @@
  *   # a session that has been purged — always --uid; the dry run names the flag
  *   ERASE_CONFIRM=1 node scripts/erase-participant.js --uid <uid> \
  *       --session <locationKey> --research-copy-checked --reason art17
+ *   # add --was-facilitator if the person co-facilitated that purged session:
+ *   # the proofs went with it, and a restore otherwise withholds the
+ *   # deleted-answer records under their id, which may hold a student's words.
+ *   # For a session still in the database the tool reads this itself.
+ *   # It is a statement about ONE session: refused when the run would answer
+ *   # more than one purged session (name one with --session).
  *
  *   # --reason is one of: erasure-request (default), art17, art7-3, appi35,
  *   # controller. It is stored in a ledger that is never deleted, so it is
@@ -171,7 +177,8 @@ const VALUE_FLAGS = {
   "--uid": "uid", "--client-id": "clientId", "--stable-id": "stableId",
   "--session": "session", "--reason": "reason",
 };
-const SWITCHES = { "--research-copy-checked": "researchCopyChecked", "--dismiss": "dismiss" };
+const SWITCHES = { "--research-copy-checked": "researchCopyChecked", "--dismiss": "dismiss",
+                   "--was-facilitator": "wasFacilitator" };
 
 /* An argument this does not recognise STOPS the run. It used to be skipped —
    so `--sesion <key>` ran as `--uid` alone, which means every session the
@@ -180,7 +187,7 @@ const SWITCHES = { "--research-copy-checked": "researchCopyChecked", "--dismiss"
 function parseArgs(argv) {
   const out = {
     uid: null, clientId: null, stableId: null, session: null, reason: null,
-    researchCopyChecked: false, dismiss: false, problems: [],
+    researchCopyChecked: false, dismiss: false, wasFacilitator: false, problems: [],
   };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
@@ -264,8 +271,9 @@ async function planLive(db, locations, args) {
     if (args.session && loc.key !== args.session) continue;
     const identity = resolveIdentity(loc.data, args);
     const resolved = !!(identity.uid || identity.clientIds.length || identity.stableIds.length);
+    const proofHolders = resolved ? await facilitatorUids(db, loc) : [];
     const plan = resolved
-      ? planSessionErasure(loc.data, identity, { facilitatorUids: await facilitatorUids(db, loc) })
+      ? planSessionErasure(loc.data, identity, { facilitatorUids: proofHolders })
       : { deletes: [], ambiguous: [] };
     const found = plan.deletes.length > 0 || plan.ambiguous.length > 0;
     const leftover = await planLeftover(db, loc, args, identity);
@@ -282,7 +290,10 @@ async function planLive(db, locations, args) {
     allAmbiguous.push(...plan.ambiguous.map((a) => ({ ...a, session: loc.key })));
     report.push({ session: loc.key, identity, count: plan.deletes.length });
     if (!identityForRecord && identity.uid) identityForRecord = identity;
-    suppressed.push({ locationKey: loc.key, identity });
+    /* Carried into the record: a snapshot does not hold the proofs, so a
+       restore knows a co-facilitator only from there (buildRecord). */
+    suppressed.push({ locationKey: loc.key, identity,
+                      facilitator: !!identity.uid && proofHolders.includes(identity.uid) });
   }
   if (!suppressed.length && !leftovers.length) return { live: null, refusedLeftovers };
 
@@ -598,7 +609,7 @@ function printRefusedLeftovers(refused) {
   }
 }
 
-function printPurgedPlan(closable) {
+function printPurgedPlan(closable, wasFacilitator) {
   console.log(`PURGED SESSIONS — ${closable.length} request(s) for a session that has ` +
               "been purged:");
   for (const g of closable) {
@@ -612,6 +623,13 @@ function printPurgedPlan(closable) {
               "and that session's row is removed from their history. Nothing is " +
               "deleted from the session itself — the purge already removed it, " +
               "for everyone.");
+  console.log("  If this person CO-FACILITATED a session above, " +
+              (closable.length > 1 ? "run again for that session alone (--session <its key>) with " : "add ") +
+              "--was-facilitator: " +
+              "the facilitator proofs went with the session, and a restore otherwise " +
+              "withholds the deleted-answer records under their id, which may hold a " +
+              "student's words. " +
+              (wasFacilitator ? "Given: the record(s) will say so." : "Not given."));
   console.log("");
   console.log("NOT REACHED BY THIS TOOL — yours to do, and to tell the requester:");
   console.log("  - the research dataset, and the pseudonymised exports already " +
@@ -922,7 +940,7 @@ async function main() {
     console.log("");
   }
   if (live) printLivePlan(live);
-  if (gone.closable.length) printPurgedPlan(gone.closable);
+  if (gone.closable.length) printPurgedPlan(gone.closable, args.wasFacilitator);
   /* A run that only answers a request for a purged session has no live plan
      to carry the reports: named here, so every run that acts on an account
      says which of its reports stay. */
@@ -935,6 +953,20 @@ async function main() {
   printCidUnchecked();
   printNotActedOn(gone, liveNothing, backfilled);
 
+  /* The purged sessions the flag would be written for: not one whose code is
+     a session again with this person in it, whose record the live half writes
+     with the mark read from the proofs. */
+  const liveKeys = new Set((live ? live.suppressed : []).map((s) => s.locationKey));
+  const flagged = gone.closable.filter((g) => !liveKeys.has(g.locationKey));
+  if (args.wasFacilitator && flagged.length > 1) {
+    /* One switch, and it would be written on every record of the run: a
+       false mark makes a restore keep the person's own withdrawn answers. */
+    console.error(`REFUSED: --was-facilitator was given and this run would answer ${flagged.length} ` +
+                  "purged sessions. The mark is a statement about ONE session: run again with " +
+                  "--session <locationKey> for each, and give the flag only where it is true.");
+    console.error("Nothing was written.");
+    return EXIT_REFUSED;
+  }
   if (!CONFIRM) {
     console.log("DRY RUN — nothing was written. Re-run with ERASE_CONFIRM=1" +
                 (gone.closable.length ? " and --research-copy-checked" : "") + " to apply.");
@@ -963,6 +995,7 @@ async function main() {
     records.push(buildRecord({
       locationKey: s.locationKey, identity: s.identity, at, reason,
       requestAt: await requestStamp(db, loc, s.identity.uid),
+      facilitator: s.facilitator,
     }));
   }
   const erasedLive = new Set(records.map((r) => r.locationKey));
@@ -988,6 +1021,8 @@ async function main() {
       locationKey: g.locationKey, identity: purgedIdentity, at, reason,
       requestAt: g.requestAt === null ? 0 : g.requestAt,
       sessionPurged: true, researchCopyChecked: true,
+      /* The proofs went with the session: only the operator can say. */
+      facilitator: args.wasFacilitator,
     }));
     /* The history is keyed by the bare code in both trees. Skipped when the
        live half is already deleting users/<uid> whole: a multi-path update may
