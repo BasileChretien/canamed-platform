@@ -198,3 +198,22 @@ test("erasure: a deleted-answer record under a locked id is nobody's that can be
     /not bound to the account being erased/);
   assert.ok(byId.deletes.includes("pool/cL"));
 });
+
+/* #520: a typed id of a purged-session record that the snapshot binds to
+   nobody waits for the operator's word. A LOCKED id is such an id: it must
+   not be read as "bound to a different account" and restored without asking. */
+test("restore: a typed id that is locked in the snapshot is asked about, not taken for another account's", () => {
+  const { applySuppression } = require("../scripts/lib/suppression");
+  const payload = { sessions: { "GONE-1": {
+    clientMapping: { cL: LOCKED_CLIENT_MAPPING, cA: "uA" },
+    pool: { cL: { name: "Left mid-join" }, cA: { name: "Ann" } },
+  } } };
+  const rec = { locationKey: "GONE-1", uid: "uA", clientIds: ["cL"], stableIds: [], at: "t",
+                reason: "erasure request", requestAt: 0, sessionPurged: true };
+  const asked = applySuppression(payload, [rec]).applied[0];
+  assert.deepStrictEqual(asked.notUsed, []);
+  assert.deepStrictEqual(asked.undecided.map((u) => u.id), ["cL"]);
+  assert.ok(asked.undecided[0].paths.includes("pool/cL"));
+  const used = applySuppression(payload, [rec], { typedIds: { theirs: ["cL"] } });
+  assert.deepStrictEqual(Object.keys(used.payload.sessions["GONE-1"].pool), []);
+});
