@@ -658,7 +658,8 @@ test("refused by the node (rules older than it): into the pool row, as before â€
 
 test("the join calls it once, after the pool row; poolRow() adds the record only on the fallback", () => {
   const wire = extractFn(SCRIPT, "_joinParticipantWireUp");
-  assert.match(wire, /refMyPool\.set\(poolRow\(resumeRoom\)\);\n\s*writeConsentRecord\(\);/);
+  // the pool row goes through writeOwnPoolRow() since #507 (tests/record-mapping-guard.test.js)
+  assert.match(wire, /writeOwnPoolRow\(resumeRoom\);\r?\n\s*writeConsentRecord\(\);/);
   assert.strictEqual(wire.split("writeConsentRecord()").length - 1, 1);
   assert.match(SCRIPT, /\nlet consentInPool = "";[^\n]*\n/);
   assert.match(extractFn(SCRIPT, "poolRow"), /if \(consentInPool === sessionNum\) row\.consent = myConsent;/);

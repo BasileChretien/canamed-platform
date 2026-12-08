@@ -11,7 +11,8 @@
  *   2. renderLeaderboard() read allRooms directly, so when that cross-room read
  *      was empty/lagging the student saw nothing — not even their own team.
  *
- * Fix: the subscription now logs + re-subscribes on error, and
+ * Fix: the subscription now logs + re-subscribes on error (since 2026-12, per
+ * room field: watchLeaderboard, tests/participant-reads-narrow.test.js), and
  * renderLeaderboard() seeds the student's own room from the local roomScore.
  * Static source-contract test (mirrors the other structural guards).
  */
@@ -37,22 +38,21 @@ function fnBody(name) {
   return SCRIPT.slice(at);
 }
 
-test("the all-rooms leaderboard subscription has an error callback (no silent swallow)", () => {
-  // The .on("value", success, ERROR) third argument must be present so a denied
-  // read is logged + retried instead of leaving the board blank forever.
-  // The initial subscription AND the retry must pass the same named error
-  // handler (3-arg .on), so a denied/raced read is never swallowed — including
-  // on the retry.
-  assert.match(SCRIPT, /refLeaderboard\.on\("value",\s*_onLb,\s*_onLbErr\)/,
+test("the leaderboard subscriptions have an error callback (no silent swallow)", () => {
+  // The all-rooms read became per-room field reads (watchLeaderboard; see
+  // tests/participant-reads-narrow.test.js). The contract is unchanged: every
+  // .on("value") passes the named error handler, the one retry passes it too,
+  // and the failure is logged.
+  const body = fnBody("watchLeaderboard");
+  assert.match(body, /ref\.on\("value",\s*cb,\s*onErr\)/,
     "the subscription must pass the named error callback (3-arg .on)");
-  assert.match(SCRIPT, /var _onLbErr = function/,
-    "the error handler must be a named function so the retry can reuse it");
-  // The retry inside the error handler must ALSO pass _onLbErr.
-  assert.match(SCRIPT, /setTimeout\([\s\S]{0,200}?refLeaderboard\.on\("value",\s*_onLb,\s*_onLbErr\)/,
+  assert.match(body, /const onErr = err =>/,
+    "the error handler must be named so the retry can reuse it");
+  assert.match(body, /setTimeout\([\s\S]{0,200}?ref\.on\("value",\s*cb,\s*onErr\)/,
     "the retry re-subscribe must also pass the error callback (no silent second failure)");
-  assert.match(SCRIPT, /\[leaderboard\][^\n]*read failed/,
-    "the error handler must log the failed all-rooms read");
-  assert.match(SCRIPT, /_lbResubscribed/,
+  assert.match(body, /\[leaderboard\][^\n]*read failed/,
+    "the error handler must log the failed read");
+  assert.match(body, /retried = true/,
     "the subscription must re-subscribe once after an error (membership-race self-heal)");
 });
 

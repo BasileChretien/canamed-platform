@@ -2678,7 +2678,7 @@ let refPool = null, refMyPool = null, refStarted = null, refRoomCount = null,
 let refStage = null, refRevealed = null, refPresence = null, refTyping = null,
     refAnswers = { moduleA: null, moduleB: null, moduleBranched: null }, refCallForHelp = null, refRooms = null,
     refHypotheses = null,
-    refScore = null, refTeamName = null, refLeaderboard = null, onLeaderboard = null, refVotes = null,
+    refScore = null, refTeamName = null, lbSubs = [], lbTimer = 0, lbSeen = new Set(), refVotes = null,
     refObservers = null, refAnswerReplies = null, refPoll = null, refCertIds = null,
     refRoleChoices = null,
     refReplayRound = null, refRoleAssign = null,
@@ -3603,11 +3603,23 @@ function claimMembership(roleStr) {
  * read the binding as who owns a $clientId slot and who wrote an entry's
  * `cid`. Best-effort + idempotent. `fresh` (a facilitator, who looks again
  * that many times): an id somebody else holds is replaced by a new one. */
-function claimClientMapping(fresh) {
+function claimClientMapping(fresh, joining) {
   if (!db || !currentUser || !currentUser.uid || !sessionNum || !clientId) {
     return Promise.resolve();
   }
   const again = () => (fresh ? claimClientMapping(fresh - 1) : undefined);
+  /* JOIN PATH ONLY (`joining`), before any ref is built on the id: a claim
+     refused because this id already has a waiting-list row and no binding (an
+     older shell's join whose binding failed) can never succeed, so the join
+     takes a fresh id. The old row stays (the facilitator may remove it), and
+     records made under the old id stay with it: unbound, they were never in
+     the research export (tests/record-mapping-guard.test.js). Anywhere else
+     the id never changes mid-session. */
+  const freshIfRowed = () => db.ref(sPath("pool/" + clientId)).once("value").then(s => {
+    if (s.val() == null) return;
+    clientId = mintClientId();
+    return claimClientMapping(1);
+  }, () => {});
   try {
     // Read first: a doomed write is logged by the SDK as PERMISSION_DENIED
     // before our .catch sees it. The binding is write-once.
@@ -3620,6 +3632,7 @@ function claimClientMapping(fresh) {
       }
       return ref.set(currentUser.uid).catch(e => {
         const code = e && e.code;
+        if (code === "PERMISSION_DENIED" && !fresh && joining) return freshIfRowed();
         if (code === "PERMISSION_DENIED") return again(); // raced another writer, or closed
         try { console.warn("claimClientMapping failed:", code); } catch (_) {}
       });
@@ -3683,15 +3696,16 @@ function _joinParticipantAfterAuth() {
   // user may have hit "Leave" while we were waiting for auth
   if (!joined) return;
   // R2-09: claim membership BEFORE setting up the listeners below, so the
-  // session-level .read predicate (data.child('members').hasChild(auth.uid))
-  // is satisfied by the time the .on("value") handlers fire. We chain
+  // member reads of what they listen on (pool, started, roomCount, the links:
+  // whether the rules grant them on the session or child by child) are
+  // satisfied by the time the .on("value") handlers fire. We chain
   // through claimMembership() because the listener installs would race the
   // members write otherwise and the server would PERMISSION_DENY them.
   // R3 FINDING-01: also bind clientId->uid before the pool write so the
   // owner-only write rules accept our own pool/presence/typing/tests writes.
   claimMembership("participant")
     .then(() => ownClientId())
-    .then(() => claimClientMapping())
+    .then(() => claimClientMapping(0, true))
     .then(() => claimStableIdMapping())
     .then(() => writeRoster())
     .then(() => {
@@ -3749,7 +3763,8 @@ function _joinParticipantWireUp() {
   // cancel any onDisconnect left over from a prior connection before re-asserting,
   // so a stale server-side remove cannot wipe the entry we are about to write
   try { refMyPool.onDisconnect().cancel(); } catch (e) {}
-  refMyPool.set(poolRow(resumeRoom));
+  resetPoolRowState();
+  writeOwnPoolRow(resumeRoom);
   writeConsentRecord();
   // Under the signed-in user's history; a no-op for anonymous joiners (#347).
   pushSessionToHistory(sessionNum);
@@ -3760,10 +3775,9 @@ function _joinParticipantWireUp() {
 
   refRoomCount.on("value", snap => {
     roomCount = snap.val() || 4;
-    // The leaderboard iterates roomNames(roomCount); a late/changed room count
-    // must refresh it so a new room's score can show live (not only after the
-    // next score write). No-op if the board isn't mounted yet.
-    if (typeof renderLeaderboard === "function") { try { renderLeaderboard(); } catch (_) {} }
+    // a changed room count re-watches the board (tests/participant-reads-narrow.test.js)
+    if (lbSubs.length) watchLeaderboard();
+    else if (typeof renderLeaderboard === "function") { try { renderLeaderboard(); } catch (_) {} }
   });
   refStarted.on("value", snap => { started = !!snap.val(); maybeSelfAssign(); updateWaitingStatus(); });
   refTeams.on("value", snap => { teamsLink = snap.val() || ""; renderTeamsButtons(); });
@@ -3779,12 +3793,37 @@ function _joinParticipantWireUp() {
     // leftover server-side removal so it cannot wipe us again.
     if (!mine && joined) {
       try { refMyPool.onDisconnect().cancel(); } catch (e) {}
-      refMyPool.set(poolRow(myRoom || null));
+      if (!poolRowState) writeOwnPoolRow(myRoom || null);
       return;
     }
     if (mine && mine.room && !myRoom) enterRoom(mine.room, false);
     else maybeSelfAssign();
   });
+}
+
+/* The waiting-list row may be refused when the rules bind it to this tab's
+   clientMapping. A refused write is not re-asserted from the pool listener
+   (each refusal reverts the row and would fire it again); the screen on view
+   says so instead. The state belongs to one join: a promise from before
+   Leave or a rejoin cannot mark the next one (tests/record-mapping-guard.test.js). */
+let poolRowState = "";   // "" | "writing" | "refused"
+let poolJoin = 0;
+function resetPoolRowState() { poolJoin++; poolRowState = ""; }
+function screenOnView() {
+  const app = el("app");
+  return app && !app.classList.contains("hidden") ? app : el("waiting");
+}
+function writeOwnPoolRow(room) {
+  const j = poolJoin, mine = () => j === poolJoin;
+  poolRowState = "writing";
+  const done = () => { if (mine()) { poolRowState = ""; recordBlocked(screenOnView()); } };
+  return refMyPool.set(poolRow(room)).then(done, () =>
+    ensureOwnMapping(3).then(st => st === "ok" ? refMyPool.set(poolRow(room)).then(done) : Promise.reject(st))
+      .catch(st => {
+        if (!mine()) return;
+        poolRowState = "refused";
+        recordBlocked(screenOnView(), () => writeOwnPoolRow(room), st === "taken" || st === "rowed" ? st : "", true);
+      }));
 }
 
 function updateWaitingStatus() {
@@ -3881,6 +3920,52 @@ function _testRef(which) {
   // tests are a participant-only affordance.
   if (!db || !sessionNum || !myRoom || !clientId) return null;
   return db.ref(sPath("rooms/" + myRoom + "/tests/" + clientId + "/" + which));
+}
+
+/* "ok", "missing" (claimed again, up to `tries` times), "taken" (another
+   account holds this tab's id) or "rowed" (still unbound, and the id has a
+   waiting-list row, so the rules can refuse the claim for good). Never
+   changes the tab's id: only a reload and a new join do that. The rules let a
+   participant read their own test and survey only once clientMapping/<cid>
+   is theirs (tests/record-mapping-guard.test.js). */
+function ensureOwnMapping(tries) {
+  if (MODE !== "shared" || !db || !currentUser || !currentUser.uid || !sessionNum || !clientId) return Promise.resolve("ok");
+  return db.ref(sPath("clientMapping/" + clientId)).once("value")
+    .then(s => s.val() == null ? "missing" : s.val() === currentUser.uid ? "ok" : "taken", () => "missing")
+    .then(st => st !== "missing" ? st : tries <= 0
+      ? db.ref(sPath("pool/" + clientId)).once("value").then(p => (p.val() == null ? st : "rowed"), () => st)
+      : claimClientMapping().then(() => new Promise(r => setTimeout(r, 600))).then(() => ensureOwnMapping(tries - 1)));
+}
+/* In-card notice that answers cannot be saved; no retry clears it. "taken":
+   reloading with a fresh tab id is the only way out, so that is the button. */
+function recordBlocked(card, retry, why, atTop) {
+  let box = card && card.querySelector(".record-blocked");
+  if (box) box.remove();
+  if (!card || !retry) return;
+  const taken = why === "taken" || why === "rowed";
+  box = document.createElement("div");
+  box.className = "record-blocked";
+  box.setAttribute("role", "alert");
+  const p = document.createElement("p");
+  p.textContent = why === "taken"
+    ? "This page is linked to another sign-in, so your answers cannot be saved here. Reload the page and join the session again."
+    : why === "rowed"
+      ? "This page could not be linked to you, so your answers cannot be saved here. Reload the page and join the session again."
+      : "Your answers cannot be saved right now. Check your connection, then try again.";
+  const b = document.createElement("button");
+  b.type = "button";
+  b.className = "teams-btn record-retry";
+  b.textContent = taken ? "Reload and join again" : "Try again";
+  b.addEventListener("click", () => {
+    box.remove();
+    if (!taken) return retry();
+    try { sessionStorage.removeItem("canamed_client"); } catch (_) {}
+    location.reload();
+  });
+  box.append(p, b);
+  if (!atTop) return card.appendChild(box);
+  card.insertBefore(box, card.firstChild);
+  try { box.scrollIntoView({ block: "nearest", behavior: reducedMotion() ? "auto" : "smooth" }); } catch (_) {}
 }
 
 function _tFmt(key, vars) {
@@ -4112,9 +4197,16 @@ function _renderTestCard(which) {
     return;
   }
   card.classList.remove("hidden");
+  const again = () => _renderTestCard(which);
+  const blocked = why => {
+    [el(startBtnId), el(skipBtnId), el(bodyId)].forEach(n => n && n.classList.add("hidden"));
+    const b = el(bodyId); if (b) b.innerHTML = "";
+    recordBlocked(card, again, why);
+  };
 
   // Pull persisted state once and show the right view.
-  _loadTestStatus(which).then(rec => {
+  ensureOwnMapping(3).then(st => st === "ok" ? _loadTestStatus(which) : Promise.reject(blocked(st))).then(rec => {
+    recordBlocked(card);
     const startBtn = el(startBtnId);
     const skipBtn = el(skipBtnId);
     const body = el(bodyId);
@@ -4146,7 +4238,7 @@ function _renderTestCard(which) {
     if (!startBtn.dataset.bound) {
       startBtn.dataset.bound = "1";
       startBtn.addEventListener("click", () => {
-        _saveTestStart(which);
+        _saveTestStart(which).then(ok => ok || blocked());
         startBtn.classList.add("hidden");
         skipBtn.classList.add("hidden");
         _TEST_RUNTIME[which] = { index: 0, score: 0, picked: null, answered: false };
@@ -4156,7 +4248,7 @@ function _renderTestCard(which) {
     if (!skipBtn.dataset.bound) {
       skipBtn.dataset.bound = "1";
       skipBtn.addEventListener("click", () => {
-        _saveTestSkipped(which);
+        _saveTestSkipped(which).then(ok => ok || blocked());
         startBtn.classList.remove("hidden");
         skipBtn.classList.add("hidden");
         body.classList.add("hidden");
@@ -4167,7 +4259,7 @@ function _renderTestCard(which) {
         if (which === "post" && typeof renderSurvey === "function") renderSurvey();
       });
     }
-  });
+  }).catch(e => { if (e) console.warn("record card failed", e); });
 }
 
 /* ===================== END-OF-SESSION FEEDBACK SURVEY =====================
@@ -4409,7 +4501,12 @@ function renderSurvey() {
   // Post-test gate dropped 2026-06-16 (PI request): the questionnaire now always
   // shows for students at wrap-up, independent of the post-test.
   card.classList.remove("hidden");
-  _loadSurveyStatus().then(rec => {
+  const blocked = why => {
+    ["survey-start-btn", "survey-skip-btn", "survey-body"].forEach(id => { const n = el(id); if (n) n.classList.add("hidden"); });
+    recordBlocked(card, renderSurvey, why);
+  };
+  ensureOwnMapping(3).then(st => st === "ok" ? _loadSurveyStatus() : Promise.reject(blocked(st))).then(rec => {
+    recordBlocked(card);
     const startBtn = el("survey-start-btn");
     const skipBtn = el("survey-skip-btn");
     const body = el("survey-body");
@@ -4436,7 +4533,7 @@ function renderSurvey() {
     if (!startBtn.dataset.bound) {
       startBtn.dataset.bound = "1";
       startBtn.addEventListener("click", () => {
-        _saveSurveyStart();
+        _saveSurveyStart().then(ok => ok || blocked());
         startBtn.classList.add("hidden");
         skipBtn.classList.add("hidden");
         _mountSurveyForm();
@@ -4445,7 +4542,7 @@ function renderSurvey() {
     if (!skipBtn.dataset.bound) {
       skipBtn.dataset.bound = "1";
       skipBtn.addEventListener("click", () => {
-        _saveSurveySkipped();
+        _saveSurveySkipped().then(ok => ok || blocked());
         startBtn.classList.remove("hidden");
         skipBtn.classList.add("hidden");
         body.classList.add("hidden");
@@ -4453,7 +4550,7 @@ function renderSurvey() {
         if (intro) intro.textContent = _tFmt("survey.skipped");
       });
     }
-  });
+  }).catch(e => { if (e) console.warn("record card failed", e); });
 }
 
 /* the wrap-up "your team did well" card - every room leaves with a named set
@@ -5066,10 +5163,7 @@ function teardownRoom() {
        detached by unbindSectionRefs() above. */
     if (refAnswerReplies) refAnswerReplies.off();
     if (refTeamName) refTeamName.off();
-    /* Only our own callback: `rooms` is also the dashboard's location (refRooms),
-       and off() with none removes every callback there — the dashboard froze. */
-    if (refLeaderboard && onLeaderboard) refLeaderboard.off("value", onLeaderboard);
-    onLeaderboard = null;
+    unwatchLeaderboard();
     // Module A LLM-patient chat listeners (chat + awarded under
     // rooms/<id>/moduleA) are room-scoped. Release them like every other room
     // subscription so a room switch / leave doesn't leave a stale child_added
@@ -5259,7 +5353,6 @@ function startRoom() {
   refScore = db.ref(base + "/score");
   refVotes = db.ref(base + "/votes");
   refTeamName = db.ref(base + "/teamName");
-  refLeaderboard = db.ref(sPath("rooms"));
   // Sim 2026-05-19 features — per-room observer flags, free-text reply
   // threads on group-answers. Refs declared here so every room transition
   // wires/teardowns them in lock-step with the existing per-room subscribers.
@@ -5412,34 +5505,7 @@ function startRoom() {
 
   refTeamName.on("value", snap => { teamName = snap.val() || ""; renderScore(); });
   // everyone in a room sees the live board; admins also get it via refRooms
-  if (!isRoomAdmin) {
-    // The live leaderboard reads ALL rooms (sPath("rooms")), which requires
-    // session membership. The old subscription passed NO error callback, so a
-    // denied/raced all-rooms read (e.g. the listener registering before
-    // claimMembership() has propagated) was swallowed silently: allRooms stayed
-    // {}, the board showed "No points yet" for the whole session, while the
-    // student's own-room score panel (the narrower refScore read) kept working —
-    // exactly the first-session symptom (2026-06-23). Log the failure, fall back
-    // to the own-room view (renderLeaderboard seeds allRooms[myRoom] locally),
-    // and re-subscribe ONCE in case membership simply hadn't landed yet.
-    var _lbResubscribed = false;
-    var _onLb = function (snap) { allRooms = snap.val() || {}; renderLeaderboard(); };
-    // Named error handler so the retry below ALSO passes it — otherwise a second
-    // denied/raced read would fail silently again (CodeRabbit, 2026-06-23).
-    var _onLbErr = function (err) {
-      try { console.warn("[leaderboard] all-rooms read failed:", err && err.code); } catch (_) {}
-      renderLeaderboard();
-      if (!_lbResubscribed) {
-        _lbResubscribed = true;
-        setTimeout(function () {
-          // not if the room was left meanwhile: teardownRoom() would miss it
-          try { if (refLeaderboard && onLeaderboard === _onLb) refLeaderboard.on("value", _onLb, _onLbErr); } catch (_) {}
-        }, 1500);
-      }
-    };
-    onLeaderboard = _onLb;
-    refLeaderboard.on("value", _onLb, _onLbErr);
-  }
+  if (!isRoomAdmin) watchLeaderboard();
 
   /* NO participant-side stage initialiser here — deliberately. A room's stage
      has ONE writer, setRoomStage() in script-admin.js; a write of 0 from here
@@ -5748,9 +5814,11 @@ function joinSuperAdmin() {
   // write is locked once a password exists). A wrong/blank code is rejected
   // by the rules as a generic permission error, which we translate into a
   // helpful hint below rather than claiming success.
+  let newHash = null;
   ensureSignedIn()
     .then(() => hashPassword(newPass, sessionNum))
     .then(h => {
+      newHash = h;
       const refMarker = db.ref(sPath("adminPasswordHash"));
       // FINDING-07: on the legacy path the REAL hash lives in the unreadable
       // adminSecrets tree; sessions/<code>/adminPasswordHash is only a
@@ -5811,6 +5879,9 @@ function joinSuperAdmin() {
           });
       });
     })
+    .then(() => useAdminSecrets() && currentUser && currentUser.uid &&
+      db.ref(adminSecretPath(sessionNum, "proof/" + currentUser.uid)).set(newHash)
+        .then(() => { window._adminProof = true; }, () => {}))
     .then(() => {
     joined = true;
     role = "superadmin";
@@ -8436,16 +8507,49 @@ function buildDecision(d, srSink) {
 let _lbPrevTotals = null;
 let _lbPrevTogether = null;
 
+function watchLeaderboard() {
+  unwatchLeaderboard();
+  const names = roomNames(roomCount).concat(myRoom ? [myRoom] : []).filter((r, i, a) => a.indexOf(r) === i);
+  // a room has an entry once something in it existed during the watch
+  // (tests/participant-reads-narrow.test.js); kept after its members leave
+  allRooms = Object.fromEntries(names.filter(r => allRooms[r]).map(r => [r, allRooms[r]]));
+  lbSeen = new Set(Object.keys(allRooms));
+  names.forEach(r => {
+    ["score", "teamName", "presence", "stage"].concat(r === myRoom ? ["votes", "stageAt"] : []).forEach(f => {
+      const ref = db.ref(sPath("rooms/" + r + "/" + f));
+      let retried = false;
+      const cb = snap => lbSet(r, f, snap.val());
+      const onErr = err => {
+        try { console.warn("[leaderboard] read failed:", r, f, err && err.code); } catch (_) {}
+        renderLeaderboard();
+        if (!retried) {
+          retried = true;
+          setTimeout(() => { if (lbSubs.some(x => x.cb === cb)) ref.on("value", cb, onErr); }, 1500);
+        }
+      };
+      lbSubs.push({ ref: ref, cb: cb });
+      ref.on("value", cb, onErr);
+    });
+  });
+}
+function unwatchLeaderboard() {
+  lbSubs.forEach(x => { try { x.ref.off("value", x.cb); } catch (_) {} });
+  lbSubs = [];
+}
+function lbSet(r, f, v) {
+  const room = Object.assign({}, allRooms[r]);
+  if (v == null) delete room[f]; else { room[f] = v; lbSeen.add(r); }
+  const next = Object.assign({}, allRooms, { [r]: room });
+  if (!Object.keys(room).length && !lbSeen.has(r)) delete next[r];
+  allRooms = next;
+  if (!lbTimer) lbTimer = setTimeout(() => { lbTimer = 0; renderLeaderboard(); }, 120);
+}
 /* the live leaderboard - a cooperative shared goal first, then a gentle ranking
    (top three only; everyone else shown but never labelled "last") */
 function renderLeaderboard() {
   const box = el("leaderboard");
   if (!box) return;
-  // Graceful degradation (2026-06-23): the cross-room read (refLeaderboard /
-  // refRooms → allRooms) can be empty or lagging — a denied/raced all-rooms read,
-  // or a slow first paint. The student's OWN team total is always known locally
-  // (roomScore), so seed it into the view so the board never shows a false
-  // "No points yet" while this room is actively scoring. Never mutates allRooms.
+  // The own room's live roomScore seeds a lagging view (tests/leaderboard-resilience.test.js).
   const view = Object.assign({}, allRooms);
   if (myRoom && !isRoomAdmin) {
     const own = view[myRoom] ? Object.assign({}, view[myRoom]) : {};
@@ -10088,6 +10192,7 @@ function leaveAndReload() {
     // id into the next student. The next page load will mint a fresh one.
     localStorage.removeItem(STABLE_ID_KEY);
     if (refMyPool) refMyPool.remove();
+    resetPoolRowState();
     // remove our own presence/typing FIRST, then drop the listeners
     if (refPresence) refPresence.child(clientId).remove();
     if (refTyping) refTyping.child(clientId).remove();

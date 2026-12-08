@@ -214,6 +214,59 @@ only printed and may say what you like.)
 run if it cannot read it. Restore is likewise dry-run by default
 (`RESTORE_CONFIRM=1` to write).
 
+**A typed id nothing can check.** A record written after its session was
+purged carries the client or stable id you typed beside `--uid`. Where the
+snapshot binds such an id to nobody and it holds data, it is either the erased
+person's (a join that never got its binding) or a mistyped id on someone
+else's row, and the snapshot cannot tell which. The dry run prints
+`NEEDS YOUR WORD` with the id and every path under it. Read those paths in the
+archive file, then answer each id: `--typed-id-theirs <id>` withholds them,
+`--typed-id-not-theirs <id>` restores them. The live run refuses (exit 5,
+nothing written) while one is unanswered in a session it would restore. An
+answer is for one session: if it settles the same id in several sessions of
+the run, the live run refuses and asks for one session at a time (`--session`).
+That is what you get after an erasure that answered several purged sessions in
+one run with a typed id: the id is in each of their records.
+
+A record marked `facilitator` is for an account that co-facilitated the
+session: the restore keeps the deleted-answer records under that account's
+id, as the erasure did, because they may hold a student's words.
+
+The restore writes each consent record back to its
+private node (`consents/…`), never into the pool row the whole session reads,
+and gives an erased participant none. It writes a record only for a participant
+the snapshot holds (a pool row in the restored session): from their archived
+consent or, where they have none, by narrowing a private record they already
+have (below). A participant who is not in the snapshot (who joined after it, or
+belongs to another session that reused the code) is no longer in the session
+after a restore: a private consent record they already had is left exactly as
+it is, and a consent copy in their live pool row goes with the session body.
+If that copy said less than their private record, the private record alone is
+what is read for them afterwards; the restore does not count these.
+Where the database already holds a consent for a restored participant, the
+restore compares with what readers see live: the private record merged with
+any copy still in the live pool row, as the platform merges them. A flag is
+restored as true only if it is true in the archived copy and in that live
+consent, under the live version and date; an older archived copy that lacks a
+later flag turns that flag false. A participant in the restored session with
+no archived consent, who has both a private record and a copy in their live
+pool row, gets their private record narrowed to what readers saw (never a
+consent it did not hold); no record is ever created from a pool copy alone.
+So a participant in the restored session whose only consent is a copy in
+their live pool row, with no archived consent, has none after the restore.
+Only the fields the consents rule accepts are written. A participant whose
+live record is not an object, or whose record would not be one the rule
+accepts, gets nothing written, and their record is left as it is. So, for
+participants in the restored session, a restored consent is never wider than
+the archived copy, and never wider than what they had, with one exception: a
+participant refused in that way keeps their private record while their pool
+copy goes with the session, so when that record says yes to something readers
+saw as no, what they see widens to that yes. The restore counts these
+participants, and only these, and says so; check their consent records by
+hand. It also counts apart the records it narrowed and the ones it only put
+in the rule's shape (a field dropped, a missing or non-boolean flag set to
+false).
+
 **Tell the requester what actually happened**, including the parts that did not:
 the live platform is cleared immediately; backup copies are put beyond use and
 expire within 90 days; and if their room used the simulated-patient chat, that
@@ -267,7 +320,18 @@ the flag asserts — the record shows only that you said so.
 The record reaches what the session's own tables join to the account. If the
 participant had a browser that dropped out mid-join, its row is joined to
 nothing; if you know that browser's id, add `--client-id <id>` and it goes into
-the record too.
+the record too. Nothing can check that id here, since the session is gone. A
+restore checks it against the snapshot: an id the snapshot binds to another
+account is left out, and one it binds to nobody is listed with what it holds
+and waits for your answer (below, "A typed id nothing can check").
+
+If the person **co-facilitated** that session, add `--was-facilitator`. The
+facilitator proofs went with the session, and without the mark a restore
+withholds the deleted-answer records under their id, which may hold a
+student's words. For a session still in the database the tool reads the proofs
+itself and writes the mark; the flag changes nothing there. The flag is a
+statement about one session: the tool refuses it when the run would answer
+more than one purged session, so name the session with `--session`.
 
 **Exit code 3 means the tool found a request it could not act on.** It says
 which of these it is:
