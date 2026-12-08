@@ -222,7 +222,9 @@ else's row, and the snapshot cannot tell which. The dry run prints
 `NEEDS YOUR WORD` with the id and every path under it. Read those paths in the
 archive file, then answer each id: `--typed-id-theirs <id>` withholds them,
 `--typed-id-not-theirs <id>` restores them. The live run refuses (exit 5,
-nothing written) while one is unanswered in a session it would restore.
+nothing written) while one is unanswered in a session it would restore. An
+answer is for one session: if it settles the same id in several sessions of
+the run, the live run refuses and asks for one session at a time (`--session`).
 
 A record marked `facilitator` is for an account that co-facilitated the
 session: the restore keeps the deleted-answer records under that account's
@@ -325,7 +327,9 @@ If the person **co-facilitated** that session, add `--was-facilitator`. The
 facilitator proofs went with the session, and without the mark a restore
 withholds the deleted-answer records under their id, which may hold a
 student's words. For a session still in the database the tool reads the proofs
-itself and writes the mark; the flag changes nothing there.
+itself and writes the mark; the flag changes nothing there. The flag is a
+statement about one session: the tool refuses it when the run would answer
+more than one purged session, so name the session with `--session`.
 
 **Exit code 3 means the tool found a request it could not act on.** It says
 which of these it is:

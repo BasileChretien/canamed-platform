@@ -209,7 +209,7 @@ function buildRecord({ locationKey, identity, at, reason, requestAt, sessionPurg
  *   the ids of such a record that this snapshot binds to NOBODY and that hold
  *   data here, with the paths: nothing can check whose they are, so they are
  *   left out until `opts.typedIds` says (the restore refuses to write before
- *   that). `skipped` are records whose session is not
+ *   that); `answered` lists those used because it said theirs. `skipped` are records whose session is not
  *   in this snapshot — expected and harmless (a snapshot predating the session,
  *   or a different location), reported so a run that suppressed NOTHING is
  *   visibly different from one that had nothing to suppress.
@@ -266,17 +266,20 @@ function applySuppression(payload, records, opts) {
        was written, and are used as they are. */
     const notUsed = [];
     const undecided = [];
+    /* Ids used on the operator's word (`theirs`), so the caller can see in
+       how many sessions one answer was applied. */
+    const answered = [];
     const mine = (flag, id) => {
       if (rec.sessionPurged !== true) return true;
       const accounts = seedAccounts(sessions[key], { [flag]: id });
       const account = accounts[flag];
       if (account !== null && account === rec.uid) return true;
       if (account === null) {
-        if (saidTheirs.has(id)) return true;
         const alone = { uid: null, clientIds: flag === "clientId" ? [id] : [],
                         stableIds: flag === "stableId" ? [id] : [] };
         const paths = planSessionErasure(sessions[key], alone).deletes;
         if (!paths.length) return true;
+        if (saidTheirs.has(id)) { answered.push({ kind: flag, id }); return true; }
         if (saidNotTheirs.has(id)) notUsed.push({ kind: flag, id, claimed: false, decided: true });
         else undecided.push({ kind: flag, id, paths });
         return false;
@@ -322,6 +325,7 @@ function applySuppression(payload, records, opts) {
       ambiguous: plan.ambiguous,
       notUsed,
       undecided,
+      answered,
     });
   }
 

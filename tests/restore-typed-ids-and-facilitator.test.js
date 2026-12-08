@@ -284,3 +284,62 @@ test("REAL restore: a --typed-id flag with no id, or one id under both flags, st
     }
   });
 });
+
+// ------------------------------------------------------------ review of #520
+
+/* --was-facilitator is one switch and was written on EVERY purged-session
+   record of the run. A false mark makes a restore keep the person's own
+   withdrawn answers. */
+test("PURGED sessions: --was-facilitator is refused when the run would answer more than one, and nothing is written", () => {
+  const two = () => {
+    const t = purged();
+    t.purgedSessions["GONE-2"] = ago(39);
+    t.withdrawals["GONE-2"] = { uF: { research: false, erasure: true, at: ago(44) } };
+    t.users.uF.history["GONE-2"] = { code: "GONE-2", joinedAt: ago(79) };
+    return t;
+  };
+  const run = (extra, env) => runOpsScript("erase-participant.js", { tree: two(), now: NOW,
+    args: ["--uid", "uF", "--research-copy-checked", ...extra], env });
+  for (const env of [{ ERASE_CONFIRM: "1" }, {}]) {
+    const r = run(["--was-facilitator"], env);
+    assert.strictEqual(r.code, 2, r.out);
+    assert.match(r.out, /REFUSED: --was-facilitator[^]*2 purged sessions[^]*--session/);
+    assert.deepStrictEqual(r.tree, two());
+  }
+  /* Named, it marks that session's record and no other. */
+  const one = run(["--was-facilitator", "--session", "GONE-1"], { ERASE_CONFIRM: "1" });
+  assert.strictEqual(one.code, 0, one.out);
+  assert.deepStrictEqual(records(one.tree).map((r) => [r.locationKey, r.facilitator]), [["GONE-1", true]]);
+  /* Without the flag both are answered, neither marked. */
+  const both = run([], { ERASE_CONFIRM: "1" });
+  assert.strictEqual(both.code, 0, both.out);
+  assert.deepStrictEqual(records(both.tree).map((r) => "facilitator" in r), [false, false]);
+});
+
+/* An answer names an id, not a session, and the paths were read in one. */
+test("REAL restore: one answer that settles the same id in two sessions is refused; one session at a time goes through", () => {
+  const payload = archive("GONE-1", withOrphan());
+  payload.sessions["GONE-2"] = withOrphan();
+  const rec2 = { ...typedRec({ clientIds: ["cOrphan"] }), locationKey: "GONE-2" };
+  const tree = () => ({ erasures: { e1: { at: rec2.at, records: [typedRec({ clientIds: ["cOrphan"] }), rec2] } } });
+  withArchive(payload, (file) => {
+    for (const flag of ["--typed-id-theirs", "--typed-id-not-theirs"]) {
+      const dry = restore(tree(), file, [flag, "cOrphan"], {});
+      assert.strictEqual(dry.code, 0, dry.out);
+      assert.match(dry.out, /typed id cOrphan was applied in 2 sessions \(GONE-1, GONE-2\)[^]*live run refuses/);
+      const live = restore(tree(), file, [flag, "cOrphan"]);
+      assert.strictEqual(live.code, 5, flag + "\n" + live.out);
+      assert.strictEqual(live.writes.length, 0);
+    }
+    const one = restore(tree(), file, ["--typed-id-theirs", "cOrphan", "--session", "GONE-1"]);
+    assert.strictEqual(one.code, 0, one.out);
+    assert.deepStrictEqual(Object.keys(at(one.tree, "sessions/GONE-1/pool")), ["c3"]);
+    assert.strictEqual(at(one.tree, "sessions/GONE-2"), null);
+  });
+});
+
+test("RESTORE: `answered` names the ids used on the operator's word, and only those that held data", () => {
+  const { applied } = applySuppression(archive("GONE-1", withOrphan()),
+    [typedRec({ clientIds: ["cOrphan", "cNowhere"] })], { typedIds: { theirs: ["cOrphan", "cNowhere"] } });
+  assert.deepStrictEqual(applied[0].answered, [{ kind: "clientId", id: "cOrphan" }]);
+});

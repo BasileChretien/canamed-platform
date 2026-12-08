@@ -84,6 +84,9 @@
  *   --typed-id-theirs <id>       it is the erased person's: withhold it
  *   --typed-id-not-theirs <id>   it is not: restore it
  * Both can be repeated. Read the listed paths in the archive file first.
+ * An answer names an id, not a session: when it settles the same id in more
+ * than one session of the run, the live run refuses (exit 5) and asks for one
+ * session at a time (--session).
  *
  * DRY RUN BY DEFAULT — set RESTORE_CONFIRM=1 to write.
  *
@@ -110,7 +113,9 @@
  *   4  a session's live consent records or live pool could not be read
  *   5  live run only: a typed id of a purged-session record, bound to nobody
  *      in the archive and holding data in a session being restored, has no
- *      --typed-id-theirs / --typed-id-not-theirs. Nothing is written.
+ *      --typed-id-theirs / --typed-id-not-theirs; or one such answer was
+ *      applied in more than one session of this run (restore them one at a
+ *      time with --session). Nothing is written.
  */
 
 "use strict";
@@ -261,6 +266,19 @@ async function main() {
   const selected = (k) => !args.session || k === args.session;
   const undecided = applied.filter((a) => selected(a.locationKey))
     .reduce((n, a) => n + (a.undecided || []).length, 0);
+  /* ONE ANSWER, ONE SESSION. An answer names an id, not a session, and the
+     paths were read in one session. An id that the answer settled in more
+     than one session being restored is refused: restore them one at a time
+     (--session), each with its own answer. Counted, never printed twice. */
+  const answeredIn = new Map();
+  for (const a of applied.filter((x) => selected(x.locationKey))) {
+    const ids = [...(a.answered || []), ...(a.notUsed || []).filter((n) => n.decided)].map((n) => n.id);
+    for (const id of new Set(ids)) {
+      if (!answeredIn.has(id)) answeredIn.set(id, new Set());
+      answeredIn.get(id).add(a.locationKey);
+    }
+  }
+  const answeredWide = [...answeredIn].filter(([, where]) => where.size > 1);
 
   const removed = applied.reduce((n, a) => n + a.removed, 0);
   console.log(`Applied to this archive: ${applied.length} record(s), ${removed} path(s) removed.`);
@@ -417,9 +435,20 @@ async function main() {
                 "--typed-id-theirs or --typed-id-not-theirs.");
     console.log("");
   }
+  for (const [id, where] of answeredWide) {
+    console.log(`Your answer for the typed id ${id} was applied in ${where.size} sessions ` +
+                `(${[...where].sort().join(", ")}). An answer is for one session: the live run refuses. ` +
+                "Restore them one at a time with --session, each with its own answer.");
+    console.log("");
+  }
   if (!CONFIRM) {
     console.log("DRY RUN — nothing was written. Re-run with RESTORE_CONFIRM=1.");
     process.exit(0);
+  }
+  if (answeredWide.length) {
+    console.error("REFUSED: an answer about a typed id was applied in more than one session of this " +
+                  "restore, and it was given for one. Nothing was written.");
+    process.exit(5);
   }
   if (undecided) {
     console.error("REFUSED: a typed id of an erasure record cannot be checked against this archive and " +

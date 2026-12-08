@@ -124,6 +124,8 @@
  *   # the proofs went with it, and a restore otherwise withholds the
  *   # deleted-answer records under their id, which may hold a student's words.
  *   # For a session still in the database the tool reads this itself.
+ *   # It is a statement about ONE session: refused when the run would answer
+ *   # more than one purged session (name one with --session).
  *
  *   # --reason is one of: erasure-request (default), art17, art7-3, appi35,
  *   # controller. It is stored in a ledger that is never deleted, so it is
@@ -949,6 +951,15 @@ async function main() {
   printCidUnchecked();
   printNotActedOn(gone, liveNothing, backfilled);
 
+  if (args.wasFacilitator && gone.closable.length > 1) {
+    /* One switch, and it would be written on every record of the run: a
+       false mark makes a restore keep the person's own withdrawn answers. */
+    console.error(`REFUSED: --was-facilitator was given and this run would answer ${gone.closable.length} ` +
+                  "purged sessions. The mark is a statement about ONE session: run again with " +
+                  "--session <locationKey> for each, and give the flag only where it is true.");
+    console.error("Nothing was written.");
+    return EXIT_REFUSED;
+  }
   if (!CONFIRM) {
     console.log("DRY RUN — nothing was written. Re-run with ERASE_CONFIRM=1" +
                 (gone.closable.length ? " and --research-copy-checked" : "") + " to apply.");
