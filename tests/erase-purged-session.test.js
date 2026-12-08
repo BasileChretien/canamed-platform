@@ -421,7 +421,10 @@ test("with --uid, a client id the operator supplies goes into the record — the
     ["--uid", "uidA", "--client-id", "cOrphan", "--session", "GONE-1", ATTEST], LIVE);
   assert.strictEqual(withCid.code, 0, withCid.out);
   assert.deepStrictEqual(records(withCid.tree)[0].clientIds, ["cOrphan"]);
-  const clean = applySuppression(snapshot, records(withCid.tree)).payload.sessions["GONE-1"];
+  /* The snapshot binds that id to nobody, so nothing can check it: the
+     restore uses it once the operator has said it is the erased person's. */
+  const clean = applySuppression(snapshot, records(withCid.tree),
+    { typedIds: { theirs: ["cOrphan"] } }).payload.sessions["GONE-1"];
   assert.deepStrictEqual(Object.keys(clean.pool), ["c3"]);
 });
 
@@ -920,13 +923,21 @@ test("RESTORE: the same for a typed stable id, and for a client id whose pool ro
     [{ kind: "clientId", id: "cLoose", claimed: true }, { kind: "stableId", id: "sB", claimed: false }]);
 });
 
-test("RESTORE: a typed id the snapshot binds to NOBODY, or to the erased account, is still used", () => {
+/* An id bound to NOBODY that holds data is used once the operator says it is
+   the erased person's (tests/restore-typed-ids-and-facilitator.test.js has
+   the rest: unanswered, it is left out and the restore refuses to write). */
+test("RESTORE: a typed id the snapshot binds to NOBODY is used once said theirs; one bound to the erased account is used as it is", () => {
   const session = sessionAsArchived();
   session.pool.cOrphan = { name: "Asker, dropped mid-join" };
   const erased = typedRecord(["--client-id", "cOrphan"]);
-  const { payload, applied } = applySuppression(archiveOf(session), records(erased.tree));
+  const unanswered = applySuppression(archiveOf(session), records(erased.tree));
+  assert.deepStrictEqual(Object.keys(unanswered.payload.sessions["GONE-1"].pool), ["c3", "cOrphan"]);
+  assert.deepStrictEqual(unanswered.applied[0].undecided.map((u) => u.id), ["cOrphan"]);
+  const { payload, applied } = applySuppression(archiveOf(session), records(erased.tree),
+    { typedIds: { theirs: ["cOrphan"] } });
   assert.deepStrictEqual(Object.keys(payload.sessions["GONE-1"].pool), ["c3"]);
   assert.deepStrictEqual(applied[0].notUsed, []);
+  assert.deepStrictEqual(applied[0].undecided, []);
 
   const own = typedRecord(["--client-id", "c1"]);
   const again = applySuppression(archiveOf(sessionAsArchived()), records(own.tree));

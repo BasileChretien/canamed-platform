@@ -121,7 +121,9 @@ const UNRESOLVED_ACCOUNT_REASON =
    account the caller names in `opts.facilitatorUids`: a co-facilitator's proof
    is outside the session (adminSecrets/<session>/proof/<uid>), so only a
    caller that reads the database can know one. The restore has only the
-   snapshot and names none: there, a co-facilitator is read as a participant.
+   snapshot: it names the erased account when its erasure record carries
+   `facilitator: true` (lib/suppression.js), and no other co-facilitator, who
+   is read there as a participant.
    NOT the waiting-list row: a participant's Leave removes theirs, and a
    facilitator who first joined as a participant keeps one.
 
