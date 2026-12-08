@@ -1,6 +1,6 @@
 # Operational status and reminders
 
-> Moved verbatim from `CLAUDE.md` on 2026-11-04 (its lines 218–1290), so that
+> Moved verbatim from `CLAUDE.md` on 2026-11-04, so that
 > it is read when needed instead of loading into every session. It holds what needs an operator (Console, billing, deploys) and the live state of each service.
 > The **STATUS-CLAIM RULE** in `CLAUDE.md` applies to every status label here:
 > verify against the code or live system before relaying one, and update the
@@ -648,7 +648,7 @@ estimate; the two together are why Monitor stays.
 5. **Email/Password sign-in provider — DONE.** The splash account view offers
    Google **and** email/password sign-in (added 2026-05-29 as the foundation
    for facilitator-owned scenarios). Code wiring lives in
-   [script.js](docs/Third_session/PBL_platform/script.js)
+   [script.js](Third_session/PBL_platform/script.js)
    (`createUserWithEmailAndPassword` / `signInWithEmailAndPassword`, with the
    anonymous-uid linking flow mirroring the Google path so participants who
    later create an account keep their `users/{uid}/history`).
@@ -747,7 +747,7 @@ estimate; the two together are why Monitor stays.
    HYBRID-REASONING model, so replies are double-guarded against `<think>` leakage
    (request flag + `hf-helpers.stripReasoning`);
    **(d)** `firebase-functions-compat.js` added to
-   [index.html](docs/Third_session/PBL_platform/index.html) after the
+   [index.html](Third_session/PBL_platform/index.html) after the
    app-check compat script, with its integrity hash; **(e)** deployed
    (`firebase deploy --only functions,database,hosting`). The bridge now wires
    `firebase.functions().httpsCallable("hfPatient")` at startRoom() instead of
@@ -814,9 +814,9 @@ estimate; the two together are why Monitor stays.
      (mtime 20:36 JST = 11:36 UTC, ~2 min earlier) with no deploy since — so
      the live function carries the enforcement flag. The
      function enforces App Check via `enforceAppCheck: APP_CHECK_ENFORCE`
-     ([functions/index.js](docs/Third_session/PBL_platform/functions/index.js)),
+     ([functions/index.js](Third_session/PBL_platform/functions/index.js)),
      and all enabling config is in place: a real reCAPTCHA v3 site key is set
-     in [firebase-config.js](docs/Third_session/PBL_platform/firebase-config.js)
+     in [firebase-config.js](Third_session/PBL_platform/firebase-config.js)
      (`CANAMED_RECAPTCHA_SITE_KEY`), client `initAppCheck()` activates the
      provider, and `functions/.env` has `APP_CHECK_ENFORCE=true` (the
      `.env.canamed-69785` override does not unset it). The `PROMPT_VERSION`

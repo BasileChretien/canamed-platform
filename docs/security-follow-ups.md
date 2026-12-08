@@ -1,6 +1,6 @@
 # Known security follow-ups
 
-> Moved verbatim from `CLAUDE.md` on 2026-11-04 (its lines 1430–3324), so that
+> Moved verbatim from `CLAUDE.md` on 2026-11-04, so that
 > it is read when needed instead of loading into every session. It holds open and closed security findings, with how to verify each.
 > The **STATUS-CLAIM RULE** in `CLAUDE.md` applies to every status label here:
 > verify against the code or live system before relaying one, and update the
@@ -1183,7 +1183,7 @@ as the historical record of what was wrong.
    `Verify:` `grep -A22 "function accountSignOut" docs/Third_session/PBL_platform/script.js | grep -c resetStableId` = 1.
 Also — ⚠️ **STILL OPEN (re-checked 2026-08-19):** a certificate is minted *and
 published* on the download click, with no separate prompt. `resolveCertId` now lives
-in [takehome.js](docs/Third_session/PBL_platform/takehome.js) (~130 — moved there by
+in [takehome.js](Third_session/PBL_platform/takehome.js) (~130 — moved there by
 the lazy split, no longer script.js), and the same click that builds the take-home
 also writes the (name-hash, session) record to `credentials/<certId>`. Clicking
 "download" is an opt-in to *receiving* a certificate, but not an informed opt-in to

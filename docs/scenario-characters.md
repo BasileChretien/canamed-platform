@@ -1,7 +1,7 @@
 # Scenario characters
 
-> Moved verbatim from `CLAUDE.md` on 2026-11-04 (its lines 1291–1429), so that
-> it is read when needed instead of loading into every session. Read it when authoring or editing facilitator scenarios.
+> Moved verbatim from `CLAUDE.md` on 2026-11-04, so that
+> it is read when needed instead of loading into every session. Read it before authoring or editing facilitator scenarios, or editing Module A chat.
 > The **STATUS-CLAIM RULE** in `CLAUDE.md` applies to every status label here:
 > verify against the code or live system before relaying one, and update the
 > label in the same commit as the work that changes it. Where the text says
@@ -10,7 +10,7 @@
 
 ## Scenario characters (facilitator-authored scenarios)
 
-Design record: [ARCHITECTURE/scenario-characters-design.md](docs/Third_session/PBL_platform/ARCHITECTURE/scenario-characters-design.md).
+Design record: [ARCHITECTURE/scenario-characters-design.md](Third_session/PBL_platform/ARCHITECTURE/scenario-characters-design.md).
 
 - **Personas live in the scenario, not in code.** Each scenario declares
   `characters: [{ id, role, name, persona, … }]` (case-content.js `CHARACTERS*`).
