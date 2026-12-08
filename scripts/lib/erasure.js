@@ -214,10 +214,12 @@ function resolveIdentity(session, seed) {
 
   let uid = seed.uid || null;
   if (!uid && seed.clientId && own(clientMapping, seed.clientId)) uid = clientMapping[seed.clientId] || null;
-  if (!uid && seed.stableId && own(stableMapping, seed.stableId)) uid = stableMapping[seed.stableId] || null;
   /* A locked client id (scripts/ops/lock-unbound-client-ids.js) is nobody's:
-     its reserved value is not an account, and two locked ids are not one person. */
+     its reserved value is not an account, and two locked ids are not one
+     person. Cleared BEFORE the stable id is read, so a stable id given beside
+     it still resolves the account. */
   if (isLockedMapping(uid)) uid = null;
+  if (!uid && seed.stableId && own(stableMapping, seed.stableId)) uid = stableMapping[seed.stableId] || null;
 
   const clientIds = new Set();
   const stableIds = new Set();
