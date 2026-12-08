@@ -212,7 +212,40 @@ only printed and may say what you like.)
 
 `scripts/restore-sessions.js` applies the list before writing, and refuses to
 run if it cannot read it. Restore is likewise dry-run by default
-(`RESTORE_CONFIRM=1` to write).
+(`RESTORE_CONFIRM=1` to write). It writes each consent record back to its
+private node (`consents/…`), never into the pool row the whole session reads,
+and gives an erased participant none. It writes a record only for a participant
+the snapshot holds (a pool row in the restored session): from their archived
+consent or, where they have none, by narrowing a private record they already
+have (below). A participant who is not in the snapshot (who joined after it, or
+belongs to another session that reused the code) is no longer in the session
+after a restore: a private consent record they already had is left exactly as
+it is, and a consent copy in their live pool row goes with the session body.
+If that copy said less than their private record, the private record alone is
+what is read for them afterwards; the restore does not count these.
+Where the database already holds a consent for a restored participant, the
+restore compares with what readers see live: the private record merged with
+any copy still in the live pool row, as the platform merges them. A flag is
+restored as true only if it is true in the archived copy and in that live
+consent, under the live version and date; an older archived copy that lacks a
+later flag turns that flag false. A participant in the restored session with
+no archived consent, who has both a private record and a copy in their live
+pool row, gets their private record narrowed to what readers saw (never a
+consent it did not hold); no record is ever created from a pool copy alone.
+So a participant in the restored session whose only consent is a copy in
+their live pool row, with no archived consent, has none after the restore.
+Only the fields the consents rule accepts are written. A participant whose
+live record is not an object, or whose record would not be one the rule
+accepts, gets nothing written, and their record is left as it is. So, for
+participants in the restored session, a restored consent is never wider than
+the archived copy, and never wider than what they had, with one exception: a
+participant refused in that way keeps their private record while their pool
+copy goes with the session, so when that record says yes to something readers
+saw as no, what they see widens to that yes. The restore counts these
+participants, and only these, and says so; check their consent records by
+hand. It also counts apart the records it narrowed and the ones it only put
+in the rule's shape (a field dropped, a missing or non-boolean flag set to
+false).
 
 **Tell the requester what actually happened**, including the parts that did not:
 the live platform is cleared immediately; backup copies are put beyond use and

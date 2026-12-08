@@ -46,8 +46,35 @@ if (process.env.FAKE_RTDB_NOW) {
 
 const isObj = (v) => v !== null && typeof v === "object";
 const segs = (p) => String(p || "").split("/").filter(Boolean);
+
+/* FAKE_RTDB_SDK_SHAPE=1 — opt-in, so suites written for the plain store keep
+   their shapes. With it, the store holds what the database holds (no arrays,
+   no nulls: an array is the map of its non-null entries) and every read hands
+   back what `.val()` would: a node whose keys are all integers, the largest
+   below twice their number, comes back as an ARRAY with holes
+   (@firebase/database ChildrenNode.val: `allIntegerKeys && maxKey <
+   2 * numKeys`). A shape that only appears AFTER a write — a restore writes a
+   keyed map, the next job reads an array — is then what the next job sees. */
+const SDK_SHAPE = process.env.FAKE_RTDB_SDK_SHAPE === "1";
+const sdkVal = require("./rtdb-shape").asRtdbWould;
+function stored(v) {
+  if (!isObj(v)) return v;
+  const out = {};
+  for (const k of Object.keys(v)) {
+    const c = stored(v[k]);
+    if (c !== null && c !== undefined && !(isObj(c) && !Object.keys(c).length)) out[k] = c;
+  }
+  return out;
+}
+if (SDK_SHAPE) {
+  const normal = stored(tree);
+  for (const k of Object.keys(tree)) delete tree[k];
+  Object.assign(tree, normal);
+}
+
+const hasKey = (node, key) => (SDK_SHAPE ? Object.prototype.hasOwnProperty.call(node, key) : key in node);
 const at = (p) => segs(p).reduce(
-  (node, key) => (isObj(node) && key in node ? node[key] : null), tree);
+  (node, key) => (isObj(node) && hasKey(node, key) ? node[key] : null), tree);
 
 function put(p, value) {
   const s = segs(p);
@@ -60,8 +87,9 @@ function put(p, value) {
     }
     node = node[key];
   }
-  if (value === null) delete node[s[s.length - 1]];
-  else node[s[s.length - 1]] = JSON.parse(JSON.stringify(value));
+  const v = SDK_SHAPE ? stored(JSON.parse(JSON.stringify(value))) : value;
+  if (v === null || (SDK_SHAPE && isObj(v) && !Object.keys(v).length)) delete node[s[s.length - 1]];
+  else node[s[s.length - 1]] = JSON.parse(JSON.stringify(v));
 }
 
 /* The Realtime Database stores no empty objects. */
@@ -81,7 +109,8 @@ function snapshot(p) {
     throw Object.assign(new Error("fake read failure at /" + p), { code: "PERMISSION_DENIED" });
   }
   const v = at(p);
-  return { exists: () => v !== null, val: () => (v === null ? null : JSON.parse(JSON.stringify(v))) };
+  const copy = () => JSON.parse(JSON.stringify(v));
+  return { exists: () => v !== null, val: () => (v === null ? null : (SDK_SHAPE ? sdkVal(copy()) : copy())) };
 }
 
 /* push() keys must be new each time, ACROSS runs: the tree outlives the
@@ -151,7 +180,7 @@ globalThis.fetch = async (url) => {
   const node = at(p);
   const body = /[?&]shallow=true/.test(String(url))
     ? (isObj(node) ? Object.fromEntries(Object.keys(node).map((k) => [k, true])) : null)
-    : node;
+    : (SDK_SHAPE ? sdkVal(node) : node);
   return { ok: true, status: 200, json: async () => body };
 };
 

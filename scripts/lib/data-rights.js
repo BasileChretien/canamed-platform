@@ -20,6 +20,7 @@
 "use strict";
 
 const { withdrawalLocations } = require("./session-trees");
+const { asKeyed } = require("./keyed");
 
 /** GDPR Art. 12(3): one month. Extendable by two further months for complex
  *  cases, which is a decision a human makes and records, not a default. */
@@ -266,7 +267,8 @@ function planRectification(session, identity, fields, rosterPath, rosterNode) {
       continue;
     }
     const value = fields[key];
-    const pool = isObj(s.pool) ? s.pool : {};
+    /* An array pool (integer client ids, lib/keyed.js) is read as its map. */
+    const pool = asKeyed(s.pool) || {};
     for (const cid of identity.clientIds || []) {
       if (Object.prototype.hasOwnProperty.call(pool, cid)) {
         updates[`session:pool/${cid}/${key}`] = value;

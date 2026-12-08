@@ -16,7 +16,7 @@ const assert = require("node:assert");
 
 const { planLocks, answerCids, run, parseArgs } = require("../scripts/ops/lock-unbound-client-ids");
 const { LOCKED_CLIENT_MAPPING, isLockedMapping } = require("../scripts/lib/locked-mapping");
-const { resolveIdentity } = require("../scripts/lib/erasure");
+const { resolveIdentity, seedAccounts, seedConflict, planSessionErasure } = require("../scripts/lib/erasure");
 const inclusion = require("../scripts/lib/research-inclusion");
 
 test("the reserved value is longer than any Firebase uid (128 characters at most)", () => {
@@ -158,4 +158,43 @@ test("research inclusion: a locked id is not bound to an account", () => {
   const fn = inclusion.sessionHasConsent;
   assert.strictEqual(typeof fn, "function");
   assert.strictEqual(fn(sess), false);
+});
+
+/* The erasure code that came to main after the lock (#518, #519) reads a
+   client id's binding in three more places. A locked id is nobody's there
+   too: its reserved value is not "another account". */
+test("erasure: a locked id is bound to nobody for the seed check, and never makes two seeds conflict", () => {
+  const session = { clientMapping: { cL: LOCKED_CLIENT_MAPPING, cA: "uA" }, pool: { cL: { name: "Left mid-join" } } };
+  assert.strictEqual(seedAccounts(session, { clientId: "cL" }).clientId, null);
+  assert.deepStrictEqual(seedConflict(session, { uid: "uA", clientId: "cL" }), [],
+    "--uid beside a locked --client-id was refused as two accounts");
+  /* The claim of its waiting-list row is still read, as for any unbound id. */
+  session.stableIdMapping = { sB: "uB" };
+  session.pool.cL.stableId = "sB";
+  const claimed = seedAccounts(session, { clientId: "cL" });
+  assert.strictEqual(claimed.clientId, "uB");
+  assert.strictEqual(claimed.claimed, true);
+});
+
+test("erasure: a deleted-answer record under a locked id is nobody's that can be shown — reported, never deleted, never passed over as a participant's", () => {
+  const session = () => ({
+    clientMapping: { cL: LOCKED_CLIENT_MAPPING, cA: "uA" },
+    pool: { cL: { name: "Left mid-join" }, cA: { name: "Ann" } },
+    roomOf: { uA: { room: "r1" } },
+    rooms: { r1: {
+      answers: { moduleA: { e1: { cid: "cA", text: "Ann's" } } },
+      answersDeleted: { d1: { cid: "cL", by: "Left mid-join", module: "moduleA", text: "whose?", at: 1 } },
+    } },
+  });
+  /* Erasing Ann, who was in the room: the record under the locked id may hold
+     her words (only a facilitator can have written an unbound id there). */
+  const forAnn = planSessionErasure(session(), resolveIdentity(session(), { uid: "uA" }));
+  assert.ok(forAnn.ambiguous.some((a) => a.path === "rooms/r1/answersDeleted/d1"), JSON.stringify(forAnn.ambiguous));
+  assert.ok(!forAnn.deletes.includes("rooms/r1/answersDeleted/d1"));
+  /* Erasing by the locked id itself: not bound to any account, so kept and said. */
+  const byId = planSessionErasure(session(), resolveIdentity(session(), { clientId: "cL" }));
+  assert.ok(!byId.deletes.includes("rooms/r1/answersDeleted/d1"));
+  assert.match((byId.ambiguous.find((a) => a.path === "rooms/r1/answersDeleted/d1") || {}).reason || "",
+    /not bound to the account being erased/);
+  assert.ok(byId.deletes.includes("pool/cL"));
 });

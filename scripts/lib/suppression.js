@@ -31,7 +31,26 @@
 
 "use strict";
 
-const { resolveIdentity, planSessionErasure, applyPlan } = require("./erasure");
+const { resolveIdentity, seedAccounts, planSessionErasure, applyPlan } = require("./erasure");
+const { asKeyed } = require("./keyed");
+
+/* A record's list of ids, as an array or a keyed object (lib/keyed.js);
+   absent or null is no ids. ANYTHING ELSE THROWS: a record whose list is a
+   string or a number names somebody, and which participant cannot be told,
+   so the restore stops rather than restoring them. The message names the
+   field, never its value (an identifier). */
+function idList(v, field) {
+  if (v === undefined || v === null) return [];
+  if (!isList(v)) {
+    throw new Error(`a suppression record's ${field} is neither a list nor a map: refusing to guess whom it names`);
+  }
+  return Object.values(asKeyed(v) || {});
+}
+
+/* An array or a plain object: the two shapes .val() gives a list. */
+function isList(v) {
+  return Array.isArray(v) || (v !== null && typeof v === "object" && Object.getPrototypeOf(v) === Object.prototype);
+}
 
 /* WHY A RECORD WAS WRITTEN — a closed list, code -> the text that is stored.
  *
@@ -173,7 +192,8 @@ function buildRecord({ locationKey, identity, at, reason, requestAt, sessionPurg
  *
  * @returns {{payload: object, applied: object[], skipped: object[]}}
  *   `applied` records what each suppression actually removed, so a restore can
- *   report it rather than assert it. `skipped` are records whose session is not
+ *   report it rather than assert it. Its `notUsed` lists the ids of a
+ *   purged-session record that this snapshot binds to another account. `skipped` are records whose session is not
  *   in this snapshot — expected and harmless (a snapshot predating the session,
  *   or a different location), reported so a run that suppressed NOTHING is
  *   visibly different from one that had nothing to suppress.
@@ -197,14 +217,49 @@ function applySuppression(payload, records) {
        but before the snapshot, or one whose mapping row had not yet landed when
        the erasure ran. Seeding from the record and re-resolving catches those;
        trusting the record's list alone would leave them in the restored tree. */
+    /* The ledger is read with .val(): a list of ids may come back as an array
+       or, as #515's erasureNaming() already allows, a keyed object; any other
+       value throws (idList). */
+    const typedClientIds = idList(rec.clientIds, "clientIds");
+    const typedStableIds = idList(rec.stableIds, "stableIds");
+    /* A RECORD FOR A PURGED SESSION CARRIES IDS NOBODY CHECKED. The session was
+       gone when it was written, so the client and stable ids in it are what
+       the operator typed beside --uid. This snapshot is the first place they
+       can be read against: an id it binds to a DIFFERENT account (any account,
+       for a record with no uid) is someone else's, and seeding from it would
+       strip that person from the restored copy. It is left out and reported
+       (`notUsed`). `claimed`: the only sign is the stable id the id's own
+       waiting-list row declares, which is its writer's word; the row is then
+       restored and said, as an ambiguous entry is kept and said by a live
+       erasure, and it may be the erased person's.
+       WHAT THIS DOES NOT CATCH: an id the snapshot binds to nobody is used.
+       That is the case typed ids exist for (a row left by a join that never
+       got its binding), and a mistyped id landing on someone else's such row
+       strips it, as before. Ids in any other record were resolved inside the
+       session when it was written, and are used as they are. */
+    const notUsed = [];
+    const mine = (flag, id) => {
+      if (rec.sessionPurged !== true) return true;
+      const accounts = seedAccounts(sessions[key], { [flag]: id });
+      const account = accounts[flag];
+      if (account === null || account === rec.uid) return true;
+      const entry = { kind: flag, id, claimed: flag === "clientId" && accounts.claimed };
+      /* No uid in the record: nothing says the bound account is NOT the
+         erased person's. Said differently by the restore. */
+      if (!rec.uid) entry.noUid = true;
+      notUsed.push(entry);
+      return false;
+    };
+    const recClientIds = typedClientIds.filter((id) => mine("clientId", id));
+    const recStableIds = typedStableIds.filter((id) => mine("stableId", id));
     const seeds = [
       rec.uid ? { uid: rec.uid } : null,
-      ...(rec.clientIds || []).map((clientId) => ({ clientId })),
-      ...(rec.stableIds || []).map((stableId) => ({ stableId })),
+      ...recClientIds.map((clientId) => ({ clientId })),
+      ...recStableIds.map((stableId) => ({ stableId })),
     ].filter(Boolean);
 
-    const merged = { uid: rec.uid || null, clientIds: new Set(rec.clientIds || []),
-                     stableIds: new Set(rec.stableIds || []) };
+    const merged = { uid: rec.uid || null, clientIds: new Set(recClientIds),
+                     stableIds: new Set(recStableIds) };
     for (const seed of seeds) {
       const found = resolveIdentity(sessions[key], seed);
       if (found.uid && !merged.uid) merged.uid = found.uid;
@@ -225,6 +280,7 @@ function applySuppression(payload, records) {
       removed: plan.deletes.length,
       paths: plan.deletes,
       ambiguous: plan.ambiguous,
+      notUsed,
     });
   }
 
@@ -233,6 +289,6 @@ function applySuppression(payload, records) {
 }
 
 module.exports = {
-  buildRecord, applySuppression,
+  buildRecord, applySuppression, isList,
   ERASURE_REASONS, canonicalReason, isListedReason, describeReasons,
 };
