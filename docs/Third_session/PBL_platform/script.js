@@ -3755,7 +3755,8 @@ function writeRoster() {
    notice with Try again stays on the screen the participant is on, the room
    included. A success clears it, and a refusal that comes after a later
    write landed, or after an earlier write of the same record landed in this
-   join, changes nothing (tests/consent-record.test.js). */
+   join, changes nothing (a record erased by the operator in between is not
+   announced as unsaved either). Tests: tests/consent-record.test.js. */
 const CONSENT_AUTO_TRIES = 3;
 let consentNotice = null, consentRefusedIn = "", consentUnsaved = "", consentAutoTries = 0, consentSeq = 0, consentLanded = 0, consentSavedAs = "";
 function clearConsentNotice() {
@@ -3791,14 +3792,16 @@ function writeConsentRecord() {
     return ensureOwnMapping(1).then(st => st === "ok" ? retryConsentRecord() : notice(), notice);
   });
 }
-/* Writes the record again if it is still unsaved in this session, first
-   moving a notice already shown to the screen in view (the answer may be
-   slow, or never come offline); past the budget, only moves the notice. */
+/* Writes the record again if it is still unsaved in this session. A notice
+   left on another screen than the one in view (the waiting screen, on
+   entering the room) is moved first: the answer may be slow, or never come
+   offline. One on the screen in view is left as it is until the answer.
+   Past the budget, only moves the notice. */
 function retryConsentRecord() {
   if (!joined || consentUnsaved !== sessionNum) return Promise.resolve();
   if (consentAutoTries >= CONSENT_AUTO_TRIES) { showConsentNotice(); return Promise.resolve(); }
   consentAutoTries++;
-  if (consentNotice) showConsentNotice();
+  if (consentNotice && consentNotice !== ((myRoom && el("app")) || screenOnView())) showConsentNotice();
   return writeConsentRecord();
 }
 

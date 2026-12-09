@@ -33,11 +33,12 @@
  * false is not lost; a record erased after the node write stays erased
  * (settleAfterRemove(); if that cannot be shown after 3 merges, the pool copy
  * is put back, only into the participant's row if it is still there, and
- * counted as failed. ONE CASE KEEPS NO COPY: the node rewritten through all 3
- * merges AND the row gone, because the copy was its only child or the
- * participant left. Nothing is put back then, never a stub row; the node
- * holds what the participant's own client last wrote, and the record is
- * counted as failed). Every transaction's update answers the SDK's first
+ * counted as failed. NO COPY IS KEPT when the node was rewritten through all
+ * 3 merges AND the row is by then not a participant's row without a consent:
+ * gone (the copy was its only child, or the participant left), without a
+ * name or a date, or holding another consent. Nothing is put back then,
+ * never a stub row; the node holds what the participant's own client last
+ * wrote, and the record is counted as failed). Every transaction's update answers the SDK's first
  * call, made with the cached value (null), with a value rather than an
  * abort, so it reaches the server (see writeNode and the functions after it).
  *
@@ -269,7 +270,7 @@ const SETTLE_TRIES = 3;
  * pool copy is put back, by a transaction on the ROW that writes only into a
  * participant's row that is still there (putBack), where readers'
  * effectiveConsent() fallback reads it, and the record counts as failed.
- * A row that is gone by then gets nothing back (see the header).
+ * Any other row, and a row that is gone, gets nothing back (see the header).
  * A write after the last read here is the participant's own later choice.
  * @returns {Promise<boolean>} true when the node holds what the pool copy said
  */

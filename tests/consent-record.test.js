@@ -861,6 +861,16 @@ test("review round 4 — entering the room moves a notice already shown BEFORE t
   await w2;
   assert.strictEqual(page.s.consentUnsaved, "");
   assert.deepStrictEqual(page.blocked[page.blocked.length - 1], { card: "app", retry: null, why: "consent", atTop: undefined });
+  /* A notice already on the screen in view is left alone until the answer:
+     no flash, no scroll, for a retry that may well land. */
+  const same = joinPage({ refuse: (p, n) => n === 1 });   // mapping "missing"
+  await same.run("writeConsentRecord()");
+  const before = same.blocked.length;
+  assert.strictEqual(before, 1, "fixture: one notice, on the waiting screen");
+  await same.run("retryConsentRecord()");
+  assert.deepStrictEqual(same.blocked.slice(before), [{ card: "waiting", retry: null, why: "consent", atTop: undefined }],
+    "the notice was shown again on the screen it was already on");
+  assert.strictEqual(same.s.consentUnsaved, "");
   /* No notice up: a retry shows none before its answer. */
   const quiet = joinPage({ refuse: (p, n) => n === 1, mapping: "ok" });
   await quiet.run("writeConsentRecord()");
