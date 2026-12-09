@@ -15,8 +15,8 @@
 # session-read rules (#508) are live since 2026-12-09, so: now, and again
 # whenever a facilitator's dashboard says the database refused to remove a
 # waiting-list row. Before a deploy that widens what `clientMapping` grants,
-# run it BEFORE that deploy and again after it (the script's header, written
-# before #508 went live, says so for that deploy).
+# run it BEFORE that deploy and again after it. (The script's header says
+# this of the #508 deploy only; it was written before #508 went live.)
 #
 # WHAT REACHES THE RUNNER. The script reads, for each open session, the
 # mapping table, the keys of the waiting list, tests, surveys and poll, and
