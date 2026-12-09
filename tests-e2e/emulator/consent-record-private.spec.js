@@ -22,8 +22,13 @@
  *   4. a participant whose pool row carries NO consent record still joins, is
  *      listed in the waiting room and is placed in a room — rules first, then
  *      the real join from two browsers, through the start;
- *   5. phase 1: a pool row that DOES carry a record (a browser on the previous
- *      shell) is still accepted;
+ *   5. phase 2 (shell v214): a pool row takes no NEW record — not in a new
+ *      row, not on its consent node — while a legacy record (a session from
+ *      before v208) can still be kept by its owner's rewrites of the row,
+ *      have `research` lowered (on a row whose `at` is old) and be deleted;
+ *      the real client joins with the record at its node only, in both trees;
+ *      and when the node refuses the record, the participant is told and
+ *      nothing lands in the pool row;
  *   6. at the edges: the owner deletes her own record while the session is
  *      open (Leave) and not after; a first record dated outside [now − 24 h,
  *      now + 5 s] is refused, a rewrite keeping the stored date is judged on
@@ -206,9 +211,10 @@ for (const [tree, baseOf, secretsOf, consentsOf] of TREES) {
     }
     expect((await dbReadAsOwner(`${base}/roomOf/${ann.uid}`)).room).toBe("Room 1");
 
-    /* ── phase 1: the previous shell's pool row, consent and all ─────────── */
-    expect(await tryWrite(ben.page, `${base}/pool/${cB}`, Object.assign(row("Ben"), { room: "Room 1", consent: record() })),
-      "a pool row carrying a consent record is still accepted (older shells)").toBe("ALLOWED");
+    /* ── phase 2: the previous shell's pool row, consent and all, is refused ─ */
+    expectDenied(await tryWrite(ben.page, `${base}/pool/${cB}`, Object.assign(row("Ben"), { room: "Room 1", consent: record() })),
+      "a pool row carrying a new consent record (a shell from before v208)");
+    expect((await dbReadAsOwner(`${base}/pool/${cB}`)).consent, "it did not land").toBeUndefined();
 
     /* ── after the close: research can be lowered, and nothing else ──────── */
     expect(await tryWrite(page, `${base}/closed`, { by: "Fac", at: Date.now() }), "the creator closes").toBe("ALLOWED");
@@ -305,6 +311,94 @@ for (const [tree, baseOf, secretsOf, consentsOf] of TREES) {
   });
 }
 
+/* ── PHASE 2 (shell v214): no new record in a pool row ─────────────────────
+   The pool row's `consent` child accepts nothing but what a LEGACY record (a
+   session from before v208) needs: kept as it is when its owner rewrites the
+   row, `research` lowered to false (withdrawResearchConsent()), deleted. The
+   rule strings and every combination are in tests/consent-record.test.js
+   (section 7); this runs them on the real rules. The legacy row is seeded with
+   the owner bypass (no client can write it any more), with an `at` older than
+   the two-minute join window: the withdrawal is a child write, and RTDB
+   re-validates the whole row on it (tests-e2e/emulator/pool-stale-at-rules.spec.js). */
+for (const [tree, baseOf, , consentsOf] of TREES) {
+  test(`rules: ${tree} — PHASE 2: no new consent record in a pool row; a legacy one is kept, lowered or deleted`, async ({ page, browser }) => {
+    test.setTimeout(180_000);
+    const id = uniq("consent-p2-");
+    const base = baseOf(id), recs = consentsOf(id);
+    const creatorUid = await signedInUid(page);
+    expect(await tryWrite(page, `${base}/creatorUid`, creatorUid)).toBe("ALLOWED");
+    expect(await tryWrite(page, `${base}/adminPasswordHash`, HEX_A)).toBe("ALLOWED");
+    const ann = await someone(browser);
+    const ben = await someone(browser);
+    expect(new Set([creatorUid, ann.uid, ben.uid]).size, "three DISTINCT users").toBe(3);
+    const cA = "cann" + ann.uid.slice(0, 12).toLowerCase();
+    const cB = "cben" + ben.uid.slice(0, 12).toLowerCase();
+    for (const [p, cid, name] of [[ann, cA, "Ann"], [ben, cB, "Ben"]]) {
+      expect(await tryWrite(p.page, `${base}/members/${p.uid}`, { at: Date.now() }), name + ": membership").toBe("ALLOWED");
+      expect(await tryWrite(p.page, `${base}/clientMapping/${cid}`, p.uid), name + ": binding").toBe("ALLOWED");
+    }
+
+    /* ── a NEW row carrying a record ───────────────────────────────────── */
+    expectDenied(await tryWrite(ann.page, `${base}/pool/${cA}`, Object.assign(row("Ann"), { consent: record() })),
+      "a new pool row carrying a consent record");
+    expect(await dbReadAsOwner(`${base}/pool/${cA}`), "it did not land").toBeNull();
+    expect(await tryWrite(ann.page, `${base}/pool/${cA}`, row("Ann")),
+      "ALLOW: the same row, without the record").toBe("ALLOWED");
+
+    /* ── a record written on the row's consent node ────────────────────── */
+    expectDenied(await tryWrite(ann.page, `${base}/pool/${cA}/consent`, record()),
+      "a record written to pool/<cid>/consent");
+    expectDenied(await tryWrite(ann.page, `${base}/pool/${cA}/consent/research`, false),
+      "a lone `research` flag where there is no record");
+    expect((await dbReadAsOwner(`${base}/pool/${cA}`)).consent, "neither landed").toBeUndefined();
+    expect(await tryWrite(ann.page, `${recs}/${cA}`, record()),
+      "ALLOW: the same record, at its own node").toBe("ALLOWED");
+
+    /* ── a LEGACY row: a session from before v208 ──────────────────────── */
+    const legacy = record({ research: true, transcript: true, at: Date.now() - 3 * 86400000 });
+    const oldRow = Object.assign(row("Ben"), { at: Date.now() - 10 * 60_000, consent: legacy });
+    await seedAsOwner(`${base}/pool/${cB}`, oldRow);
+
+    expectDenied(await tryWrite(ann.page, `${base}/pool/${cB}/consent/research`, false),
+      "a peer lowers Ben's flag");
+    /* The withdrawal, on a row whose `at` is ten minutes old. */
+    expect(await tryWrite(ben.page, `${base}/pool/${cB}/consent/research`, false),
+      "Ben withdraws: his legacy record's flag is lowered").toBe("ALLOWED");
+    const lowered = await dbReadAsOwner(`${base}/pool/${cB}/consent`);
+    expect(lowered).toEqual(Object.assign({}, legacy, { research: false }));
+    expectDenied(await tryWrite(ben.page, `${base}/pool/${cB}/consent/research`, true), "…and raised again");
+    expectDenied(await tryWrite(ben.page, `${base}/pool/${cB}/consent/transcript`, false), "another answer changed");
+    expectDenied(await tryWrite(ben.page, `${base}/pool/${cB}/consent/version`, "PIS-v14"), "the version changed");
+    expectDenied(await tryWrite(ben.page, `${base}/pool/${cB}/consent/note`, "x"), "a child added");
+    expectDenied(await tryWrite(ben.page, `${base}/pool/${cB}/consent`, record({ research: false })),
+      "the record replaced by another");
+    expect(await dbReadAsOwner(`${base}/pool/${cB}/consent`), "none of them landed").toEqual(lowered);
+
+    /* The owner's rewrites of the row that carries it: as it is (an older
+       shell's re-write, the old `at` kept), and a heartbeat with a fresh `at`. */
+    const asIs = Object.assign({}, oldRow, { consent: lowered });
+    expect(await tryWrite(ben.page, `${base}/pool/${cB}`, asIs),
+      "Ben rewrites his legacy row as it is").toBe("ALLOWED");
+    expect(await tryWrite(ben.page, `${base}/pool/${cB}`, Object.assign({}, asIs, { at: Date.now(), room: "Room 1" })),
+      "Ben's heartbeat / room change, the legacy record carried along").toBe("ALLOWED");
+    expectDenied(await tryWrite(ben.page, `${base}/pool/${cB}`,
+      Object.assign({}, asIs, { at: Date.now(), consent: Object.assign({}, lowered, { research: true }) })),
+      "a rewrite of the row that raises the flag again");
+
+    /* Deleted: by the owner, alone; and by the current shell's row, which has none. */
+    expect(await tryWrite(ben.page, `${base}/pool/${cB}/consent`), "Ben deletes the legacy record").toBe("ALLOWED");
+    expect((await dbReadAsOwner(`${base}/pool/${cB}`)).consent).toBeUndefined();
+    expectDenied(await tryWrite(ben.page, `${base}/pool/${cB}/consent`, lowered),
+      "once deleted, it cannot be written back");
+    await seedAsOwner(`${base}/pool/${cB}/consent`, legacy);
+    expect(await tryWrite(ben.page, `${base}/pool/${cB}`, Object.assign(row("Ben"), { room: "Room 1" })),
+      "the current shell's row (no record) replaces a legacy one").toBe("ALLOWED");
+    expect((await dbReadAsOwner(`${base}/pool/${cB}`)).consent).toBeUndefined();
+
+    for (const p of [ann, ben]) await p.ctx.close();
+  });
+}
+
 const EMU_DB_REST = "http://127.0.0.1:9000";
 const EMU_NS = "canamed-sim-default-rtdb";
 /* Owner write, rules bypassed: ONLY to plant a record dated where no client
@@ -336,12 +430,37 @@ async function installModalAutoAccept(page) {
   });
 }
 
-async function joinThroughLobby(browser, code, name, research) {
+/* The organisation tree from the real client: a tenant registered for the
+   page only (as tests-e2e/org-session-e2e.spec.js does in LOCAL mode), its
+   sessions under orgs/e2e-org/, entered at /o/e2e-org/. orgs.js assigns
+   window.CANAMED_ORGS; the accessor adds the tenant to whatever it assigns. */
+const TEST_ORG_URL = "/o/e2e-org/";
+const TEST_ORG = {
+  name: "E2E Org (test tenant)",
+  cohorts: [
+    { id: "Lyon", label: "Université Claude Bernard Lyon 1 (E2E)", short: "Lyon", country: "France", color: "#7c3aed" },
+    { id: "Tokyo", label: "University of Tokyo (E2E)", short: "Tokyo", country: "Japan", color: "#0ea5e9" }
+  ],
+  primary: "#7c3aed", accent: "#0ea5e9", privacyEmail: "e2e@example.invalid"
+};
+async function pinTestOrg(page) {
+  await page.addInitScript(([slug, cfg]) => {
+    let orgs = { [slug]: cfg };
+    Object.defineProperty(window, "CANAMED_ORGS", {
+      configurable: true, enumerable: true,
+      get: () => orgs,
+      set: (v) => { orgs = Object.assign({}, v || {}, { [slug]: cfg }); }
+    });
+  }, ["e2e-org", TEST_ORG]);
+}
+
+async function joinThroughLobby(browser, code, name, research, url) {
   const ctx = await browser.newContext();
   const page = await ctx.newPage();
   await useEmulator(page);
+  if (url && url !== "/") await pinTestOrg(page);
   page.on("dialog", d => { try { d.accept(); } catch (_) {} });
-  await page.goto("/");
+  await page.goto(url || "/");
   await page.locator("#splash-code").fill(code);
   await page.locator("#splash-enter").click();
   await expect(page.locator("#name-input")).toBeVisible({ timeout: 15_000 });
@@ -427,8 +546,10 @@ test("the real join: the record goes to its own node, the waiting list and the r
 /* ── Deployed rules that predate consents/ ─────────────────────────────────
    Hosting ships before the rules (firebase-deploy.yml: rules best-effort), so
    a facilitator can run this client against rules with no consents/ node:
-   the root `.read: false` refuses everyone, every participant's record fell
-   back to the pool row, and the pool rows are the whole truth. The dashboard
+   the root `.read: false` refuses everyone, and (before v214) every
+   participant's record fell back to the pool row, so the pool rows were the
+   whole truth; since v214 the record is refused and the participant told
+   (the PHASE 2 refusal test below). The dashboard
    tells that from "this account may not read them" by probing its OWN bound
    client id's record (consentRefused(), script-admin.js): readable (null)
    under the new rules, refused under the old. These tests load the BASE rule
@@ -478,8 +599,8 @@ for (const [tree, baseOf, , consentsOf] of TREES) {
       expectReadDenied(await tryRead(fac.page, recs), "base rules: the collection");
       expectReadDenied(await tryRead(fac.page, `${recs}/${cF}`), "base rules: our own id's record");
       expectDenied(await tryWrite(fac.page, `${recs}/${cF}`, record()), "base rules: the record write");
-      expect(await tryWrite(fac.page, `${base}/pool/${cF}/consent`, record()),
-        "base rules: the pool row takes the record, as before").toBe("ALLOWED");
+      expectDenied(await tryWrite(fac.page, `${base}/pool/${cF}/consent`, record()),
+        "base rules: the pool row takes no record either (phase 2)");
     });
     expect((await tryRead(fac.page, `${recs}/${cF}`)).ok, "the full rules are back").toBe(true);
     await fac.ctx.close();
@@ -508,10 +629,11 @@ async function exportFromDashboard(page) {
   });
 }
 
-async function createThroughForm(page, label, pass) {
+async function createThroughForm(page, label, pass, url) {
   page.on("dialog", d => { try { d.accept(); } catch (_) {} });
   await installModalAutoAccept(page);
-  await page.goto("/");
+  if (url && url !== "/") await pinTestOrg(page);
+  await page.goto(url || "/");
   await page.locator("#splash-go-create").click();
   await page.locator("#splash-create-name").fill("Emu Fac");
   await page.locator("#splash-create-label").fill(label);
@@ -522,50 +644,148 @@ async function createThroughForm(page, label, pass) {
   return (await codeNode.textContent()).trim();
 }
 
-test("BASE rules (no consents/): the join falls back to the pool row, and the facilitator's export includes the participant", async ({ page, browser }) => {
+/* ── PHASE 2: when the node refuses the record ─────────────────────────────
+   Under rules without consents/ (the stand-in for any refusal of the node)
+   the record is refused, and the client has no other place for it since
+   v214. The participant is told on the screen they are on, with a retry; the
+   join itself goes on (the row lands, the waiting list counts them); nothing
+   lands in the pool row; and Try again, once the node takes the record,
+   saves it and clears the notice. The DB first, then the DOM. */
+test("PHASE 2 — the node refuses the record: the participant is told, the pool row stays without it, and Try again saves it", async ({ page, browser }) => {
   test.setTimeout(180_000);
+  let ann, base, recs;
   await withBaseRules(async () => {
-    const code = await createThroughForm(page, "consent-base-rules", "emu-pw-long-enough-Base1");
+    const code = await createThroughForm(page, "consent-refused", "emu-pw-long-enough-Refuse1");
+    await page.locator("#splash-go-admin").click();
+    await expect(page.locator("#admin-app")).toBeVisible({ timeout: 15_000 });
+    // @ts-ignore — script.js bindings
+    base = await page.evaluate(() => sPath(""));
+    // @ts-ignore
+    recs = await page.evaluate(() => consentBasePath(sessionNum));
+    const facUid = await page.evaluate(() => firebase.auth().currentUser.uid);
+
+    ann = await joinThroughLobby(browser, code, "Ann Refused", true);
+    expect(ann.uid, "a DISTINCT user").not.toBe(facUid);
+    const box = ann.page.locator('#waiting .record-blocked[data-kind="consent"]');
+    await expect(box, "the participant is told the record was not saved").toBeVisible({ timeout: 15_000 });
+
+    /* The DB: the row landed without the record; nothing at the node. */
+    const r = await dbReadAsOwner(`${base}/pool/${ann.cid}`);
+    expect(r && r.name, "the join went on: the row landed").toBe("Ann Refused");
+    expect(r.consent, "the refused record went into the peer-readable pool row").toBeUndefined();
+    expect(await dbReadAsOwner(`${recs}/${ann.cid}`), "the node refused it").toBeNull();
+
+    /* The DOM: an alert with a retry, and the waiting room as usual. */
+    await expect(box).toHaveAttribute("role", "alert");
+    await expect(box).toContainText(/consent choice could not be saved/i);
+    await expect(box.locator("button")).toHaveText(/try again/i);
+    await expect(ann.page.locator("#waiting-count")).toHaveText("1", { timeout: 15_000 });
+    expect(await ann.page.evaluate(() => {
+      // @ts-ignore — telemetry global
+      return window.CanamedTelemetry.getErrors().filter((e) => e.kind === "consent-record-refused").length;
+    }), "one refusal signal").toBe(1);
+
+    /* The dashboard knows why the collection was refused (its own probe). */
+    await expect.poll(() => page.evaluate(() => window._consentRefusal),
+      { message: "the probe says: rules behind", timeout: 15_000 }).toBe("rules");
+  });
+
+  /* The full rules are back: Try again saves the record and clears the notice. */
+  await ann.page.locator('#waiting .record-blocked[data-kind="consent"] button').click();
+  await expect.poll(() => dbReadAsOwner(`${recs}/${ann.cid}`),
+    { message: "Try again must land the record at its node", timeout: 15_000 }).not.toBeNull();
+  expect(await dbReadAsOwner(`${recs}/${ann.cid}`)).toMatchObject({ workshop: true, research: true });
+  expect((await dbReadAsOwner(`${base}/pool/${ann.cid}`)).consent, "still nothing in the pool row").toBeUndefined();
+  await expect(ann.page.locator("#waiting .record-blocked")).toHaveCount(0);
+  await ann.ctx.close();
+});
+
+/* Review fix 1 (#512), with the real client and the real rules: the record is
+   still refused when the facilitator starts. The waiting screen is hidden in
+   the room, so the notice must come with the participant into #app; the
+   automatic writes are spent by then (the mapping is this account's here, so
+   each refusal was retried, three times), so entering the room writes
+   nothing more and the notice is what is left. Try again in the room saves
+   it once the node takes it. The no-click recovery (a mapping that lands
+   after the refusal) needs a mapping that has not landed, which a real join
+   does not leave behind: it is covered in LOCAL mode
+   (tests-e2e/record-blocked-notice.spec.js) and by the unit tests. */
+test("review fix 1 — refused until the start: the notice is in the room, and Try again there saves the record", async ({ page, browser }) => {
+  test.setTimeout(180_000);
+  let ann, base, recs;
+  await withBaseRules(async () => {
+    const code = await createThroughForm(page, "consent-refused-room", "emu-pw-long-enough-Room1");
+    await page.locator("#splash-go-admin").click();
+    await expect(page.locator("#admin-app")).toBeVisible({ timeout: 15_000 });
+    // @ts-ignore — script.js bindings
+    base = await page.evaluate(() => sPath(""));
+    // @ts-ignore
+    recs = await page.evaluate(() => consentBasePath(sessionNum));
+    ann = await joinThroughLobby(browser, code, "Ann Inroom", true);
+    await expect(ann.page.locator('#waiting > .record-blocked[data-kind="consent"]')).toBeVisible({ timeout: 15_000 });
+    expect(await dbReadAsOwner(`${recs}/${ann.cid}`), "the node refused it").toBeNull();
+    await expect(page.locator("#prestart-count")).toHaveText(/1/, { timeout: 15_000 });
+    await page.locator("#start-session-btn").click();
+    await expect.poll(async () => ((await dbReadAsOwner(`${base}/pool/${ann.cid}`)) || {}).room,
+      { message: "placed in a room with the record refused", timeout: 20_000 }).toBeTruthy();
+    await expect(ann.page.locator("#app")).toBeVisible({ timeout: 20_000 });
+    const box = ann.page.locator('#app > .record-blocked[data-kind="consent"]');
+    await expect(box, "the notice did not follow the participant into the room").toBeVisible({ timeout: 15_000 });
+    await expect(box).toHaveAttribute("role", "alert");
+    await expect(ann.page.locator('#waiting .record-blocked[data-kind="consent"]')).toHaveCount(0);
+    expect(await dbReadAsOwner(`${recs}/${ann.cid}`)).toBeNull();
+    expect(await ann.page.evaluate(() => {
+      // @ts-ignore — telemetry global
+      return window.CanamedTelemetry.getErrors().filter((e) => e.kind === "consent-record-refused").length;
+    }), "one refusal signal for the session, however many writes").toBe(1);
+  });
+
+  await ann.page.locator('#app > .record-blocked[data-kind="consent"] button').click();
+  await expect.poll(() => dbReadAsOwner(`${recs}/${ann.cid}`),
+    { message: "Try again in the room must land the record at its node", timeout: 15_000 }).not.toBeNull();
+  expect(await dbReadAsOwner(`${recs}/${ann.cid}`)).toMatchObject({ workshop: true, research: true });
+  expect((await dbReadAsOwner(`${base}/pool/${ann.cid}`)).consent, "nothing in the pool row").toBeUndefined();
+  await expect(ann.page.locator('.record-blocked[data-kind="consent"]')).toHaveCount(0);
+  await ann.ctx.close();
+});
+
+/* ── PHASE 2: the real join, both trees ────────────────────────────────────
+   The current client joins with the record at its node and nothing in the
+   pool row, in the default tree and in an organisation's, with no notice. */
+for (const [tree, url, baseRe, recsRe] of [
+  ["sessions/", "/", /^sessions\//, /^consents\/[^/]+$/],
+  ["orgs/<slug>/sessions/", TEST_ORG_URL, /^orgs\/e2e-org\/sessions\//, /^consents\/orgs\/e2e-org\/[^/]+$/]
+]) {
+  test(`the real join (${tree}): the record is at its node only, and nothing is said`, async ({ page, browser }) => {
+    test.setTimeout(150_000);
+    const code = await createThroughForm(page, "consent-p2-join", "emu-pw-long-enough-Phase2", url);
     await page.locator("#splash-go-admin").click();
     await expect(page.locator("#admin-app")).toBeVisible({ timeout: 15_000 });
     // @ts-ignore — script.js bindings
     const base = await page.evaluate(() => sPath(""));
+    // @ts-ignore
+    const recs = await page.evaluate(() => consentBasePath(sessionNum));
+    expect(base, "fixture: the session is in the tree under test").toMatch(baseRe);
+    expect(recs).toMatch(recsRe);
+    const facUid = await page.evaluate(() => firebase.auth().currentUser.uid);
 
-    const ann = await joinThroughLobby(browser, code, "Ann Basefall", true);
-    await expect.poll(async () => ((await dbReadAsOwner(`${base}/pool/${ann.cid}`)) || {}).consent,
-      { message: "the refused record must fall back to the pool row", timeout: 15_000 }).toBeTruthy();
-    expect((await dbReadAsOwner(`${base}/pool/${ann.cid}`)).consent.research).toBe(true);
+    const ann = await joinThroughLobby(browser, code, "Ann Phasetwo", true, url);
+    expect(ann.uid, "a DISTINCT user").not.toBe(facUid);
+    await expect.poll(() => dbReadAsOwner(`${recs}/${ann.cid}`),
+      { message: "the join's record must land at its node", timeout: 15_000 }).not.toBeNull();
+    expect(await dbReadAsOwner(`${recs}/${ann.cid}`)).toMatchObject({ workshop: true, research: true, verification: true });
+    const r = await dbReadAsOwner(`${base}/pool/${ann.cid}`);
+    expect(r && r.name).toBe("Ann Phasetwo");
+    expect(r.consent, "the join put the record in the pool row").toBeUndefined();
+    await expect(ann.page.locator("#waiting-count")).toHaveText("1", { timeout: 15_000 });
+    await expect(ann.page.locator("#waiting .record-blocked"), "no notice when the record landed").toHaveCount(0);
     expect(await ann.page.evaluate(() => {
       // @ts-ignore — telemetry global
-      return window.CanamedTelemetry.getErrors().filter((e) => e.kind === "consent-record-fallback").length;
-    }), "one fallback signal").toBe(1);
-
-    /* The dashboard knows why the collection was refused. */
-    await expect.poll(() => page.evaluate(() => window._consentRefusal),
-      { message: "the probe says: rules behind", timeout: 15_000 }).toBe("rules");
-    expect(await page.evaluate(() => window._consentByCid)).toEqual({});
-    await expect(page.locator("#prestart-count")).toHaveText(/1/, { timeout: 15_000 });
-    /* The research rows are the people present in a room: start, and wait for
-       Ann's presence to land in hers. */
-    await page.locator("#start-session-btn").click();
-    await expect(ann.page.locator("#app")).toBeVisible({ timeout: 20_000 });
-    await expect.poll(async () => {
-      const rooms = (await dbReadAsOwner(`${base}/rooms`)) || {};
-      return Object.values(rooms).some((r) => r && r.presence && r.presence[ann.cid]);
-    }, { message: "Ann's presence in her room", timeout: 20_000 }).toBe(true);
-    await expect.poll(() => page.evaluate((cid) => {
-      // @ts-ignore — script.js global
-      return Object.values(allRooms || {}).some((r) => r && r.presence && r.presence[cid]);
-    }, ann.cid), { message: "the dashboard sees her there", timeout: 20_000 }).toBe(true);
-
-    const out = await exportFromDashboard(page);
-    expect(out.downloads.length, "one research bundle: " + out.toasts.join(" | ")).toBe(1);
-    expect(out.downloads[0].name).toMatch(/_research_export.json$/);
-    const bundle = JSON.parse(out.downloads[0].text);
-    expect(bundle.participants.map((p) => p.name), "the participant is in it, from the pool row").toContain("Ann Basefall");
+      return window.CanamedTelemetry.getErrors().filter((e) => e.kind === "consent-record-refused").length;
+    })).toBe(0);
     await ann.ctx.close();
   });
-});
+}
 
 test("a session from before adminSecrets: a co-facilitator's export is blocked, and told it needs the operator's script", async ({ page, browser }) => {
   test.setTimeout(180_000);

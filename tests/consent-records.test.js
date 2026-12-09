@@ -331,17 +331,17 @@ test("the pieces of the harness are the ones the page runs", () => {
   assert.match(readBackSource(), /localStorage\.getItem\(RESUME_KEY\)/);
   assert.match(extractFn(SCRIPT, "saveResume"), /consent: myConsent/);
   /* The join writes the record this file follows to its own node
-     (consents/<code>/<cid>, shell v208) and, only when that node refuses it, into
-     the pool row, which both pool writes build with poolRow(). The node and the
-     fallback are pinned in tests/consent-record.test.js. */
+     (consents/<code>/<cid>, shell v208) and, since v214, nowhere else: the pool
+     row, which both pool writes build with poolRow(), never carries it. The
+     node and the refusal notice are pinned in tests/consent-record.test.js. */
   const wire = extractFn(SCRIPT, "_joinParticipantWireUp");
   // both pool writes go through writeOwnPoolRow(), which builds the row with poolRow()
   assert.strictEqual(wire.split("writeOwnPoolRow(").length - 1, 2);
   assert.strictEqual(extractFn(SCRIPT, "writeOwnPoolRow").split("refMyPool.set(poolRow(room))").length - 1, 2);
   assert.strictEqual(wire.split("writeConsentRecord();").length - 1, 1);
   assert.match(extractFn(SCRIPT, "writeConsentRecord"),
-    /db\.ref\(consentBasePath\(sessionNum\) \+ "\/" \+ clientId\)\.set\(myConsent\)/);
-  assert.match(extractFn(SCRIPT, "poolRow"), /if \(consentInPool === sessionNum\) row\.consent = myConsent;/);
+    /const code = sessionNum, cid = clientId\b[\s\S]*db\.ref\(consentBasePath\(code\) \+ "\/" \+ cid\)\.set\(myConsent\)/);
+  assert.doesNotMatch(extractFn(SCRIPT, "poolRow"), /consent/);
   /* The two saves the harness models, and the call that enters a session. */
   assert.match(SCRIPT, /if \(!asAdmin\) saveResume\(roomName\);/,
     "enterRoom() no longer saves the join data; place() models that save");
