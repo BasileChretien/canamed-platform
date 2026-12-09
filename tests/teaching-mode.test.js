@@ -318,8 +318,6 @@ function joinPage(purpose, boxes) {
     sessionPurpose: purpose, CONSENT_NOTICE_VERSION: NOTICE, TEACHING_NOTICE_VERSION: TEACH_NOTICE,
     sessionNum: "", myName: null, myUniversity: null, myYear: null, myEnglish: null,
     myConsent: null, stableId: "stable-0123456789abcdef",
-    /* script.js: the session whose consents/<code>/<cid> refused the record. */
-    consentInPool: "",
     sharedExpectedButBroken: () => false,
     tt: (key, fallback) => fallback,
     /* Shows a string that follows the participant's language (script.js). */
@@ -557,13 +555,15 @@ test("the two notices never share a version, and the rules accept the teaching r
   assert.ok(NOTICE && TEACH_NOTICE);
   assert.notStrictEqual(TEACH_NOTICE, NOTICE);
   assert.ok(TEACH_NOTICE.length <= 40, "the consent rule caps `version` at 40 characters");
-  for (const tree of [rules.sessions.$sessionId, rules.orgs.$orgSlug.sessions.$sessionId]) {
-    const v = tree.pool.$clientId.consent[".validate"];
+  /* The record's node (consents/<code>/<cid>, both trees): the pool row takes
+     no new record since phase 2 (tests/consent-record.test.js). */
+  for (const tree of [rules.consents.$sessionId, rules.consents.orgs.$orgSlug.$sessionId]) {
+    const v = tree.$clientId[".validate"];
     /* workshop / research / version / at stay required, as for research… */
     assert.match(v, /newData\.hasChildren\(\['workshop','research','version','at'\]\)/);
     /* …and `purpose`, when a record carries one, can only be "teaching", in a
        teaching session, with research (and the transcript) not consented. */
-    assert.match(v, /\(!newData\.hasChild\('purpose'\) \|\| \(newData\.child\('purpose'\)\.val\(\) == 'teaching' && root\.[^ ]+\.child\('purpose'\)\.val\(\) == 'teaching' && newData\.child\('research'\)\.val\(\) == false && newData\.child\('transcript'\)\.val\(\) != true\)\)\)$/);
+    assert.match(v, /\(!newData\.hasChild\('purpose'\) \|\| \(newData\.child\('purpose'\)\.val\(\) == 'teaching' && root\.[^ ]+\.child\('purpose'\)\.val\(\) == 'teaching' && newData\.child\('research'\)\.val\(\) == false && newData\.child\('transcript'\)\.val\(\) != true\)\)/);
   }
 });
 
@@ -571,16 +571,11 @@ test("the two notices never share a version, and the rules accept the teaching r
 
 test("research: the pool row is the one it always was, less the consent record", () => {
   /* Every participant reads the pool, so since shell v208 the record goes to
-     consents/<code>/<cid>; into the row only when that node refused it
+     consents/<code>/<cid>, and since v214 never into the row
      (tests/consent-record.test.js). */
   const page = joinPage("research", { a: true, b: true }).press();
   assert.deepStrictEqual(page.row("Room 2"), {
     name: "Aiko", university: "Nagoya", at: NOW, room: "Room 2",
-    year: 3, english: "C1", stableId: "stable-0123456789abcdef"
-  });
-  page.sandbox.consentInPool = page.sandbox.sessionNum;
-  assert.deepStrictEqual(page.row("Room 2"), {
-    name: "Aiko", university: "Nagoya", at: NOW, room: "Room 2", consent: page.record(),
     year: 3, english: "C1", stableId: "stable-0123456789abcdef"
   });
 });
@@ -589,10 +584,6 @@ test("teaching: no year of study, no English level and no research linkage id ar
   const page = joinPage("teaching").press();
   const row = page.row("Room 2");
   assert.deepStrictEqual(row, { name: "Aiko", university: "Nagoya", at: NOW, room: "Room 2" });
-  page.sandbox.consentInPool = page.sandbox.sessionNum;
-  assert.deepStrictEqual(page.row("Room 2"), {
-    name: "Aiko", university: "Nagoya", at: NOW, room: "Room 2", consent: page.record()
-  });
   for (const field of ["year", "english", "stableId"]) {
     assert.ok(!(field in row), field + " was written to a teaching session's pool row");
   }
@@ -1053,21 +1044,20 @@ test("rules: the two trees say the same thing about the purpose, the pool row an
  *   - THE ROSTER ENTRY is refused in a teaching session. The old shell's
  *     writeRoster() is best-effort (a refused write is caught and the join goes
  *     on), so nothing is lost and no e-mail address is stored.
- *   - THE POOL ROW is tolerated, consent answers and all. The old shell sends
- *     it in ONE set(): name, university, year, English level, stableId and the
- *     consent record together, with no catch — and that row is the
- *     participant. It is what puts them on the facilitator's list and what
- *     startSession() assigns a room to. A rule that refused a consent record
- *     saying research:true would refuse the whole row, and a student who had
- *     ticked a box their stale page offered them would sit in the waiting room
- *     of a required course activity, in no room, with no message. So a record
- *     with NO `purpose` is accepted as it is; a record that says
- *     purpose "teaching" (what this shell writes) may never carry consent.
- *   What makes the tolerated row harmless: every research export leaves a
- *   teaching session out whole, whatever a row says (sections above and the
- *   export tests); and the participant's next load is the new shell, which
- *   stops at the lobby (the saved record names the other notice) and replaces
- *   the row on Join — tests/consent-records.test.js.
+ *   - THE POOL ROW of a shell from before v208 is REFUSED since v214. That
+ *     shell sends it in ONE set(): name, university, year, English level,
+ *     stableId and the consent record together, with no catch — and that row
+ *     is the participant. Until v214 it was tolerated, consent answers and
+ *     all, so that a student on a stale page was not left in the waiting room
+ *     of a required course activity with no message. Phase 2 of the consent
+ *     move (tests/consent-record.test.js) refuses any NEW consent record in a
+ *     pool row, because every participant reads the pool; so that one row is
+ *     refused too. Such a browser runs the current shell from its next load,
+ *     which stops at the lobby (the saved record names the other notice) and
+ *     writes a row without the record on Join — tests/consent-records.test.js.
+ *     The record of the current shell, at consents/<code>/<cid>, may say
+ *     purpose "teaching" only in a teaching session, and then never carries
+ *     consent.
  * Each of these is run against the real rules in
  * tests-e2e/emulator/session-purpose-rules.spec.js.
  */
@@ -1085,13 +1075,17 @@ test("rules: a roster entry is refused in a teaching session, and can still be d
   }
 });
 
-test("rules: a consent record without a purpose is accepted in a teaching session — the previous shell's row, tolerated on purpose", () => {
+test("rules: since v214 the previous shell's pool row is refused for its consent record; the record's node judges purpose", () => {
   for (const tree of [rules.sessions.$sessionId, rules.orgs.$orgSlug.sessions.$sessionId]) {
-    const v = tree.pool.$clientId.consent[".validate"];
-    /* The only clause that looks at research / transcript is the one a record
-       enters by carrying `purpose`. If a clause refusing them outright is ever
-       added, read the header above first: it locks a stale-shell participant
-       out of the session. */
+    /* A pool row's `consent` must already exist (a legacy record): a new one,
+       with or without a purpose, is refused. The strings and their runs are in
+       tests/consent-record.test.js, section 7. */
+    assert.match(tree.pool.$clientId.consent[".validate"], /^newData\.val\(\) == null \|\| \(data\.exists\(\) && /);
+  }
+  for (const tree of [rules.consents.$sessionId, rules.consents.orgs.$orgSlug.$sessionId]) {
+    const v = tree.$clientId[".validate"];
+    /* At the record's node, the only clause that looks at research /
+       transcript is the one a record enters by carrying `purpose`. */
     const clauses = v.split("newData.child('research').val()").length - 1;
     assert.strictEqual(clauses, 1, "research consent is now refused somewhere else in the consent rule");
     assert.match(v, /\(!newData\.hasChild\('purpose'\) \|\| \(newData\.child\('purpose'\)\.val\(\) == 'teaching' && /);
