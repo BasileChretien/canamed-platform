@@ -74,11 +74,14 @@ test("the notice names every task started by hand only: the two above and the re
     const yml = live(read(WORKFLOWS, f));
     const on = yml.match(/(?:^|\n)on:([^\n]*)\n((?: [^\n]*\n|\n)*)/);
     assert.ok(on, f + ": no `on:` found");
-    const inline = on[1].replace(/[[\],]/g, " ").trim().split(/\s+/).filter(Boolean);
-    const block = on[2].split("\n").filter((l) => /^ {2}\S/.test(l)).map((l) => l.trim().replace(/:.*$/, ""));
-    const triggers = inline.concat(block);
+    /* The events named anywhere in the `on:` region (up to the next
+       top-level key): block, list or flow mapping, any indentation. */
+    const EVENTS = /\b(workflow_dispatch|schedule|push|pull_request_target|pull_request|workflow_run|workflow_call|repository_dispatch|merge_group|release|issues|issue_comment|deployment|status|check_suite|check_run|create|delete)\b(?=\s*[:,\]}\n]|\s*$)/g;
+    const triggers = [...new Set((on[1] + "\n" + on[2]).match(EVENTS) || [])];
+    assert.ok(triggers.length, f + ": no event read from its `on:`");
+    const secrets = [...yml.matchAll(/secrets\s*(?:\.|\[\s*['"])\s*(\w+)/g)].map((m) => m[1]).filter((n) => n !== "GITHUB_TOKEN");
     return triggers.length === 1 && triggers[0] === "workflow_dispatch" &&
-      /\$\{\{\s*secrets\.(?!GITHUB_TOKEN\b)/.test(yml) && /node\s+scripts\//.test(yml);
+      secrets.length > 0 && /node\s+(?:\.\/)?scripts\//.test(yml);
   });
   assert.deepStrictEqual(byHandOnly.sort(), TASKS.map((t) => t.file).concat(THIRD).sort());
 });
@@ -149,7 +152,7 @@ const SAID = {
         /While the first runs, the answers of the open sessions, with their authors' names and universities, their earlier versions and the names of those who edited them, and the list that links browser-tab identifiers to technical identifiers cross too/,
         /While the second runs, the consent choices on the waiting list and those already stored for the same people cross, with their notice version and date; and, when a copy cannot be moved, the waiting-list entry it is put back into. The third task sends only session identifiers, including those of sessions already deleted/],
     16: [/Material changes since PIS v13:<\/strong> sections 6 and 7 now describe two maintenance tasks that the operator starts by hand/,
-         /they read on a GitHub machine, outside the EEA: the first, the answers of the open sessions with their authors' names and universities, their earlier versions and the names of those who edited them, and the list that links browser-tab identifiers to technical identifiers; the second, the consent choices still kept on the waiting list and those already stored for the same people, with their notice version and date/]
+         /they read on a GitHub machine, outside the EEA: the first, the answers of the open sessions with their authors' names and universities, their earlier versions and the names of those who edited them, and the list that links browser-tab identifiers to technical identifiers; the second, the consent choices still kept on the waiting list and those already stored for the same people, with their notice version and date, and, when a copy cannot be moved, the waiting-list entry it is put back into\. Section 6 also names/]
   },
   fr: {
     6: [/Depuis le 09\/12\/2026, l'exploitant peut aussi lancer à la main deux tâches de maintenance sur les mêmes machines GitHub/,
@@ -165,7 +168,7 @@ const SAID = {
         /Pendant la première, les réponses des séances ouvertes, avec le nom et l'université de leurs auteur·rices, leurs versions antérieures et le nom des personnes qui les ont modifiées, et la liste qui relie les identifiants d'onglet aux identifiants techniques franchissent elles aussi la frontière/,
         /Pendant la seconde, ce sont les choix de consentement de la liste d'attente et ceux déjà enregistrés pour les mêmes personnes, avec la version de la notice et la date, ainsi que, lorsqu'une copie ne peut pas être déplacée, l'entrée de la liste d'attente dans laquelle elle est remise. La troisième tâche n'envoie que des identifiants de séance, y compris ceux de séances déjà supprimées/],
     16: [/Modifications substantielles depuis la version PIS v13 :<\/strong> les sections 6 et 7 décrivent désormais deux tâches de maintenance que l'exploitant lance à la main/,
-         /elles lisent sur une machine GitHub, hors EEE : la première, les réponses des séances ouvertes avec le nom et l'université de leurs auteur·rices, leurs versions antérieures et le nom des personnes qui les ont modifiées, ainsi que la liste qui relie les identifiants d'onglet aux identifiants techniques ; la seconde, les choix de consentement restés sur la liste d'attente et ceux déjà enregistrés pour les mêmes personnes, avec la version de la notice et la date/]
+         /elles lisent sur une machine GitHub, hors EEE : la première, les réponses des séances ouvertes avec le nom et l'université de leurs auteur·rices, leurs versions antérieures et le nom des personnes qui les ont modifiées, ainsi que la liste qui relie les identifiants d'onglet aux identifiants techniques ; la seconde, les choix de consentement restés sur la liste d'attente et ceux déjà enregistrés pour les mêmes personnes, avec la version de la notice et la date, ainsi que, lorsqu'une copie ne peut pas être déplacée, l'entrée de la liste d'attente dans laquelle elle est remise\. La section 6 mentionne/]
   },
   ja: {
     6: [/2026年12月9日からは、運営者が手動で始める2つのメンテナンス処理も、同じGitHubのマシン上で実行できます/,
@@ -195,7 +198,7 @@ const SAID = {
          /どちらの処理も、動いているあいだ、EEA域外にあるGitHubのマシン上でデータを読み込みます/,
          /1つ目は、開いているセッションの回答と、回答を書いた人の名前と所属大学、回答の以前の版とそれを編集した人の名前を読み込みます/,
         /ブラウザタブの識別子と技術的識別子を結び付ける一覧も読み込みます/,
-         /2つ目は、待機リストに残っている同意の選択と、同じ人についてすでに保存されている同意の選択を、通知のバージョンと日付とともに読み込みます/]
+         /2つ目は、待機リストに残っている同意の選択と、同じ人についてすでに保存されている同意の選択を、通知のバージョンと日付とともに読み込みます。 写しを移せなかったときは、その写しを戻す待機リストの行も読み込みます。 第6条には/]
   }
 };
 const NEXT = { 6: "7", 7: "8", 16: "17" };
@@ -237,9 +240,9 @@ test("the change went out under a new notice version: PIS v14 or later", () => {
 
 test("the teaching notice says the tasks read course data too, and sends to sections 6 and 7, in each language", () => {
   const flatFile = (...p) => flat(read(PLATFORM, ...p));
-  const en = /remains in backups for up to 90 days after that\. Maintenance tasks run on GitHub machines, outside the EEA, read parts of it while they run: sections 6 and 7 of the privacy notice say what they read\./;
+  const en = /remains in backups for up to 90 days after that\. Maintenance tasks that run on GitHub machines, outside the EEA, read it, in part or in whole, while they run: sections 6 and 7 of the privacy notice say what they read\./;
   assert.match(flatFile("index.html"), en, "the lobby's static copy");
   assert.match(flatFile("i18n.js"), en, "the English string");
-  assert.match(flatFile("locales", "fr.js"), /Des tâches de maintenance exécutées sur des machines GitHub, hors EEE, en lisent une partie pendant leur exécution : les sections 6 et 7 de la politique de confidentialité précisent ce qu'elles lisent\./);
-  assert.match(flatFile("locales", "ja.js"), /EEA域外にあるGitHubのマシン上で動くメンテナンス処理が、動いているあいだ、このデータの一部を読み込みます。読み込む内容はプライバシーポリシーの第6条と第7条に記載しています。/);
+  assert.match(flatFile("locales", "fr.js"), /Des tâches de maintenance exécutées sur des machines GitHub, hors EEE, les lisent, en tout ou partie, pendant leur exécution : les sections 6 et 7 de la politique de confidentialité précisent ce qu'elles lisent\./);
+  assert.match(flatFile("locales", "ja.js"), /EEA域外にあるGitHubのマシン上で動くメンテナンス処理が、動いているあいだ、このデータの一部またはすべてを読み込みます。読み込む内容はプライバシーポリシーの第6条と第7条に記載しています。/);
 });
