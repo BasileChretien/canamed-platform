@@ -233,7 +233,7 @@ test.describe("Teaching session (a course activity)", () => {
     await expect(notice).toBeVisible();
     await expect(notice).toContainText("This session is a course activity");
     await expect(notice).toContainText("not used for research");
-    await expect(notice).toContainText("TEACH v3");
+    await expect(notice).toContainText("TEACH v4");
     await expect(notice).toContainText("The data controller for this session is Basile Chrétien (CaNaMED project)");
     /* What the notice says is seen by whom is what the screens show. */
     await expect(notice).toContainText("Your name and university are visible to everyone in the session");

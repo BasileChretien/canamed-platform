@@ -2184,7 +2184,7 @@ let started = false, roomCount = 4;
    "research", "teaching" (no consent asked, nothing exported for research),
    or "" when unreadable. */
 let sessionPurpose = "research";
-const TEACHING_NOTICE_VERSION = "TEACH-v3-2026-12";
+const TEACHING_NOTICE_VERSION = "TEACH-v4-2026-12";
 /* false = unreadable after `tries` more attempts. Rules from before the purpose
    refuse the probe too: null (tests/teaching-mode.test.js). */
 function readSessionPurpose(code, tries) {
@@ -3468,7 +3468,7 @@ function readSession(hintId) {
    privacy notice / Participant Information Sheet text changes materially
    so that researchers can identify which version of the notice each
    participant consented to. A bump re-asks on resume (pis-version-lockstep). */
-const CONSENT_NOTICE_VERSION = "PIS-v13-2026-12";
+const CONSENT_NOTICE_VERSION = "PIS-v14-2026-12";
 
 /* ===================== PARTICIPANT: JOIN -> WAITING -> ROOM ===================== */
 function joinParticipant() {

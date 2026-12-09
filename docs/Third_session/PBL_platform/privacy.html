@@ -69,7 +69,7 @@
     <!-- ================== ENGLISH (canonical, legally binding) ===================== -->
     <section data-priv-lang="en">
     <p class="meta">
-      Notice version <strong>PIS v13 · 2026-12</strong>.
+      Notice version <strong>PIS v14 · 2026-12</strong>.
       <a href="index.html">← Back to the platform</a>
     </p>
 
@@ -315,7 +315,21 @@
       and the content is on that machine for as long as the job runs. From 2026-08-27, when the
       platform left Google's paid plan and the storage they used stopped
       accepting writes, they still ran each day but could store no copy; they
-      were switched off on 2026-08-31.</p>
+      were switched off on 2026-08-31. From 2026-12-09 the operator can also
+      start two maintenance tasks by hand on the same GitHub machines. The
+      first locks browser-tab identifiers that were never linked to an
+      account, so that no other member can take them over. To find them it
+      reads, for each open session, the answers written in its groups, each with its author's name and university, its earlier versions and the names of those who edited them, and the list that links browser-tab identifiers to technical identifiers. It writes nothing
+      but those locks. The second moves the copies of consent choices that
+      are still on the waiting list (above) to the place where only their
+      author and the facilitators can read them. For every session, open or
+      closed, it reads those consent choices and the choices already stored for the same people, with their notice version and date, each under a browser-tab identifier. It reads no name and no
+      answer, except that a copy it cannot move is put back into its
+      waiting-list entry, which the task then reads. What a task reads is on
+      the machine for as long as the task runs. Each runs only when the
+      operator starts it, and reports only counts. A third task of this
+      kind, in place since October 2026, deletes the recovery records of
+      sessions that no longer exist; it reads only session identifiers.</p>
 
     <h2>7. International transfers</h2>
     <p>The database is hosted in <strong>Belgium
@@ -339,11 +353,14 @@
       Cloud; it moved to Scaleway when the platform left Google's paid plan.</p>
 
     <p>Those maintenance jobs are still a transfer <strong>outside the
-      EEA</strong>. For all but two of them, what crosses is session identifiers, two dates per
+      EEA</strong>. For all but two of the scheduled jobs, what crosses is session identifiers, two dates per
       session and the certificate records, rather than your session content.
       The two that copy the session database in full (section 6) are the exception:
       they read all of it on a GitHub machine, so your session content does
       cross, once a day for each, while the job runs.
+      The tasks that the operator starts by hand (section 6) are further
+      exceptions, on the days the operator starts them. While the first
+      runs, the answers of the open sessions, with their authors' names and universities, their earlier versions and the names of those who edited them, and the list that links browser-tab identifiers to technical identifiers cross too. While the second runs, the consent choices on the waiting list and those already stored for the same people cross, with their notice version and date; and, when a copy cannot be moved, the waiting-list entry it is put back into. The third task sends only session identifiers, including those of sessions already deleted.
       The technical identifiers described in section 4 cross with them,
       together with their dates and the time slots of their usage counters.
       So do the requests to withdraw consent or to have data erased, and the
@@ -460,8 +477,14 @@
       filled in per cohort).</p>
 
     <h2>16. Versioning</h2>
-    <p>Version <strong>PIS v13 · 2026-12</strong>.
-      <strong>Material changes since PIS v12:</strong>
+    <p>Version <strong>PIS v14 · 2026-12</strong>.
+      <strong>Material changes since PIS v13:</strong>
+      sections 6 and 7 now describe two maintenance tasks that the operator
+      starts by hand. While they run, they read on a GitHub machine, outside
+      the EEA: the first, the answers of the open sessions with their authors' names and universities, their earlier versions and the names of those who edited them, and the list that links browser-tab identifiers to technical identifiers; the second, the consent choices still kept on the waiting list and those already stored for the same people, with their notice version and date, and, when a copy cannot be moved, the waiting-list entry it is put back into.
+      Section 6 also names a third task of this kind, in place since
+      October 2026, which reads only session identifiers.
+      <strong>Material changes since PIS v12, carried forward:</strong>
       section 1 now names the real controller of the CaNaMED project's own
       sessions, Basile Chrétien, and no longer says that the two universities
       are joint controllers; it also explains who the controller is in a
@@ -649,7 +672,7 @@
     <!-- ================== FRANÇAIS ===================== -->
     <section data-priv-lang="fr" hidden>
     <p class="meta">
-      Version de la notice <strong>PIS v13 · 2026-12</strong>.
+      Version de la notice <strong>PIS v14 · 2026-12</strong>.
       <a href="index.html">← Retour à la plateforme</a>
     </p>
 
@@ -928,7 +951,24 @@
       la plateforme a quitté l'offre payante de Google et le stockage qu'elles
       utilisaient a cessé d'accepter les écritures, elles s'exécutaient encore
       chaque jour mais ne pouvaient plus enregistrer de copie ; elles ont été
-      désactivées le 31/08/2026.</p>
+      désactivées le 31/08/2026. Depuis le 09/12/2026, l'exploitant peut aussi
+      lancer à la main deux tâches de maintenance sur les mêmes machines
+      GitHub. La première verrouille les identifiants d'onglet qui n'ont
+      jamais été rattachés à un compte, afin qu'aucun autre membre ne puisse
+      se les approprier. Pour les trouver, elle lit, pour chaque séance
+      ouverte, les réponses écrites dans ses groupes, chacune avec le nom et l'université de son auteur·rice, ses versions antérieures et le nom des personnes qui les ont modifiées, ainsi que la liste qui relie les
+      identifiants d'onglet aux identifiants techniques. Elle n'écrit rien
+      d'autre que ces verrous. La seconde déplace les copies des choix de
+      consentement qui restent sur la liste d'attente (ci-dessus) vers
+      l'endroit que seul·es leur auteur·rice et les animateur·rices peuvent
+      lire. Pour chaque séance, ouverte ou clôturée, elle lit ces choix de consentement et ceux déjà enregistrés pour les mêmes personnes, avec la version de la notice et la date, chacun sous un identifiant d'onglet. Elle ne lit ni nom ni réponse, sauf lorsqu'une
+      copie qu'elle ne peut pas déplacer est remise dans son entrée de la
+      liste d'attente, que la tâche lit alors. Ce qu'une tâche lit se trouve
+      sur la machine pendant toute la durée de la tâche. Chacune ne
+      s'exécute que lorsque l'exploitant la lance et ne consigne que des
+      décomptes. Une troisième tâche de ce type, en place depuis octobre
+      2026, supprime les enregistrements de récupération des séances qui
+      n'existent plus ; elle ne lit que des identifiants de séance.</p>
 
     <h2>7. Transferts internationaux</h2>
     <p>La base est hébergée en <strong>Belgique (région Google
@@ -955,13 +995,17 @@
       quitté l'offre payante de Google.</p>
 
     <p>Ces tâches de maintenance constituent toujours un transfert
-      <strong>hors EEE</strong>. Pour toutes sauf deux, ce qui franchit la frontière, ce sont des
+      <strong>hors EEE</strong>. Pour toutes les tâches planifiées sauf deux, ce qui franchit la frontière, ce sont des
       identifiants de séance, deux dates par séance et les enregistrements de
       certificats, et non le contenu de vos séances. Les deux tâches qui
       copient la base de session intégralement (section 6) font exception : elles la
       lisent en entier sur une machine GitHub, de sorte que le contenu de vos
       séances franchit bien la frontière, une fois par jour pour chacune,
-      pendant la durée de la tâche. Les identifiants
+      pendant la durée de la tâche. Les tâches que l'exploitant lance à la
+      main (section 6) sont d'autres exceptions, les jours où il les lance.
+      Pendant la première, les réponses des séances ouvertes, avec le nom et l'université de leurs auteur·rices, leurs versions antérieures et le nom des personnes qui les ont modifiées, et la liste qui relie les
+      identifiants d'onglet aux identifiants techniques franchissent elles
+      aussi la frontière. Pendant la seconde, ce sont les choix de consentement de la liste d'attente et ceux déjà enregistrés pour les mêmes personnes, avec la version de la notice et la date, ainsi que, lorsqu'une copie ne peut pas être déplacée, l'entrée de la liste d'attente dans laquelle elle est remise. La troisième tâche n'envoie que des identifiants de séance, y compris ceux de séances déjà supprimées. Les identifiants
       techniques décrits en section 4 la franchissent également, avec leurs
       dates et les créneaux horaires de leurs compteurs d'utilisation. Il en va
       de même des demandes de retrait du consentement ou d'effacement et de la
@@ -1097,8 +1141,14 @@
       cohorte).</p>
 
     <h2>16. Versionnement</h2>
-    <p>Version <strong>PIS v13 · 2026-12</strong>.
-      <strong>Modifications substantielles depuis la version PIS v12 :</strong>
+    <p>Version <strong>PIS v14 · 2026-12</strong>.
+      <strong>Modifications substantielles depuis la version PIS v13 :</strong>
+      les sections 6 et 7 décrivent désormais deux tâches de maintenance que
+      l'exploitant lance à la main. Pendant leur durée, elles lisent sur une
+      machine GitHub, hors EEE : la première, les réponses des séances ouvertes avec le nom et l'université de leurs auteur·rices, leurs versions antérieures et le nom des personnes qui les ont modifiées, ainsi que la liste qui relie les identifiants d'onglet aux identifiants techniques ; la seconde, les choix de consentement restés sur la liste d'attente et ceux déjà enregistrés pour les mêmes personnes, avec la version de la notice et la date, ainsi que, lorsqu'une copie ne peut pas être déplacée, l'entrée de la liste d'attente dans laquelle elle est remise.
+      La section 6 mentionne aussi une troisième tâche de ce type, en place depuis
+      octobre 2026, qui ne lit que des identifiants de séance.
+      <strong>Modifications substantielles depuis la version PIS v12, reprises :</strong>
       la section 1 désigne désormais le véritable responsable du traitement
       des séances du projet CaNaMED, Basile Chrétien, et n'indique plus que
       les deux universités sont responsables conjoints ; elle explique aussi
@@ -1313,7 +1363,7 @@
     <!-- ================== 日本語 ===================== -->
     <section data-priv-lang="ja" hidden>
     <p class="meta">
-      通知バージョン <strong>PIS v13 · 2026-12</strong>。
+      通知バージョン <strong>PIS v14 · 2026-12</strong>。
       <a href="index.html">← プラットフォームへ戻る</a>
     </p>
 
@@ -1453,7 +1503,24 @@
       受け取るのは識別子と日付、サインイン方法の名称だけです。
       2026年9月1日までは、このうち2つの処理が<strong>稼働中のセッションデータベース全体</strong>を毎日GitHubのマシンへ複製していました（1つは削除対象の判定のため、もう1つはデータベースの容量測定のためです）。いずれも本来その内容を必要としておらず、現在は複製していません。対応されていない削除のご請求を監視する3つ目の処理も、2026年9月4日から2026年10月7日まで同じように複製していました。この処理に必要だったのはご請求の記録だけで、現在は修正済みです。これらの処理が記録するのは件数と日付だけで、実行ログに個人データが書き込まれることはありません。セッションデータベース全体を複製する残る2つの処理（バックアップと擬似匿名化された研究用エクスポート）は、2026年9月1日に再開しました。保存先は<strong>Scaleway</strong>の<strong>パリ</strong>のオブジェクトストレージで、
       模擬患者チャットを中継しているのと同じ委託先です。複製はEEA域内に留まり、
-      アクセスできるのはプラットフォーム管理者のみです。この2つの処理は、複製を作るために、ほかの処理と同じGitHubのマシン上で稼働中のセッションデータベース全体を1日1回ずつ読み込みます。処理が終わるまでのあいだ、その内容はそのマシン上にあります。2026年8月27日に本プラットフォームがGoogleの有料プランを離れ、それまで使用していたストレージが書き込みを受け付けなくなりました。これらの処理はその後も毎日実行されていましたが、複製を保存できず、2026年8月31日に停止しました。</p>
+      アクセスできるのはプラットフォーム管理者のみです。この2つの処理は、複製を作るために、ほかの処理と同じGitHubのマシン上で稼働中のセッションデータベース全体を1日1回ずつ読み込みます。処理が終わるまでのあいだ、その内容はそのマシン上にあります。2026年8月27日に本プラットフォームがGoogleの有料プランを離れ、それまで使用していたストレージが書き込みを受け付けなくなりました。これらの処理はその後も毎日実行されていましたが、複製を保存できず、2026年8月31日に停止しました。
+      2026年12月9日からは、運営者が手動で始める2つのメンテナンス処理も、同じGitHubのマシン上で実行できます。
+      1つ目は、アカウントと結び付けられなかったブラウザタブの識別子をロックする処理です。
+      ほかのメンバーがその識別子を自分のものにできないようにするために行います。
+      対象の識別子を探すために、この処理は開いているセッションごとに、各グループに書かれた回答を読み込みます。
+      回答には、書いた人の名前と所属大学が付いています。
+      回答の以前の版と、それを編集した人の名前も読み込みます。
+      ブラウザタブの識別子と技術的識別子を結び付ける一覧も読み込みます。
+      書き込むのはロックだけです。
+      2つ目は、待機リストに残っている同意の選択の写し（上記）を、ご本人とファシリテーターだけが読める場所へ移す処理です。
+      この処理は、開いているセッションと終了したセッションのすべてについて、同意の選択を、通知のバージョンと日付とともに読み込みます。
+      同じ人についてすでに保存されている同意の選択も読み込みます。
+      同意の選択は、ブラウザタブの識別子ごとに保存されています。
+      名前や回答は読み込みません。ただし、移せなかった写しを待機リストの行に戻すときは、その行を読み込みます。
+      どちらの処理でも、処理が終わるまでのあいだ、読み込んだ内容はそのマシン上にあります。
+      どちらの処理も運営者が始めたときにだけ実行され、記録するのは件数だけです。
+      同じ種類の3つ目の処理は、2026年10月からあります。
+      すでに存在しないセッションの復旧用の記録を削除する処理で、読み込むのはセッション識別子だけです。</p>
 
     <h2>7. 越境移転</h2>
     <p>データベースは<strong>ベルギー（Google <code>europe-west1</code>リージョン）</strong>にホストされています。日本の参加者にとってはAPPI第28条に基づく越境移転であり、2019年のEU・日本相互十分性認定（PPC）により保護されます。</p>
@@ -1467,9 +1534,18 @@
       2026年8月31日までこの中継はGoogle Cloud上で稼働していましたが、本プラットフォームがGoogleの有料プランを離れたことに伴いScalewayへ移行しました。</p>
 
     <p>これらのメンテナンス処理は現在も<strong>EEA域外</strong>への移転にあたります。
-      ただし2つの処理を除けば、国境を越えるのは、セッション識別子、各セッションの2つの日付、および証明書レコードであり、セッションの内容ではありません。
+      ただし定期処理のうち2つを除けば、国境を越えるのは、セッション識別子、各セッションの2つの日付、および証明書レコードであり、セッションの内容ではありません。
       例外は、セッションデータベース全体を複製する2つの処理です（第6条）。
       この2つはGitHubのマシン上でその全体を読み込むため、処理が動いているあいだ、セッションの内容も毎日国境を越えます。
+      運営者が手動で始める2つの処理（第6条）も例外です。
+      1つ目の処理が動いているあいだ、開いているセッションの回答も国境を越えます。
+      回答を書いた人の名前と所属大学、回答の以前の版とそれを編集した人の名前も越えます。
+      ブラウザタブの識別子と技術的識別子を結び付ける一覧も越えます。
+      2つ目の処理が動いているあいだは、待機リストにある同意の選択と、同じ人についてすでに保存されている同意の選択が、通知のバージョンと日付とともに国境を越えます。
+      写しを移せなかったときは、その写しを戻す待機リストの行も越えます。
+      3つ目の処理が送るのはセッション識別子だけです。
+      すでに削除されたセッションの識別子も含まれます。
+      越えるのは、運営者が処理を始めた日だけです。
       第4条に記載した技術的識別子も、
       その日付および利用回数カウンターの時間帯とともに国境を越えます。
       同意の撤回やデータ削除のご請求と、対応済みのご請求の記録も国境を越えます。
@@ -1546,8 +1622,16 @@
     <p>本研究はカーン側倫理委員会および名古屋側生命倫理委員会により審査・承認されています（番号と日付はコホート毎に記入）。</p>
 
     <h2>16. バージョン管理</h2>
-    <p>バージョン<strong>PIS v13 · 2026-12</strong>。
-      <strong>PIS v12からの重要な変更：</strong>第1条に、CaNaMEDプロジェクトのセッションの実際の管理者であるBasile Chrétienを記載しました。
+    <p>バージョン<strong>PIS v14 · 2026-12</strong>。
+      <strong>PIS v13からの重要な変更：</strong>第6条と第7条に、運営者が手動で始める2つのメンテナンス処理を記載しました。
+      どちらの処理も、動いているあいだ、EEA域外にあるGitHubのマシン上でデータを読み込みます。
+      1つ目は、開いているセッションの回答と、回答を書いた人の名前と所属大学、回答の以前の版とそれを編集した人の名前を読み込みます。
+      ブラウザタブの識別子と技術的識別子を結び付ける一覧も読み込みます。
+      2つ目は、待機リストに残っている同意の選択と、同じ人についてすでに保存されている同意の選択を、通知のバージョンと日付とともに読み込みます。
+      写しを移せなかったときは、その写しを戻す待機リストの行も読み込みます。
+      第6条には、2026年10月からある3つ目の処理も記載しました。
+      この処理が読み込むのはセッション識別子だけです。
+      <strong>PIS v12からの重要な変更（継続掲載）：</strong>第1条に、CaNaMEDプロジェクトのセッションの実際の管理者であるBasile Chrétienを記載しました。
       両大学を共同の管理者とする記載は削除しました。
       授業活動における管理者についても説明しています。
       第2条と第3条には、研究セッションと授業活動という2種類のセッションと、それぞれの法的根拠を記載しました。CaNaMEDプロジェクトが自ら実施する授業活動の法的根拠（正当な利益。異議を申し立てる権利があります）も記載しています。

@@ -903,7 +903,10 @@ test("every copy says what the design asks of it — and does not name a legal b
     assert.match(text, /<a href="mailto:canamed-ethics@unicaen\.fr">canamed-ethics@unicaen\.fr<\/a>/, where);
     /* The legal basis is the privacy notice's to state, once the controller
        has settled it: no article of the GDPR or the APPI in this string. */
-    assert.doesNotMatch(body, /Art\.|Article|art\. ?\d|GDPR|RGPD|APPI|第\s*\d+\s*条|legal basis|base légale|法的根拠/i,
+    /* One reference is not a law's article: the privacy notice's own
+       sections 6 and 7, which Japanese numbers the same way (TEACH v4). */
+    const noSections = body.replace("プライバシーポリシーの第6条と第7条", "");
+    assert.doesNotMatch(noSections, /Art\.|Article|art\. ?\d|GDPR|RGPD|APPI|第\s*\d+\s*条|legal basis|base légale|法的根拠/i,
       where + ": the notice names a legal basis or an article");
     /* And nothing here asks for, or thanks for, consent. */
     assert.doesNotMatch(body, /\bconsent|consentement|同意/i, where + ": a teaching notice must not speak of consent");

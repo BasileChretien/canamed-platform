@@ -466,17 +466,17 @@ test("the full copies are made on a GitHub machine, and the notice says session 
     en: [/Apart from the two full copies described at the end of this paragraph, the jobs that run every day do not read your session content/,
          /each of these two jobs reads the whole live session database on the same GitHub machines as the other jobs, once a day, and the content is on that machine for as long as the job runs/,
          /From 2026-08-27, when the platform left Google's paid plan and the storage they used stopped accepting writes, they still ran each day but could store no copy; they were switched off on 2026-08-31/,
-         /For all but two of them, what crosses is session identifiers, two dates per session and the certificate records, rather than your session content/,
+         /For all but two of the scheduled jobs, what crosses is session identifiers, two dates per session and the certificate records, rather than your session content/,
          /The two that copy the session database in full \(section 6\) are the exception: they read all of it on a GitHub machine, so your session content does cross, once a day for each, while the job runs/],
     fr: [/À l'exception des deux copies intégrales décrites à la fin de ce paragraphe, les tâches qui s'exécutent chaque jour ne lisent pas le contenu de vos séances/,
          /chacune de ces deux tâches lit l'intégralité de la base de session en cours sur les mêmes machines GitHub que les autres tâches, une fois par jour, et le contenu se trouve sur cette machine pendant toute la durée de la tâche/,
          /À partir du 27\/08\/2026, date à laquelle la plateforme a quitté l'offre payante de Google et le stockage qu'elles utilisaient a cessé d'accepter les écritures, elles s'exécutaient encore chaque jour mais ne pouvaient plus enregistrer de copie ; elles ont été désactivées le 31\/08\/2026/,
-         /Pour toutes sauf deux, ce qui franchit la frontière, ce sont des identifiants de séance, deux dates par séance et les enregistrements de certificats, et non le contenu de vos séances/,
+         /Pour toutes les tâches planifiées sauf deux, ce qui franchit la frontière, ce sont des identifiants de séance, deux dates par séance et les enregistrements de certificats, et non le contenu de vos séances/,
          /Les deux tâches qui copient la base de session intégralement \(section 6\) font exception : elles la lisent en entier sur une machine GitHub, de sorte que le contenu de vos séances franchit bien la frontière, une fois par jour pour chacune, pendant la durée de la tâche/],
     ja: [/この段落の最後で述べる、セッションデータベース全体を複製する2つの処理を除き、毎日実行される処理は、セッションの内容を読み込みません/,
          /この2つの処理は、複製を作るために、ほかの処理と同じGitHubのマシン上で稼働中のセッションデータベース全体を1日1回ずつ読み込みます。処理が終わるまでのあいだ、その内容はそのマシン上にあります/,
          /これらの処理はその後も毎日実行されていましたが、複製を保存できず、2026年8月31日に停止しました/,
-         /ただし2つの処理を除けば、国境を越えるのは、セッション識別子、各セッションの2つの日付、および証明書レコードであり、セッションの内容ではありません/,
+         /ただし定期処理のうち2つを除けば、国境を越えるのは、セッション識別子、各セッションの2つの日付、および証明書レコードであり、セッションの内容ではありません/,
          /この2つはGitHubのマシン上でその全体を読み込むため、処理が動いているあいだ、セッションの内容も毎日国境を越えます/]
   };
   /* The headline points at "the end of this paragraph", so the description has

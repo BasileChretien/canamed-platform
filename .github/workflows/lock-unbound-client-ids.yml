@@ -22,10 +22,9 @@
 # mapping table, the keys of the waiting list, tests, surveys and poll, and
 # each room's answers WHOLE (an entry's client id is inside the entry). That
 # content is on the GitHub machine for as long as the job runs, as it is every
-# day for the backup and the export. privacy.html section 6 names those two
-# jobs and not this one: an on-demand run is a reading the notice does not
-# list yet (PR #521 records it as a decision for the operator). Nothing of it
-# is printed or kept.
+# day for the backup and the export. privacy.html sections 6 and 7 name this
+# task since PIS v14 (tests/notice-on-demand-task.test.js ties the two).
+# Nothing of it is printed or kept.
 #
 # THE LOG IS PUBLIC. The script prints counts only. `--list` prints session
 # codes and is never passed here: tests/lock-unbound-workflow.test.js fails if
