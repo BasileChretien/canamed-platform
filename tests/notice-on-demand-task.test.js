@@ -1,5 +1,8 @@
 /* tests/notice-on-demand-task.test.js
  *
+ * (A third, older one, the sweep of orphaned recovery records, reads only
+ * session identifiers; the notice names it in one sentence.)
+ *
  * Two maintenance tasks are started by hand by the operator and run on a
  * GitHub machine: the lock of unbound client ids, which reads the answers of
  * open sessions, and the move of consent records out of waiting-list rows,
@@ -59,8 +62,10 @@ for (const t of TASKS) {
   });
 }
 
-test("the notice says TWO tasks: no other workflow is started by hand only and runs a script on the database", () => {
-  /* A third dispatch-only ops workflow is a third task the notice does not
+const THIRD = "sweep-orphaned-recovery.yml";
+
+test("the notice names every task started by hand only: the two above and the recovery sweep, no other", () => {
+  /* One more dispatch-only ops workflow is a task the notice does not
      name. Scheduled workflows that can also be dispatched are the daily jobs
      the rest of sections 6 and 7 describes (tests/ops-transfer-notice.test.js). */
   const byHandOnly = fs.readdirSync(WORKFLOWS).filter((f) => f.endsWith(".yml")).filter((f) => {
@@ -70,7 +75,30 @@ test("the notice says TWO tasks: no other workflow is started by hand only and r
     return triggers.length === 1 && triggers[0] === "workflow_dispatch" &&
       /FIREBASE_SERVICE_ACCOUNT/.test(yml) && /node\s+scripts\//.test(yml);
   });
-  assert.deepStrictEqual(byHandOnly.sort(), TASKS.map((t) => t.file).sort());
+  assert.deepStrictEqual(byHandOnly.sort(), TASKS.map((t) => t.file).concat(THIRD).sort());
+});
+
+test("the third task reads only session identifiers, as the notice says: every read is shallow, and it prints counts", () => {
+  const yml = live(read(WORKFLOWS, THIRD));
+  assert.doesNotMatch(yml, /\bcron:/);
+  assert.match(yml, /node scripts\/sweep-orphaned-recovery\.js/);
+  const lib = read(ROOT, "scripts", "lib", "recovery-orphans.js");
+  assert.match(lib, /NOTHING HERE READS A RECOVERY CODE\. Every read is `\?shallow=true`/);
+  /* No read of a value: the library reaches the database through the shallow reader only. */
+  const code = lib.split("\n").filter((l) => !/^\s*(\*|\/\*|\/\/)/.test(l)).join("\n");
+  assert.doesNotMatch(code, /\.once\(|\.get\(\)|io\.value\(/);
+  const said = {
+    en: [/A third task of this kind, in place since October 2026, deletes the recovery records of sessions that no longer exist; it reads only session identifiers/,
+         /Section 6 also names a third task of this kind, in place since October 2026, which reads only session identifiers/],
+    fr: [/Une troisième tâche de ce type, en place depuis octobre 2026, supprime les enregistrements de récupération des séances qui n'existent plus ; elle ne lit que des identifiants de séance/,
+         /La section 6 mentionne aussi une troisième tâche de ce type, en place depuis octobre 2026, qui ne lit que des identifiants de séance/],
+    ja: [/同じ種類の3つ目の処理は、2026年10月からあります。 すでに存在しないセッションの復旧用の記録を削除する処理で、読み込むのはセッション識別子だけです/,
+         /第6条には、2026年10月からある3つ目の処理も記載しました。 この処理が読み込むのはセッション識別子だけです/]
+  };
+  for (const lang of ["en", "fr", "ja"]) {
+    assert.match(section(lang, "6", "7"), said[lang][0], lang + " section 6");
+    assert.match(section(lang, "16", "17"), said[lang][1], lang + " section 16");
+  }
 });
 
 test("what the lock script reads is what the notice names: answers whole, and the mapping table", () => {
