@@ -65,7 +65,10 @@ test("the script it runs exists, and is dry by default with --apply to write", (
 });
 
 test("least privilege and pinned inputs, as in the other ops workflows", () => {
-  assert.match(LIVE, /permissions:\n\s+contents: read\n/);
+  /* The whole block: `contents: read` and no other scope. */
+  const perms = LIVE.match(/\n( +)permissions:\n((?:\1 +[^\n]*\n)+)/);
+  assert.ok(perms, "no job-level permissions block");
+  assert.deepStrictEqual(perms[2].split("\n").map((l) => l.trim()).filter(Boolean), ["contents: read"]);
   assert.strictEqual((LIVE.match(/permissions:/g) || []).length, 1);
   const uses = [...LIVE.matchAll(/uses: ([^\s]+)/g)].map((m) => m[1]);
   assert.ok(uses.length >= 2);

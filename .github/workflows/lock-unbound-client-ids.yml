@@ -11,16 +11,20 @@
 # account, so that no other member can claim them (#508). A dry run is the
 # default, here as in the script: tick "apply" to write the locks.
 #
-# WHEN. While no session is in progress (see the script's WHEN), right after a
-# deploy of the session-read rules, and again whenever a facilitator's
-# dashboard says the database refused to remove a waiting-list row.
+# WHEN. While no session is in progress (see the script's WHEN). The
+# session-read rules (#508) are live since 2026-12-09, so: now, and again
+# whenever a facilitator's dashboard says the database refused to remove a
+# waiting-list row. Before a deploy that widens what `clientMapping` grants,
+# run it BEFORE that deploy and again after it, as the script's header says.
 #
 # WHAT REACHES THE RUNNER. The script reads, for each open session, the
 # mapping table, the keys of the waiting list, tests, surveys and poll, and
 # each room's answers WHOLE (an entry's client id is inside the entry). That
 # content is on the GitHub machine for as long as the job runs, as it is every
-# day for the backup and the export (privacy.html section 6). Nothing of it is
-# printed or kept.
+# day for the backup and the export. privacy.html section 6 names those two
+# jobs and not this one: an on-demand run is a reading the notice does not
+# list yet (PR #521 records it as a decision for the operator). Nothing of it
+# is printed or kept.
 #
 # THE LOG IS PUBLIC. The script prints counts only. `--list` prints session
 # codes and is never passed here: tests/lock-unbound-workflow.test.js fails if
