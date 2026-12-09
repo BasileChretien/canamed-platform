@@ -72,12 +72,20 @@ test("the notice names every task started by hand only: the two above and the re
      written; "on the database" = it is handed a secret and runs a script. */
   const byHandOnly = fs.readdirSync(WORKFLOWS).filter((f) => /\.ya?ml$/.test(f)).filter((f) => {
     const yml = live(read(WORKFLOWS, f));
-    const on = yml.match(/(?:^|\n)on:([^\n]*)\n((?: [^\n]*\n|\n)*)/);
+    const on = yml.match(/(?:^|\n)["']?on["']?:([^\n]*)\n((?: [^\n]*\n|\n)*)/);
     assert.ok(on, f + ": no `on:` found");
-    /* The events named anywhere in the `on:` region (up to the next
-       top-level key): block, list or flow mapping, any indentation. */
-    const EVENTS = /\b(workflow_dispatch|schedule|push|pull_request_target|pull_request|workflow_run|workflow_call|repository_dispatch|merge_group|release|issues|issue_comment|deployment|status|check_suite|check_run|create|delete)\b(?=\s*[:,\]}\n]|\s*$)/g;
-    const triggers = [...new Set((on[1] + "\n" + on[2]).match(EVENTS) || [])];
+    /* The events are the first level under `on:` and nothing deeper (an
+       input may be called `delete`): what follows `on:` on its line, with
+       nested values dropped, and the keys or list items at the smallest
+       indentation below it. No list of event names to keep up to date. */
+    let inline = on[1].trim().replace(/^\{([\s\S]*)\}$/, "$1");
+    while (/\{[^{}]*\}/.test(inline)) inline = inline.replace(/\{[^{}]*\}/g, "");
+    const fromLine = inline.match(/[a-z_]+/g) || [];
+    const lines = on[2].split("\n").filter((l) => l.trim());
+    const indent = Math.min(...lines.map((l) => l.match(/^ */)[0].length));
+    const fromBlock = lines.filter((l) => l.match(/^ */)[0].length === indent)
+      .map((l) => l.trim().replace(/^-\s*/, "").replace(/["']/g, "").replace(/:.*$/, ""));
+    const triggers = [...new Set(fromLine.concat(fromBlock))];
     assert.ok(triggers.length, f + ": no event read from its `on:`");
     const secrets = [...yml.matchAll(/secrets\s*(?:\.|\[\s*['"])\s*(\w+)/g)].map((m) => m[1]).filter((n) => n !== "GITHUB_TOKEN");
     return triggers.length === 1 && triggers[0] === "workflow_dispatch" &&
