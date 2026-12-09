@@ -487,3 +487,40 @@ test("entering the room writes an unsaved record again: it lands with no click, 
   await expect.poll(async () => ((await localTree(tab)).rec || {}).research, { timeout: 10_000 }).toBe(true);
   await expect(anyConsentNotice(tab)).toHaveCount(0);
 });
+
+test("entering the room while the new write is unanswered: the notice is already in the room, not on the hidden waiting screen", async ({ page, context }) => {
+  test.setTimeout(240_000);
+  const code = await adminWithSession(page);
+  const tab = await joinRefusingConsent(context, code, "missing");
+  await expect(consentNoticeOn(tab, "waiting")).toBeVisible({ timeout: 10_000 });
+  /* From here a consent write is held: no answer until __answerConsent() (a
+     slow link, or a tab that is offline). */
+  await tab.evaluate(() => {
+    // @ts-ignore
+    const real = window.__realSet;
+    // @ts-ignore
+    window.__held = 0;
+    window.LocalRef.prototype.set = function (v) {
+      if (!/^consents\//.test(this._path)) return real.call(this, v);
+      // @ts-ignore
+      window.__held++;
+      // @ts-ignore
+      return new Promise((res) => { window.__answerConsent = () => res(real.call(this, v)); });
+    };
+  });
+
+  await startSession(page, tab);
+  // @ts-ignore
+  await expect.poll(() => tab.evaluate(() => window.__held), { timeout: 10_000 }).toBeGreaterThanOrEqual(1);
+  expect((await localTree(tab)).rec, "fixture: the write is still unanswered").toBeNull();
+  const box = consentNoticeOn(tab, "app");
+  await expect(box, "the notice waited for the answer on the hidden waiting screen").toBeVisible({ timeout: 10_000 });
+  await expect(tab.locator('#waiting .record-blocked[data-kind="consent"]')).toHaveCount(0);
+  await expect(box).toBeInViewport();
+
+  /* The answer comes, and the record is saved: the notice goes. */
+  // @ts-ignore
+  await tab.evaluate(() => window.__answerConsent());
+  await expect.poll(async () => ((await localTree(tab)).rec || {}).research, { timeout: 10_000 }).toBe(true);
+  await expect(anyConsentNotice(tab)).toHaveCount(0);
+});

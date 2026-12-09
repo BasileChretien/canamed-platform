@@ -3753,10 +3753,11 @@ function writeRoster() {
    the tab's id is shown to be this account's (ensureOwnMapping after the
    refusal, a pool row that landed) and on entering the room. Meanwhile a
    notice with Try again stays on the screen the participant is on, the room
-   included. A success clears it, and an answer that comes after a later
-   write landed changes nothing (tests/consent-record.test.js). */
+   included. A success clears it, and a refusal that comes after a later
+   write landed, or after an earlier write of the same record landed in this
+   join, changes nothing (tests/consent-record.test.js). */
 const CONSENT_AUTO_TRIES = 3;
-let consentNotice = null, consentRefusedIn = "", consentUnsaved = "", consentAutoTries = 0, consentSeq = 0, consentLanded = 0;
+let consentNotice = null, consentRefusedIn = "", consentUnsaved = "", consentAutoTries = 0, consentSeq = 0, consentLanded = 0, consentSavedAs = "";
 function clearConsentNotice() {
   if (consentNotice) recordBlocked(consentNotice, null, "consent");
   consentNotice = null;
@@ -3769,6 +3770,8 @@ function showConsentNotice() {
 function writeConsentRecord() {
   if (!myConsent) return Promise.resolve();
   const code = sessionNum, cid = clientId, seq = ++consentSeq;
+  // what this write would save, and where: a later refusal of the same is not a loss
+  const saves = code + "|" + cid + "|" + JSON.stringify(myConsent);
   // still unsaved, in the session and tab this write was for
   const unsaved = () => joined && consentUnsaved === code && code === sessionNum && cid === clientId;
   const notice = () => { if (unsaved()) showConsentNotice(); };
@@ -3776,23 +3779,26 @@ function writeConsentRecord() {
     // a write for another session or tab says nothing about this one's record
     if (code !== sessionNum || cid !== clientId) return;
     consentLanded = Math.max(consentLanded, seq);
+    consentSavedAs = saves;
     if (consentUnsaved === code) consentUnsaved = "";
     clearConsentNotice();
   }, e => {
     try { consentRefusedIn === code || CanamedTelemetry.record("consent-record-refused", { code: String(e && e.code) }); } catch (_) {}
     consentRefusedIn = code;
-    if (!joined || code !== sessionNum || cid !== clientId || consentLanded > seq) return;
+    if (!joined || code !== sessionNum || cid !== clientId || consentLanded > seq || consentSavedAs === saves) return;
     consentUnsaved = code;
     if (consentAutoTries >= CONSENT_AUTO_TRIES) return notice();
     return ensureOwnMapping(1).then(st => st === "ok" ? retryConsentRecord() : notice(), notice);
   });
 }
-/* Writes the record again if it is still unsaved in this session; past the
-   budget, only moves the notice to the screen in view. */
+/* Writes the record again if it is still unsaved in this session, first
+   moving a notice already shown to the screen in view (the answer may be
+   slow, or never come offline); past the budget, only moves the notice. */
 function retryConsentRecord() {
   if (!joined || consentUnsaved !== sessionNum) return Promise.resolve();
   if (consentAutoTries >= CONSENT_AUTO_TRIES) { showConsentNotice(); return Promise.resolve(); }
   consentAutoTries++;
+  if (consentNotice) showConsentNotice();
   return writeConsentRecord();
 }
 
@@ -3810,6 +3816,7 @@ function _joinParticipantWireUp() {
   // cancel any onDisconnect left over from a prior connection before re-asserting,
   // so a stale server-side remove cannot wipe the entry we are about to write
   try { refMyPool.onDisconnect().cancel(); } catch (e) {}
+  consentSavedAs = "";
   resetPoolRowState();
   consentAutoTries = 0;
   writeOwnPoolRow(resumeRoom);

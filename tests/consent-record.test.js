@@ -814,6 +814,59 @@ test("review round 2 — a refusal that arrives after a later write landed does 
   assert.strictEqual(consentWrites(page), 2, "a saved record written again");
 });
 
+test("review round 4 — a refusal of the record an EARLIER write already saved raises no notice", async () => {
+  /* Two automatic writes of the same record are in flight; the first lands,
+     the second is refused afterwards (the session closed in between). */
+  let refuseW2;
+  const slow = new Promise((res) => { refuseW2 = () => res(true); });
+  const page = joinPage({ refuse: (p, n) => (n === 2 ? slow : false), mapping: "ok" });
+  await page.run("writeConsentRecord()");
+  const w2 = page.run("writeConsentRecord()");
+  refuseW2();
+  await w2;
+  assert.strictEqual(page.s.consentUnsaved, "", "a saved record marked unsaved");
+  assert.deepStrictEqual(page.blocked.filter((b) => b.retry), [], "a notice over a saved record");
+  assert.strictEqual(consentWrites(page), 2, "a saved record written again");
+});
+
+test("review round 4 — only the SAME record, session and tab: a changed record refused after an earlier one landed is said", async () => {
+  const page = joinPage({ refuse: (p, n) => n >= 2 });   // mapping "missing": no automatic write
+  await page.run("writeConsentRecord()");
+  page.s.myConsent = Object.assign({}, page.s.myConsent, { research: false });
+  await page.run("writeConsentRecord()");
+  assert.strictEqual(page.s.consentUnsaved, "abc-def", "a refused change was taken for saved");
+  assert.strictEqual(page.blocked.filter((b) => b.retry).length, 1);
+});
+
+test("review round 4 — a new join forgets what the last one saved (the budget's reset also resets it)", () => {
+  const wire = extractFn(SCRIPT, "_joinParticipantWireUp");
+  assert.match(wire, /consentSavedAs = "";\s*resetPoolRowState\(\);\s*consentAutoTries = 0;\s*writeOwnPoolRow\(resumeRoom\);\s*writeConsentRecord\(\);/);
+});
+
+test("review round 4 — entering the room moves a notice already shown BEFORE the new write is answered", async () => {
+  /* The retry on entering the room may be slow, or never answered offline:
+     the notice must not wait for it on the hidden waiting screen. */
+  let answer;
+  const held = new Promise((res) => { answer = res; });
+  const page = joinPage({ refuse: (p, n) => (n === 1 ? true : held) });   // mapping "missing"
+  await page.run("writeConsentRecord()");
+  assert.deepStrictEqual(page.blocked.filter((b) => b.retry).map((b) => b.card), ["waiting"], "fixture: the notice is on the waiting screen");
+  page.s.myRoom = "Room 1";
+  page.s.onView = "app";
+  const w2 = page.run("retryConsentRecord()");
+  assert.strictEqual(consentWrites(page), 2, "fixture: the write is out, unanswered");
+  assert.deepStrictEqual(page.blocked.slice(-2).map((b) => [b.card, b.retry && "retry"]), [["waiting", null], ["app", "retry"]],
+    "the notice waited for the answer on the hidden waiting screen");
+  answer(false);
+  await w2;
+  assert.strictEqual(page.s.consentUnsaved, "");
+  assert.deepStrictEqual(page.blocked[page.blocked.length - 1], { card: "app", retry: null, why: "consent", atTop: undefined });
+  /* No notice up: a retry shows none before its answer. */
+  const quiet = joinPage({ refuse: (p, n) => n === 1, mapping: "ok" });
+  await quiet.run("writeConsentRecord()");
+  assert.deepStrictEqual(quiet.blocked, [], "a retry with no notice up showed one");
+});
+
 test("review round 3 — a write for session A that lands after the move to B leaves B's notice up", async () => {
   /* W1 (session A) is slow; the participant leaves and joins B; B's write is
      refused and its notice shows; then A's write lands. */

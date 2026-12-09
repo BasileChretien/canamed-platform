@@ -15,7 +15,7 @@
  *     pool copy where it is;
  *   - the node read once more after the removal (review fix 2): a node that
  *     changed meanwhile gets the removed copy's flags merged back, so a false
- *     is never lost; an erased node stays erased; a node that keeps changing
+ *     is not lost; an erased node stays erased; a node that keeps changing
  *     gets a bounded number of merges, then the pool copy back and a failed
  *     count; the put-back is one transaction on the row, so a row that went
  *     (or is no longer a participant's row) is never recreated as a stub;
