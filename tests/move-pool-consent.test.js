@@ -798,13 +798,19 @@ test("the header says when to run it, that it is never run automatically, and th
   assert.match(header, /never run automatically/i);
   assert.match(header, /DRY RUN BY DEFAULT/);
   for (const code of ["0", "1", "2"]) assert.match(header, new RegExp("\\n \\*   " + code + "  "));
-  /* Nothing schedules it. */
+  /* Nothing schedules it: the one workflow that runs it starts by hand only
+     (tests/move-pool-consent-workflow.test.js holds the rest). */
   const wf = path.join(__dirname, "..", ".github", "workflows");
-  if (fs.existsSync(wf)) {
-    for (const f of fs.readdirSync(wf)) {
-      assert.doesNotMatch(fs.readFileSync(path.join(wf, f), "utf8"), /move-pool-consent/, f + " runs the script");
-    }
-  }
+  const runners = fs.readdirSync(wf).filter((f) => {
+    const live = fs.readFileSync(path.join(wf, f), "utf8").split(/\r?\n/).map((l) => l.replace(/(^|\s)#.*$/, "")).join("\n");
+    /* With or without the suffix (node resolves both), and whatever the file
+       is called. */
+    return /scripts\/ops\/move-pool-consent(\.js)?(?![\w-])/.test(live);
+  });
+  assert.deepStrictEqual(runners, ["move-pool-consent.yml"]);
+  const live = fs.readFileSync(path.join(wf, runners[0]), "utf8").split(/\r?\n/).map((l) => l.replace(/(^|\s)#.*$/, "")).join("\n");
+  assert.doesNotMatch(live, /\bcron:|\bschedule:|\bpush:|\bpull_request/, "the script's workflow has a trigger other than the operator");
+  assert.match(live, /\n {2}workflow_dispatch:/);
 });
 
 test("the script finds sessions through session-trees (both trees) and reads with REST shallow reads", () => {

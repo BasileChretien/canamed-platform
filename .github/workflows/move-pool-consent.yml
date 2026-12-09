@@ -1,0 +1,102 @@
+# Run scripts/ops/move-pool-consent.js by hand, with the production credential
+# the other ops workflows use. There is NO schedule: it runs only when the
+# operator presses "Run workflow".
+#
+# WHY A WORKFLOW. The script was written to be run from the operator's machine,
+# which needs the service-account key there. The key exists only as an Actions
+# secret; a workflow keeps it that way.
+#
+# WHAT THE SCRIPT DOES is in its header: for every session, open and closed,
+# it moves the consent records still held in waiting-list rows (sessions from
+# before shell v208) to their private node, then removes the copy in the row.
+# A dry run is the default, here as in the script: tick "apply" to move them.
+#
+# WHEN. While no session is in progress and no erasure is running (see the
+# script's WHEN). The rules that refuse a new record in a row (#512) are live
+# since 2026-12-09, so no new copy appears behind a run. A dry run first; a
+# dry run afterwards is the check (it counts every copy still left).
+#
+# WHAT REACHES THE RUNNER. Per row, the consent record in it and the record at
+# its node: the consent choices, the notice version and a date, under a tab
+# identifier; and, with apply, the row's keys (whether it exists, and whether
+# the copy is its only child). Never a name or a workshop answer, with one
+# exception the script's header describes (a copy put back loads that one
+# row). That is on the GitHub machine for as long as the job runs. Nothing of
+# it is printed or kept.
+#
+# THE LOG IS PUBLIC. The script prints counts only. `--list` prints session
+# codes and, for the "gone meanwhile" cases, client ids; it is never passed
+# here: tests/move-pool-consent-workflow.test.js fails if it appears on a run
+# line.
+#
+# WHAT THIS WORKFLOW CANNOT DO. A "gone meanwhile" case is counted, never
+# named, and the dry run afterwards does not see it (it counts copies in
+# rows, not records at their node). After an erasure that overlapped a run,
+# the erased participant's record may be back at its node, and nothing here
+# says which one. A later run cannot name it either, with or without --list:
+# the row is gone, so the case is never visited again. So: never start this
+# while an erasure is running. If a run reports "gone meanwhile" and an
+# erasure did overlap it, take the session's location key and the client id
+# from that erasure's own record under erasures/ (or its run output), and run
+# scripts/erase-participant.js --client-id <cid> --session <location key>:
+# its header, "A LEFTOVER UNDER A CLIENT ID", is this case. An organisation
+# session's key is orgs/<slug>/<code>.
+
+name: Move pool consent records
+
+on:
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: "Move the records (otherwise a dry run: counts only)"
+        type: boolean
+        required: true
+        default: false
+
+concurrency:
+  group: move-pool-consent
+  cancel-in-progress: false  # a new run never kills one between a node write and a removal
+
+jobs:
+  move:
+    name: Move pool consent records
+    runs-on: ubuntu-latest
+    # About nine round trips per row with apply. A run stopped by the limit
+    # never loses a record from a row (the script's header): run it again.
+    # (With an erasure overlapping it, a stop is one more way to leave the
+    # leftover described above, uncounted.)
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 20
+          # Keyed on the ROOT lock only, as in the other ops workflows.
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      # npm ci, not a floating install: see cleanup-stale-sessions.yml.
+      - name: Install from the committed lockfile
+        run: npm ci --no-audit --no-fund
+
+      - name: Write service-account credentials to a temp file
+        env:
+          SA_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_CANAMED_69785 }}
+        run: |
+          echo "$SA_JSON" > "${RUNNER_TEMP}/sa.json"
+          echo "GOOGLE_APPLICATION_CREDENTIALS=${RUNNER_TEMP}/sa.json" >> "$GITHUB_ENV"
+
+      # The input reaches the shell through the environment, never spliced
+      # into the command line.
+      - name: Move (or count) the consent records in pool rows
+        env:
+          FIREBASE_DATABASE_URL: https://canamed-69785-default-rtdb.europe-west1.firebasedatabase.app
+          MOVE_APPLY: ${{ github.event.inputs.apply == 'true' && '1' || '0' }}
+        run: |
+          if [ "$MOVE_APPLY" = "1" ]; then
+            node scripts/ops/move-pool-consent.js --apply
+          else
+            node scripts/ops/move-pool-consent.js
+          fi
