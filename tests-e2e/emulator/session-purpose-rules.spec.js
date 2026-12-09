@@ -24,14 +24,14 @@
  *      participant wrote;
  *   3. a participant's row in a TEACHING session may go without year of study
  *      and English level, and a research session's may not; a consent record
- *      marked `purpose: "teaching"` is accepted in a teaching session only, and
- *      never with research consent in it;
+ *      (at consents/<code>/<cid>) marked `purpose: "teaching"` is accepted in a
+ *      teaching session only, and never with research consent in it;
  *   4. the product's own writes get through: the real create form with "Course
  *      activity" chosen, and a real join with nothing ticked;
- *   5. what a browser still on the PREVIOUS shell writes into a teaching
- *      session: its e-mail roster entry is refused; its pool row — consent
- *      answers included — is accepted, because that one write IS the
- *      participant (see the header of section 8 in tests/teaching-mode.test.js);
+ *   5. what a browser still on a shell from before v208 writes into a teaching
+ *      session: its e-mail roster entry is refused; and since phase 2 of the
+ *      consent move (v214) its pool row is refused too, because it carries the
+ *      consent answers (see the header of section 8 in tests/teaching-mode.test.js);
  *   6. the probe that lets a client tell rules that predate the purpose from a
  *      read that really failed is readable by anybody and writable by nobody.
  *
@@ -147,15 +147,18 @@ const TREES = [
   ["orgs/<slug>/sessions/", (id) => "orgs/e2e-org/sessions/" + id]
 ];
 
-/* A participant's row and consent record, as the client writes them. */
+/* A participant's row and consent record, as the client writes them: the row
+   carries no record since shell v208, and may not since v214 (phase 2); the
+   record goes to consents/<code>/<cid>. A row is built WITH a record only to
+   show that the rules refuse it. */
 const researchConsent = () => ({ workshop: true, research: false, transcript: false,
   verification: true, version: "PIS-v12-2026-10", at: Date.now() });
 const teachingConsent = () => ({ purpose: "teaching", workshop: false, research: false,
   transcript: false, verification: true, version: "TEACH-v3-2026-12", at: Date.now() });
-const researchRow = (consent) => ({ name: "Emu Student", university: "Caen", year: 3, english: "B2",
-  at: Date.now(), room: null, consent: consent || researchConsent(), stableId: "s".repeat(20) });
-const teachingRow = (consent) => ({ name: "Emu Student", university: "Caen",
-  at: Date.now(), room: null, consent: consent || teachingConsent() });
+const researchRow = (consent) => Object.assign({ name: "Emu Student", university: "Caen", year: 3, english: "B2",
+  at: Date.now(), room: null, stableId: "s".repeat(20) }, consent ? { consent } : {});
+const teachingRow = (consent) => Object.assign({ name: "Emu Student", university: "Caen",
+  at: Date.now(), room: null }, consent ? { consent } : {});
 
 for (const [tree, baseOf] of TREES) {
   test(`rules: ${tree} — the purpose is the creator's to set: once, at creation, to one of two values`, async ({ page, browser }) => {
@@ -298,7 +301,7 @@ for (const [tree, baseOf] of TREES) {
     expect(await tryWrite(page, research + "/clientMapping/" + cid, uid)).toBe("ALLOWED");
 
     /* ── year + English level ──────────────────────────────────────────── */
-    expectDenied(await tryWrite(page, research + "/pool/" + cid, teachingRow(researchConsent())),
+    expectDenied(await tryWrite(page, research + "/pool/" + cid, teachingRow()),
       "a research session's row with no year and no English level");
     expect(await dbReadAsOwner(research + "/pool/" + cid)).toBeNull();
     /* THE ALLOW LEG, twice: the same row in a teaching session, and the full
@@ -307,7 +310,7 @@ for (const [tree, baseOf] of TREES) {
       "the same shape in a teaching session").toBe("ALLOWED");
     const kept = await dbReadAsOwner(teaching + "/pool/" + cid);
     expect(Object.keys(kept).sort(), "and it holds nothing but what was sent")
-      .toEqual(["at", "consent", "name", "university"]);
+      .toEqual(["at", "name", "university"]);
     expect(await tryWrite(page, research + "/pool/" + cid, researchRow()),
       "a research session's full row, as before").toBe("ALLOWED");
 
@@ -320,47 +323,45 @@ for (const [tree, baseOf] of TREES) {
        of a course activity. The research exports leave the whole session out. */
     expect(await tryWrite(page, teaching + "/pool/" + cid, researchRow()),
       "a full row in a teaching session (a stale shell)").toBe("ALLOWED");
-    /* THE PREVIOUS SHELL'S ROW, WITH ITS CONSENT ANSWERS — TOLERATED, and this
-       line is here so that nobody "tightens" it without reading why. That
-       shell sends name, university, year, English level, stableId and the
-       consent record in ONE set(), uncaught, and that row is the participant:
-       it is what the facilitator sees and what a room is assigned to. Refusing
-       research:true would refuse the row and leave the student in the waiting
-       room of a required activity, in no room. The exports leave the whole
-       session out; the next load is the new shell, which replaces the row. */
-    expect(await tryWrite(page, teaching + "/pool/" + cid, researchRow(oldShellConsent())),
-      "the previous shell's row, research and transcript consent included").toBe("ALLOWED");
-    expect((await dbReadAsOwner(teaching + "/pool/" + cid + "/consent")).research,
-      "it landed as sent: the rules cannot rewrite it, only the exports can ignore it").toBe(true);
-    /* …and the new shell's row replaces all of it, in one write. */
+    /* THE PREVIOUS SHELL'S ROW, WITH ITS CONSENT ANSWERS — REFUSED SINCE v214.
+       A shell from before v208 sends name, university, year, English level,
+       stableId and the consent record in ONE set(), and every participant
+       reads the pool, so the record told the room who had refused research.
+       Phase 2 of the consent move refuses any new record in a pool row
+       (tests/consent-record.test.js), and so this whole row: such a browser
+       joins on its next load, which runs the current shell. The full row
+       WITHOUT the record, just above, is the allow leg. */
+    expectDenied(await tryWrite(page, teaching + "/pool/" + cid, researchRow(oldShellConsent())),
+      "a shell from before v208: its row, research and transcript consent included");
+    expect((await dbReadAsOwner(teaching + "/pool/" + cid)).consent, "the refused record did not land").toBeUndefined();
     expect(await tryWrite(page, teaching + "/pool/" + cid, teachingRow()),
       "and the minimal row again").toBe("ALLOWED");
     const replaced = await dbReadAsOwner(teaching + "/pool/" + cid);
-    expect(Object.keys(replaced).sort()).toEqual(["at", "consent", "name", "university"]);
-    expect(replaced.consent.research).toBe(false);
+    expect(Object.keys(replaced).sort()).toEqual(["at", "name", "university"]);
 
-    /* ── the consent record ─────────────────────────────────────────────── */
-    expectDenied(await tryWrite(page, research + "/pool/" + cid, researchRow(teachingConsent())),
+    /* ── the consent record, at its own node ────────────────────────────── */
+    const tRec = consentPathOf(teaching, cid), rRec = consentPathOf(research, cid);
+    expectDenied(await tryWrite(page, rRec, teachingConsent()),
       "a record marked purpose: \"teaching\" in a session that is not one");
-    expectDenied(await tryWrite(page, research + "/pool/" + cid + "/consent", teachingConsent()),
-      "the same, written on the consent node alone");
-    expectDenied(await tryWrite(page, teaching + "/pool/" + cid,
-      teachingRow(Object.assign(teachingConsent(), { research: true }))),
+    expectDenied(await tryWrite(page, tRec, Object.assign(teachingConsent(), { research: true })),
       "a teaching record that carries research consent");
-    expectDenied(await tryWrite(page, teaching + "/pool/" + cid,
-      teachingRow(Object.assign(teachingConsent(), { transcript: true }))),
+    expectDenied(await tryWrite(page, tRec, Object.assign(teachingConsent(), { transcript: true })),
       "a teaching record that carries transcript consent");
-    expectDenied(await tryWrite(page, teaching + "/pool/" + cid,
-      teachingRow(Object.assign(teachingConsent(), { purpose: "research" }))),
+    expectDenied(await tryWrite(page, tRec, Object.assign(teachingConsent(), { purpose: "research" })),
       "a record whose purpose is anything but \"teaching\"");
+    /* …and none of them, nor a good one, in a pool row any more. */
+    expectDenied(await tryWrite(page, teaching + "/pool/" + cid, teachingRow(teachingConsent())),
+      "the teaching record inside a pool row");
+    expectDenied(await tryWrite(page, research + "/pool/" + cid + "/consent", researchConsent()),
+      "the research record, on a pool row's consent node alone");
     /* THE ALLOW LEGS: the teaching record in the teaching session, and the
        research record — no purpose — in the research one. */
-    expect(await tryWrite(page, teaching + "/pool/" + cid, teachingRow(teachingConsent())),
+    expect(await tryWrite(page, tRec, teachingConsent()),
       "the teaching record, in a teaching session").toBe("ALLOWED");
-    expect((await dbReadAsOwner(teaching + "/pool/" + cid + "/consent")).purpose).toBe("teaching");
-    expect(await tryWrite(page, research + "/pool/" + cid, researchRow(researchConsent())),
+    expect((await dbReadAsOwner(tRec)).purpose).toBe("teaching");
+    expect(await tryWrite(page, rRec, researchConsent()),
       "the research record, in a research session").toBe("ALLOWED");
-    expect((await dbReadAsOwner(research + "/pool/" + cid + "/consent")).purpose).toBeUndefined();
+    expect((await dbReadAsOwner(rRec)).purpose).toBeUndefined();
   });
 }
 

@@ -1004,6 +1004,18 @@ const TTI_LIMIT_MS = onCI ? 6000 : 3000;
 //     "rowed" notices, per-read catches in the export, the checked
 //     waiting-list write tied to its join, and the join-only fresh id for an
 //     unbound legacy row). MARGIN ~2.11 KB.
+//   2026-12-07 (twenty-third entry): CAP UNCHANGED (159). Consent record,
+//     phase 2 (shell v214): the pool-row fallback is gone; a refused record
+//     is said with a notice of its own kind (writeConsentRecord,
+//     recordBlocked). Measured as deployed (the build, LF, gzip 9, the 15
+//     eager assets), on #508's branch at v213 -> v214: 156.89 -> 157.05 KB
+//     (+0.16 KB, script.js). Review fix 1 (#512): the refused record is
+//     written again by itself, bounded (retryConsentRecord), and its notice
+//     follows the participant into the room: 157.05 -> 157.21 KB (+0.16 KB,
+//     script.js). Review round 2: the notice only while the record is
+//     still unsaved, and a refusal that a later landed write overtook
+//     ignored: 157.21 -> 157.30 KB (+0.09 KB, script.js). Round 3: a landed
+//     write clears only its own session's notice: 157.31 KB. MARGIN ~1.69 KB.
 const FIRST_PARTY_BYTES_LIMIT_KB = 159;
 
 test.describe("Perf budget — splash", () => {

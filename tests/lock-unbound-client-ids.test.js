@@ -141,6 +141,28 @@ test("the rules' owner-only nodes are exactly the ones the script reads, in both
   for (const read of ['p("/poll")', 'rp("/tests")', 'rp("/survey")']) assert.ok(src.includes(read), read);
 });
 
+test("review of #512, round 5 — the lock is idempotent when the SDK re-runs it after its commit", () => {
+  /* A commit whose acknowledgement is lost is re-run with the committed
+     value: the lock must keep it (and count it locked), not abort. */
+  const { lockUpdate } = require("../scripts/ops/lock-unbound-client-ids");
+  assert.strictEqual(lockUpdate(null), LOCKED_CLIENT_MAPPING);
+  assert.strictEqual(lockUpdate(lockUpdate(null)), LOCKED_CLIENT_MAPPING, "the rerun aborts on its own lock");
+  assert.strictEqual(lockUpdate("uReal"), undefined, "the lock must abort on a real binding, leaving it as it is");
+  const src = require("node:fs").readFileSync(require.resolve("../scripts/ops/lock-unbound-client-ids"), "utf8");
+  assert.match(src, /\.transaction\(lockUpdate\)/, "main() does not use lockUpdate");
+});
+
+test("review of #512, round 6 — the summary does not claim every lock as this run's own", async () => {
+  /* lockUpdate keeps a lock it finds (its own commit re-run, or another run's
+     lock meanwhile: the two look the same), so the count says both. */
+  const lines = [];
+  await run({ apply: true }, {
+    locations: async () => LOCS, io: fakeIo(TREE), lock: async (loc, cid) => cid !== "cY", log: (l) => lines.push(l),
+  });
+  const summary = lines.find((l) => /^locked: /.test(l)) || "";
+  assert.match(summary, /^locked: 5 \(by this run, or already locked by another run meanwhile\); bound meanwhile, left alone: 1$/, summary);
+});
+
 test("arguments: --apply and --list only", () => {
   assert.deepStrictEqual(parseArgs(["--apply"]), { apply: true, list: false, bad: null });
   assert.strictEqual(parseArgs(["--force"]).bad, "--force");

@@ -518,8 +518,20 @@ function encodeRestPath(path) {
 }
 
 function makeRestGetter(opts, query, what) {
-  const base = String(opts.databaseURL || "").replace(/\/+$/, "");
-  if (!/^https:\/\//.test(base)) {
+  /* The local emulator (scripts/lib/db-target.js): plain http to a loopback
+     host, the namespace as ?ns=. Taken only while FIREBASE_DATABASE_EMULATOR_HOST
+     names that same host, so a target object alone cannot point a reader away
+     from production. */
+  const emu = opts.emulator || null;
+  if (emu) {
+    const { LOOPBACK_HOST } = require("./db-target");
+    if (!LOOPBACK_HOST.test(String(emu.host)) || process.env.FIREBASE_DATABASE_EMULATOR_HOST !== emu.host) {
+      throw new Error("an emulator reader needs FIREBASE_DATABASE_EMULATOR_HOST set to its loopback host");
+    }
+  }
+  const base = emu ? "http://" + emu.host : String(opts.databaseURL || "").replace(/\/+$/, "");
+  const nsQuery = emu ? (query ? "&" : "?") + "ns=" + encodeURIComponent(emu.ns) : "";
+  if (!emu && !/^https:\/\//.test(base)) {
     throw new Error("readSessionLocationsShallow needs an https databaseURL, got: " + base);
   }
   const cred = opts.app && opts.app.options && opts.app.options.credential;
@@ -533,7 +545,7 @@ function makeRestGetter(opts, query, what) {
 
   return async function restGet(path) {
     const { access_token: token } = await cred.getAccessToken();
-    const res = await fetch(base + "/" + path + ".json" + query, {
+    const res = await fetch(base + "/" + path + ".json" + query + nsQuery, {
       headers: { Authorization: "Bearer " + token }
     });
     if (!res.ok) {

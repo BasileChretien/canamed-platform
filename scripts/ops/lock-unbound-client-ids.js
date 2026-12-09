@@ -50,24 +50,41 @@
  *   node scripts/ops/lock-unbound-client-ids.js --apply    # write the locks
  *
  * `--list` prints session codes: do not use it anywhere a log is kept.
+ * FIREBASE_DATABASE_EMULATOR_HOST (+ FIREBASE_DATABASE_EMULATOR_NS) points it
+ * at a local emulator instead of production, and refuses to combine with a
+ * production credential or URL (scripts/lib/db-target.js); the emulator
+ * suite runs it that way (tests-e2e/emulator/ops-scripts-real-sdk.spec.js).
  *
  * EXIT CODES
  *   0  done, or a dry run, or nothing to lock
  *   1  a read or a write failed (what was written before it stays written:
  *      each lock is its own transaction, and a lock is never wrong to keep)
- *   2  refused before anything was read: an unknown argument
+ *   2  refused before anything was read: an unknown argument, or the
+ *      database target (scripts/lib/db-target.js: an emulator variable set
+ *      without the other, a non-loopback emulator host, the emulator
+ *      combined with a production credential or URL, or a
+ *      FIREBASE_DATABASE_URL that is not a valid https URL; never echoed)
  */
 
 "use strict";
 
 const { LOCKED_CLIENT_MAPPING } = require("../lib/locked-mapping");
+
+/* The lock's update: an empty mapping -> the lock; the lock itself -> kept
+   (the SDK re-runs an update after a commit whose acknowledgement was lost,
+   with the committed value; a lock another run wrote meanwhile looks the
+   same, so both are counted locked and the summary says so);
+   anything else (bound meanwhile) -> abort. The SDK calls it first with its
+   cached null, which reaches the server. */
+const lockUpdate = (cur) => (cur === null || cur === LOCKED_CLIENT_MAPPING ? LOCKED_CLIENT_MAPPING : undefined);
 const {
   readSessionLocationsShallow, shallowKeysOf, encodeRestPath, safeLabel,
   makeRestShallowReader, makeRestValueReader,
 } = require("../lib/session-trees");
+const { dbTarget, describeTarget, adminAppFor } = require("../lib/db-target");
 
-const DB_URL = process.env.FIREBASE_DATABASE_URL
-  || "https://canamed-69785-default-rtdb.europe-west1.firebasedatabase.app";
+/* The production database; FIREBASE_DATABASE_URL overrides it (db-target.js). */
+const DB_URL = "https://canamed-69785-default-rtdb.europe-west1.firebasedatabase.app";
 
 const isMap = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 const ANSWER_BUCKETS = ["moduleA", "moduleB", "moduleBranched"];
@@ -163,8 +180,12 @@ async function run(opts, deps) {
   }
   log("sessions: " + locs.length + " (" + open + " open, " + closed + " closed, skipped)");
   log("unbound client ids (records or a waiting-list row) in open sessions: " + toLock);
-  if (opts.apply) log("locked: " + locked + (already ? "; bound meanwhile, left alone: " + already : ""));
-  else log("dry run: nothing written. Pass --apply to lock them.");
+  /* lockUpdate keeps a lock it finds: its own commit re-run after a lost
+     acknowledgement, or another run's lock meanwhile, which look the same. */
+  if (opts.apply) {
+    log("locked: " + locked + " (by this run, or already locked by another run meanwhile)" +
+      (already ? "; bound meanwhile, left alone: " + already : ""));
+  } else log("dry run: nothing written. Pass --apply to lock them.");
   return { open, closed, toLock, locked, already };
 }
 
@@ -174,25 +195,26 @@ async function main() {
     console.error("unknown argument: " + opts.bad + " (expected --apply, --list)");
     process.exit(2);
   }
-  const { initializeApp, getApps, cert } = require("firebase-admin/app");
+  let target;
+  try { target = dbTarget(process.env, DB_URL); } catch (e) {
+    console.error(e.message);
+    process.exit(2);
+  }
+  /* First line: which database this run is against (db-target.js). */
+  console.log(describeTarget(target));
   const { getDatabase } = require("firebase-admin/database");
-  const raw = process.env.GOOGLE_APPLICATION_CREDENTIALS_JSON;
-  const app = getApps().length ? getApps()[0] : (raw
-    ? initializeApp({ credential: cert(JSON.parse(raw)), databaseURL: DB_URL })
-    : initializeApp({ databaseURL: DB_URL }));
+  const app = adminAppFor(target, process.env);
   const db = getDatabase(app);
   /* Over REST, so the keys of tests/ and survey/ are listed without reading
      their content (the Admin SDK has no shallow read). */
-  const io = {
-    shallow: makeRestShallowReader({ databaseURL: DB_URL, app }),
-    value: makeRestValueReader({ databaseURL: DB_URL, app }),
-  };
+  const where = { databaseURL: target.databaseURL, emulator: target.emulator, app };
+  const io = { shallow: makeRestShallowReader(where), value: makeRestValueReader(where) };
   try {
     await run(opts, {
-      locations: () => readSessionLocationsShallow({ databaseURL: DB_URL, app }),
+      locations: () => readSessionLocationsShallow(where),
       io,
       lock: (loc, cid) => db.ref(loc.path + "/clientMapping/" + cid)
-        .transaction((cur) => (cur === null ? LOCKED_CLIENT_MAPPING : undefined))
+        .transaction(lockUpdate)
         .then((r) => r.committed),
     });
   } catch (e) {
@@ -204,4 +226,4 @@ async function main() {
 
 if (require.main === module) main();
 
-module.exports = { planLocks, answerCids, readSession, run, parseArgs };
+module.exports = { planLocks, answerCids, readSession, run, parseArgs, lockUpdate };

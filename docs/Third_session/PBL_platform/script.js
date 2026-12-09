@@ -2210,12 +2210,10 @@ function linkId() {
   return sessionPurpose !== "teaching" && typeof stableId === "string" && stableId;
 }
 /* The pool row (everyone reads it). A teaching session's has no year, English
-   level or linkage id; the consent record only if its node refused it in
-   this session. */
-let consentInPool = "";
+   level or linkage id. Never the consent record: that has its own node, and
+   the rules refuse a new one in a pool row (tests/consent-record.test.js). */
 function poolRow(room) {
   const row = { name: myName, university: myUniversity, at: serverNow(), room: room };
-  if (consentInPool === sessionNum) row.consent = myConsent;
   return sessionPurpose === "teaching" ? row
     : Object.assign(row, { year: myYear, english: myEnglish, stableId: stableId });
 }
@@ -3749,13 +3747,69 @@ function writeRoster() {
   }
 }
 
+/* The record goes to consents/<code>/<cid> only. Refused: no copy anywhere
+   else, and the workshop goes on. Until it lands (consentUnsaved) it is
+   written again by itself, CONSENT_AUTO_TRIES times per join at most: once
+   the tab's id is shown to be this account's (ensureOwnMapping after the
+   refusal, a pool row that landed) and on entering the room. Meanwhile a
+   notice with Try again stays on the screen the participant is on, the room
+   included. A success clears it, and a refusal that comes after a later
+   write landed, or after an earlier write of the same record landed in this
+   join, changes nothing (a record erased by the operator in between is not
+   announced as unsaved either). Tests: tests/consent-record.test.js. */
+const CONSENT_AUTO_TRIES = 3;
+let consentNotice = null, consentRefusedIn = "", consentUnsaved = "", consentAutoTries = 0, consentSeq = 0, consentLanded = 0, consentSavedAs = "";
+function clearConsentNotice() {
+  if (consentNotice) recordBlocked(consentNotice, null, "consent");
+  consentNotice = null;
+}
+function showConsentNotice() {
+  clearConsentNotice();
+  consentNotice = (myRoom && el("app")) || screenOnView();
+  recordBlocked(consentNotice, writeConsentRecord, "consent", true);
+}
 function writeConsentRecord() {
   if (!myConsent) return Promise.resolve();
-  return db.ref(consentBasePath(sessionNum) + "/" + clientId).set(myConsent).catch(e => {
-    try { consentInPool === sessionNum || CanamedTelemetry.record("consent-record-fallback", { code: String(e && e.code) }); } catch (_) {}
-    consentInPool = sessionNum;
-    return refMyPool.child("consent").set(myConsent).catch(() => {});
+  const code = sessionNum, cid = clientId, seq = ++consentSeq;
+  // what this write would save, and where: a later refusal of the same is not a loss
+  const saves = code + "|" + cid + "|" + JSON.stringify(myConsent);
+  // still unsaved, in the session and tab this write was for
+  const unsaved = () => joined && consentUnsaved === code && code === sessionNum && cid === clientId;
+  const notice = () => { if (unsaved()) showConsentNotice(); };
+  return db.ref(consentBasePath(code) + "/" + cid).set(myConsent).then(() => {
+    // a write for another session or tab says nothing about this one's record
+    if (code !== sessionNum || cid !== clientId) return;
+    consentLanded = Math.max(consentLanded, seq);
+    consentSavedAs = saves;
+    if (consentUnsaved === code) consentUnsaved = "";
+    clearConsentNotice();
+  }, e => {
+    try { consentRefusedIn === code || CanamedTelemetry.record("consent-record-refused", { code: String(e && e.code) }); } catch (_) {}
+    consentRefusedIn = code;
+    if (!joined || code !== sessionNum || cid !== clientId || consentLanded > seq || consentSavedAs === saves) return;
+    consentUnsaved = code;
+    if (consentAutoTries >= CONSENT_AUTO_TRIES) return notice();
+    return ensureOwnMapping(1).then(st => st === "ok" ? retryConsentRecord() : notice(), notice);
   });
+}
+/* True when the notice's box is on the screen in view (Try again removes the
+   box and leaves consentNotice pointing at its card). */
+function consentNoticeInView() {
+  const card = (myRoom && el("app")) || screenOnView();
+  return !!(card && consentNotice === card && card.querySelector('.record-blocked[data-kind="consent"]'));
+}
+/* Writes the record again if it is still unsaved in this session. A notice
+   that was shown and is not on the screen in view (left on the waiting
+   screen on entering the room, or taken off by Try again) is put there
+   first: the answer may be slow, or never come offline. One already in view
+   is left as it is, with no scroll. Past the budget, nothing is written:
+   the notice is only put on the screen in view if it is not there. */
+function retryConsentRecord() {
+  if (!joined || consentUnsaved !== sessionNum) return Promise.resolve();
+  if (consentAutoTries >= CONSENT_AUTO_TRIES) { if (!consentNoticeInView()) showConsentNotice(); return Promise.resolve(); }
+  consentAutoTries++;
+  if (consentNotice && !consentNoticeInView()) showConsentNotice();
+  return writeConsentRecord();
 }
 
 function _joinParticipantWireUp() {
@@ -3772,7 +3826,9 @@ function _joinParticipantWireUp() {
   // cancel any onDisconnect left over from a prior connection before re-asserting,
   // so a stale server-side remove cannot wipe the entry we are about to write
   try { refMyPool.onDisconnect().cancel(); } catch (e) {}
+  consentSavedAs = "";
   resetPoolRowState();
+  consentAutoTries = 0;
   writeOwnPoolRow(resumeRoom);
   writeConsentRecord();
   // Under the signed-in user's history; a no-op for anonymous joiners (#347).
@@ -3825,7 +3881,8 @@ function screenOnView() {
 function writeOwnPoolRow(room) {
   const j = poolJoin, mine = () => j === poolJoin;
   poolRowState = "writing";
-  const done = () => { if (mine()) { poolRowState = ""; recordBlocked(screenOnView()); } };
+  // a row that landed shows the id is this account's: an unsaved consent record can go now
+  const done = () => { if (mine()) { poolRowState = ""; recordBlocked(screenOnView()); retryConsentRecord(); } };
   return refMyPool.set(poolRow(room)).then(done, () =>
     ensureOwnMapping(3).then(st => st === "ok" ? refMyPool.set(poolRow(room)).then(done) : Promise.reject(st))
       .catch(st => {
@@ -3949,21 +4006,27 @@ function ensureOwnMapping(tries) {
       : claimClientMapping().then(() => new Promise(r => setTimeout(r, 600))).then(() => ensureOwnMapping(tries - 1)));
 }
 /* In-card notice that answers cannot be saved; no retry clears it. "taken":
-   reloading with a fresh tab id is the only way out, so that is the button. */
+   reloading with a fresh tab id is the only way out, so that is the button.
+   "consent" (the consent record) is a notice of its own kind: clearing or
+   replacing one kind leaves the other in place. */
 function recordBlocked(card, retry, why, atTop) {
-  let box = card && card.querySelector(".record-blocked");
+  const kind = why === "consent" ? "consent" : "answers";
+  let box = card && card.querySelector('.record-blocked[data-kind="' + kind + '"]');
   if (box) box.remove();
   if (!card || !retry) return;
   const taken = why === "taken" || why === "rowed";
   box = document.createElement("div");
   box.className = "record-blocked";
+  box.dataset.kind = kind;
   box.setAttribute("role", "alert");
   const p = document.createElement("p");
-  p.textContent = why === "taken"
-    ? "This page is linked to another sign-in, so your answers cannot be saved here. Reload the page and join the session again."
-    : why === "rowed"
-      ? "This page could not be linked to you, so your answers cannot be saved here. Reload the page and join the session again."
-      : "Your answers cannot be saved right now. Check your connection, then try again.";
+  p.textContent = kind === "consent"
+    ? "Your consent choice could not be saved. You can go on with the workshop; check your connection, then try again."
+    : why === "taken"
+      ? "This page is linked to another sign-in, so your answers cannot be saved here. Reload the page and join the session again."
+      : why === "rowed"
+        ? "This page could not be linked to you, so your answers cannot be saved here. Reload the page and join the session again."
+        : "Your answers cannot be saved right now. Check your connection, then try again.";
   const b = document.createElement("button");
   b.type = "button";
   b.className = "teams-btn record-retry";
@@ -5133,6 +5196,8 @@ function enterRoom(roomName, asAdmin) {
   el("leave-btn").classList.toggle("hidden", asAdmin);
 
   if (!asAdmin) saveResume(roomName);
+  // an unsaved consent record: written again, its notice brought into the room
+  if (!asAdmin) retryConsentRecord();
   if (!wired) { wireRoomUI(); wired = true; }
   setHeaderBadge();
   startRoom();

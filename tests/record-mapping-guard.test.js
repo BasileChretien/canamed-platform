@@ -132,8 +132,9 @@ test("the notice is announced and offers a retry; without a retry it is cleared"
    otherwise stops and says so on the waiting screen; the listener re-asserts
    only when no write is in flight or refused. */
 function poolSandbox({ firstSetFails = true, mapping = "missing", inRoom = false } = {}) {
-  const calls = { sets: 0, blocked: [] };
+  const calls = { sets: 0, blocked: [], consentRetries: 0 };
   const sandbox = {
+    retryConsentRecord: () => { calls.consentRetries++; },
     refMyPool: { set: () => { calls.sets++; return calls.sets === 1 && firstSetFails ? Promise.reject(new Error("denied")) : Promise.resolve(); } },
     poolRow: (room) => ({ room }),
     el: (id) => ({ id, classList: { contains: (c) => c === "hidden" && id === "app" && !inRoom } }),
@@ -152,6 +153,9 @@ test("pool row: written at once when the binding is there", async () => {
   assert.strictEqual(calls.sets, 1);
   assert.strictEqual(vm.runInContext("poolRowState", sandbox), "");
   assert.deepStrictEqual(calls.blocked, [{ card: "waiting", retry: "undefined", why: undefined, atTop: undefined }], "any notice is cleared");
+  /* A row that landed shows the id is this account's: an unsaved consent
+     record is written again then (tests/consent-record.test.js). */
+  assert.strictEqual(calls.consentRetries, 1);
 });
 
 test("pool row: refused, then the binding lands: written on the second try", async () => {
@@ -168,6 +172,7 @@ test("pool row: refused and no binding: stops, and the screen on view says so, a
     assert.strictEqual(calls.sets, 1, "no second write without a binding");
     assert.strictEqual(vm.runInContext("poolRowState", sandbox), "refused");
     assert.deepStrictEqual(calls.blocked, [{ card: "waiting", retry: "function", why, atTop: true }]);
+    assert.strictEqual(calls.consentRetries, 0, "no consent retry without a row that landed");
   }
 });
 
@@ -190,6 +195,7 @@ test("pool row: a stale write from an earlier join cannot mark the next one refu
     el: (id) => ({ id, classList: { contains: () => true } }),
     ensureOwnMapping: () => Promise.resolve("missing"),
     recordBlocked: (card, retry) => calls.blocked.push(typeof retry),
+    retryConsentRecord: () => {},
   };
   vm.createContext(sandbox);
   vm.runInContext("var poolRowState = '', poolJoin = 0;\n" +
@@ -207,7 +213,7 @@ test("pool row: a stale write from an earlier join cannot mark the next one refu
 
 test("pool row: the state is reset on each join and on Leave", () => {
   const wire = fnSource("_joinParticipantWireUp");
-  assert.match(wire, /resetPoolRowState\(\);\s*writeOwnPoolRow\(resumeRoom\);/);
+  assert.match(wire, /resetPoolRowState\(\);\s*consentAutoTries = 0;\s*writeOwnPoolRow\(resumeRoom\);/);
   assert.match(SCRIPT, /if \(refMyPool\) refMyPool\.remove\(\);\s*resetPoolRowState\(\);/);
 });
 
