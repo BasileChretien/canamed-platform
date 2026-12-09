@@ -68,12 +68,17 @@ test("the notice names every task started by hand only: the two above and the re
   /* One more dispatch-only ops workflow is a task the notice does not
      name. Scheduled workflows that can also be dispatched are the daily jobs
      the rest of sections 6 and 7 describes (tests/ops-transfer-notice.test.js). */
-  const byHandOnly = fs.readdirSync(WORKFLOWS).filter((f) => f.endsWith(".yml")).filter((f) => {
+  /* Every workflow file, whatever its extension and however its `on:` is
+     written; "on the database" = it is handed a secret and runs a script. */
+  const byHandOnly = fs.readdirSync(WORKFLOWS).filter((f) => /\.ya?ml$/.test(f)).filter((f) => {
     const yml = live(read(WORKFLOWS, f));
-    const on = yml.match(/\non:\n([\s\S]*?)\n\S/);
-    const triggers = on ? on[1].split("\n").filter((l) => /^ {2}\S/.test(l)).map((l) => l.trim().replace(/:.*$/, "")) : [];
+    const on = yml.match(/(?:^|\n)on:([^\n]*)\n((?: [^\n]*\n|\n)*)/);
+    assert.ok(on, f + ": no `on:` found");
+    const inline = on[1].replace(/[[\],]/g, " ").trim().split(/\s+/).filter(Boolean);
+    const block = on[2].split("\n").filter((l) => /^ {2}\S/.test(l)).map((l) => l.trim().replace(/:.*$/, ""));
+    const triggers = inline.concat(block);
     return triggers.length === 1 && triggers[0] === "workflow_dispatch" &&
-      /FIREBASE_SERVICE_ACCOUNT/.test(yml) && /node\s+scripts\//.test(yml);
+      /\$\{\{\s*secrets\.(?!GITHUB_TOKEN\b)/.test(yml) && /node\s+scripts\//.test(yml);
   });
   assert.deepStrictEqual(byHandOnly.sort(), TASKS.map((t) => t.file).concat(THIRD).sort());
 });
@@ -133,57 +138,64 @@ const SAID = {
   en: {
     6: [/From 2026-12-09 the operator can also start two maintenance tasks by hand on the same GitHub machines/,
         /The first locks browser-tab identifiers that were never linked to an account, so that no other member can take them over/,
-        /it reads, for each open session, the answers written in its groups, each with its author's name and university, and the list that links browser-tab identifiers to technical identifiers/,
+        /it reads, for each open session, the answers written in its groups, each with its author's name and university, its earlier versions and the names of those who edited them, and the list that links browser-tab identifiers to technical identifiers/,
         /It writes nothing but those locks/,
         /The second moves the copies of consent choices that are still on the waiting list \(above\) to the place where only their author and the facilitators can read them/,
-        /For every session, open or closed, it reads those consent choices with their notice version and date, each under a browser-tab identifier/,
+        /For every session, open or closed, it reads those consent choices and the choices already stored for the same people, with their notice version and date, each under a browser-tab identifier/,
         /It reads no name and no answer, except that a copy it cannot move is put back into its waiting-list entry, which the task then reads/,
         /What a task reads is on the machine for as long as the task runs/,
         /Each runs only when the operator starts it, and reports only counts/],
     7: [/The tasks that the operator starts by hand \(section 6\) are further exceptions, on the days the operator starts them/,
-        /While the first runs, the answers of the open sessions, with their authors' names and universities, and the list that links browser-tab identifiers to technical identifiers cross too/,
-        /While the second runs, the consent choices it moves cross, with their notice version and date/],
+        /While the first runs, the answers of the open sessions, with their authors' names and universities, their earlier versions and the names of those who edited them, and the list that links browser-tab identifiers to technical identifiers cross too/,
+        /While the second runs, the consent choices on the waiting list and those already stored for the same people cross, with their notice version and date; and, when a copy cannot be moved, the waiting-list entry it is put back into. The third task sends only session identifiers, including those of sessions already deleted/],
     16: [/Material changes since PIS v13:<\/strong> sections 6 and 7 now describe two maintenance tasks that the operator starts by hand/,
-         /they read on a GitHub machine, outside the EEA: the first, the answers of the open sessions with their authors' names and universities, and the list that links browser-tab identifiers to technical identifiers; the second, the consent choices still kept on the waiting list, with their notice version and date/]
+         /they read on a GitHub machine, outside the EEA: the first, the answers of the open sessions with their authors' names and universities, their earlier versions and the names of those who edited them, and the list that links browser-tab identifiers to technical identifiers; the second, the consent choices still kept on the waiting list and those already stored for the same people, with their notice version and date/]
   },
   fr: {
     6: [/Depuis le 09\/12\/2026, l'exploitant peut aussi lancer à la main deux tâches de maintenance sur les mêmes machines GitHub/,
         /La première verrouille les identifiants d'onglet qui n'ont jamais été rattachés à un compte, afin qu'aucun autre membre ne puisse se les approprier/,
-        /elle lit, pour chaque séance ouverte, les réponses écrites dans ses groupes, chacune avec le nom et l'université de son auteur·rice, ainsi que la liste qui relie les identifiants d'onglet aux identifiants techniques/,
+        /elle lit, pour chaque séance ouverte, les réponses écrites dans ses groupes, chacune avec le nom et l'université de son auteur·rice, ses versions antérieures et le nom des personnes qui les ont modifiées, ainsi que la liste qui relie les identifiants d'onglet aux identifiants techniques/,
         /Elle n'écrit rien d'autre que ces verrous/,
         /La seconde déplace les copies des choix de consentement qui restent sur la liste d'attente \(ci-dessus\) vers l'endroit que seul·es leur auteur·rice et les animateur·rices peuvent lire/,
-        /Pour chaque séance, ouverte ou clôturée, elle lit ces choix de consentement avec la version de la notice et la date, chacun sous un identifiant d'onglet/,
+        /Pour chaque séance, ouverte ou clôturée, elle lit ces choix de consentement et ceux déjà enregistrés pour les mêmes personnes, avec la version de la notice et la date, chacun sous un identifiant d'onglet/,
         /Elle ne lit ni nom ni réponse, sauf lorsqu'une copie qu'elle ne peut pas déplacer est remise dans son entrée de la liste d'attente, que la tâche lit alors/,
         /Ce qu'une tâche lit se trouve sur la machine pendant toute la durée de la tâche/,
         /Chacune ne s'exécute que lorsque l'exploitant la lance et ne consigne que des décomptes/],
     7: [/Les tâches que l'exploitant lance à la main \(section 6\) sont d'autres exceptions, les jours où il les lance/,
-        /Pendant la première, les réponses des séances ouvertes, avec le nom et l'université de leurs auteur·rices, et la liste qui relie les identifiants d'onglet aux identifiants techniques franchissent elles aussi la frontière/,
-        /Pendant la seconde, ce sont les choix de consentement qu'elle déplace, avec la version de la notice et la date/],
+        /Pendant la première, les réponses des séances ouvertes, avec le nom et l'université de leurs auteur·rices, leurs versions antérieures et le nom des personnes qui les ont modifiées, et la liste qui relie les identifiants d'onglet aux identifiants techniques franchissent elles aussi la frontière/,
+        /Pendant la seconde, ce sont les choix de consentement de la liste d'attente et ceux déjà enregistrés pour les mêmes personnes, avec la version de la notice et la date, ainsi que, lorsqu'une copie ne peut pas être déplacée, l'entrée de la liste d'attente dans laquelle elle est remise. La troisième tâche n'envoie que des identifiants de séance, y compris ceux de séances déjà supprimées/],
     16: [/Modifications substantielles depuis la version PIS v13 :<\/strong> les sections 6 et 7 décrivent désormais deux tâches de maintenance que l'exploitant lance à la main/,
-         /elles lisent sur une machine GitHub, hors EEE : la première, les réponses des séances ouvertes avec le nom et l'université de leurs auteur·rices, ainsi que la liste qui relie les identifiants d'onglet aux identifiants techniques ; la seconde, les choix de consentement restés sur la liste d'attente, avec la version de la notice et la date/]
+         /elles lisent sur une machine GitHub, hors EEE : la première, les réponses des séances ouvertes avec le nom et l'université de leurs auteur·rices, leurs versions antérieures et le nom des personnes qui les ont modifiées, ainsi que la liste qui relie les identifiants d'onglet aux identifiants techniques ; la seconde, les choix de consentement restés sur la liste d'attente et ceux déjà enregistrés pour les mêmes personnes, avec la version de la notice et la date/]
   },
   ja: {
     6: [/2026年12月9日からは、運営者が手動で始める2つのメンテナンス処理も、同じGitHubのマシン上で実行できます/,
         /1つ目は、アカウントと結び付けられなかったブラウザタブの識別子をロックする処理です/,
         /この処理は開いているセッションごとに、各グループに書かれた回答を読み込みます/,
         /回答には、書いた人の名前と所属大学が付いています/,
+        /回答の以前の版と、それを編集した人の名前も読み込みます/,
         /ブラウザタブの識別子と技術的識別子を結び付ける一覧も読み込みます/,
         /書き込むのはロックだけです/,
         /2つ目は、待機リストに残っている同意の選択の写し（上記）を、ご本人とファシリテーターだけが読める場所へ移す処理です/,
         /この処理は、開いているセッションと終了したセッションのすべてについて、同意の選択を、通知のバージョンと日付とともに読み込みます/,
+        /同じ人についてすでに保存されている同意の選択も読み込みます/,
         /同意の選択は、ブラウザタブの識別子ごとに保存されています/,
         /名前や回答は読み込みません。ただし、移せなかった写しを待機リストの行に戻すときは、その行を読み込みます/,
         /どちらの処理でも、処理が終わるまでのあいだ、読み込んだ内容はそのマシン上にあります/,
         /どちらの処理も運営者が始めたときにだけ実行され、記録するのは件数だけです/],
     7: [/運営者が手動で始める2つの処理（第6条）も例外です/,
         /1つ目の処理が動いているあいだ、開いているセッションの回答も国境を越えます/,
-        /回答を書いた人の名前と所属大学、ブラウザタブの識別子と技術的識別子を結び付ける一覧も越えます/,
-        /2つ目の処理が動いているあいだは、移す対象の同意の選択が、通知のバージョンと日付とともに国境を越えます/,
+        /回答を書いた人の名前と所属大学、回答の以前の版とそれを編集した人の名前も越えます/,
+        /ブラウザタブの識別子と技術的識別子を結び付ける一覧も越えます/,
+        /2つ目の処理が動いているあいだは、待機リストにある同意の選択と、同じ人についてすでに保存されている同意の選択が、通知のバージョンと日付とともに国境を越えます/,
+        /写しを移せなかったときは、その写しを戻す待機リストの行も越えます/,
+        /3つ目の処理が送るのはセッション識別子だけです/,
+        /すでに削除されたセッションの識別子も含まれます/,
         /越えるのは、運営者が処理を始めた日だけです/],
     16: [/PIS v13からの重要な変更：<\/strong>第6条と第7条に、運営者が手動で始める2つのメンテナンス処理を記載しました/,
          /どちらの処理も、動いているあいだ、EEA域外にあるGitHubのマシン上でデータを読み込みます/,
-         /1つ目は、開いているセッションの回答と、回答を書いた人の名前と所属大学、ブラウザタブの識別子と技術的識別子を結び付ける一覧を読み込みます/,
-         /2つ目は、待機リストに残っている同意の選択を、通知のバージョンと日付とともに読み込みます/]
+         /1つ目は、開いているセッションの回答と、回答を書いた人の名前と所属大学、回答の以前の版とそれを編集した人の名前を読み込みます/,
+        /ブラウザタブの識別子と技術的識別子を結び付ける一覧も読み込みます/,
+         /2つ目は、待機リストに残っている同意の選択と、同じ人についてすでに保存されている同意の選択を、通知のバージョンと日付とともに読み込みます/]
   }
 };
 const NEXT = { 6: "7", 7: "8", 16: "17" };
@@ -221,4 +233,13 @@ test("the change went out under a new notice version: PIS v14 or later", () => {
   const teach = read(PLATFORM, "script.js").match(/const TEACHING_NOTICE_VERSION = "TEACH-v(\d+)-/);
   assert.ok(teach && Number(teach[1]) >= 4, "the teaching notice is below v4");
   assert.match(read(PLATFORM, "index.html"), new RegExp("Notice version TEACH v" + teach[1] + " &middot;"), "the lobby shows another teaching version than the stamp");
+});
+
+test("the teaching notice says the tasks read course data too, and sends to sections 6 and 7, in each language", () => {
+  const flatFile = (...p) => flat(read(PLATFORM, ...p));
+  const en = /remains in backups for up to 90 days after that\. Maintenance tasks run on GitHub machines, outside the EEA, read parts of it while they run: sections 6 and 7 of the privacy notice say what they read\./;
+  assert.match(flatFile("index.html"), en, "the lobby's static copy");
+  assert.match(flatFile("i18n.js"), en, "the English string");
+  assert.match(flatFile("locales", "fr.js"), /Des tâches de maintenance exécutées sur des machines GitHub, hors EEE, en lisent une partie pendant leur exécution : les sections 6 et 7 de la politique de confidentialité précisent ce qu'elles lisent\./);
+  assert.match(flatFile("locales", "ja.js"), /EEA域外にあるGitHubのマシン上で動くメンテナンス処理が、動いているあいだ、このデータの一部を読み込みます。読み込む内容はプライバシーポリシーの第6条と第7条に記載しています。/);
 });
