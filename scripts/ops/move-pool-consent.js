@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /* Move the consent records still held in pool rows to their private node.
  * Phase 2 of moving the consent record out of the pool row. Run by hand;
- * never run automatically (no workflow calls it).
+ * never run automatically (its one workflow, move-pool-consent.yml, has no
+ * schedule: it starts only when the operator presses "Run workflow").
  *
  * WHY. A participant's consent record (workshop / research / transcript /
  * verification answers, notice version, date) used to sit in their pool row,
