@@ -64,11 +64,30 @@ test("the script it runs exists, and is dry by default with --apply to write", (
   assert.match(src, /a === "--apply"/);
 });
 
+/* The scopes of the (one) `permissions:` block: every non-empty line after it
+   that is indented deeper, blank lines included in the walk, up to the next
+   line at its indent or less. null when there is no such block. */
+function permissionScopes(yml) {
+  const lines = yml.split("\n");
+  const at = lines.findIndex((l) => /^ *permissions:\s*$/.test(l));
+  if (at < 0) return null;
+  const indent = lines[at].match(/^ */)[0].length;
+  const out = [];
+  for (const l of lines.slice(at + 1)) {
+    if (!l.trim()) continue;
+    if (l.match(/^ */)[0].length <= indent) break;
+    out.push(l.trim());
+  }
+  return out;
+}
+
 test("least privilege and pinned inputs, as in the other ops workflows", () => {
   /* The whole block: `contents: read` and no other scope. */
-  const perms = LIVE.match(/\n( +)permissions:\n((?:\1 +[^\n]*\n)+)/);
-  assert.ok(perms, "no job-level permissions block");
-  assert.deepStrictEqual(perms[2].split("\n").map((l) => l.trim()).filter(Boolean), ["contents: read"]);
+  assert.deepStrictEqual(permissionScopes(LIVE), ["contents: read"]);
+  /* The reader itself: a scope after a blank line is still in the block. */
+  assert.deepStrictEqual(permissionScopes("jobs:\n  a:\n    permissions:\n      contents: read\n\n      id-token: write\n    steps:\n      - run: x\n"),
+    ["contents: read", "id-token: write"]);
+  assert.strictEqual(permissionScopes("jobs:\n  a:\n    permissions: write-all\n    steps:\n"), null, "an inline value is not a block of scopes");
   assert.strictEqual((LIVE.match(/permissions:/g) || []).length, 1);
   const uses = [...LIVE.matchAll(/uses: ([^\s]+)/g)].map((m) => m[1]);
   assert.ok(uses.length >= 2);
