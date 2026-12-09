@@ -315,7 +315,14 @@
       and the content is on that machine for as long as the job runs. From 2026-08-27, when the
       platform left Google's paid plan and the storage they used stopped
       accepting writes, they still ran each day but could store no copy; they
-      were switched off on 2026-08-31.</p>
+      were switched off on 2026-08-31. From 2026-12-09 the operator can also
+      start a maintenance task by hand on the same GitHub machines. The one
+      that exists today locks browser-tab identifiers that were never linked
+      to an account, so that no other member can take them over. To find
+      them it reads, for each open session, the answers written in its
+      groups, and that content is on the machine for as long as the task
+      runs. It runs only when the operator starts it, writes nothing but
+      those locks, and reports only counts.</p>
 
     <h2>7. International transfers</h2>
     <p>The database is hosted in <strong>Belgium
@@ -344,6 +351,9 @@
       The two that copy the session database in full (section 6) are the exception:
       they read all of it on a GitHub machine, so your session content does
       cross, once a day for each, while the job runs.
+      The task that the operator starts by hand (section 6) is a further
+      exception: while it runs, the answers of the open sessions cross too,
+      on the days the operator starts it.
       The technical identifiers described in section 4 cross with them,
       together with their dates and the time slots of their usage counters.
       So do the requests to withdraw consent or to have data erased, and the
@@ -481,7 +491,8 @@
       when the database rules were narrowed: quiz and questionnaire answers
       can now be read only by their author and the facilitators, and consent
       choices are stored where only their author and the facilitators can
-      read them.
+      read them. In the same month sections 6 and 7 gained the maintenance
+      task that the operator starts by hand.
       Material changes are issued under a new version with re-consent on next join.
       <strong>Material changes since PIS v11, carried forward:</strong>
       section 4 now describes the technical identifier your browser is given
@@ -928,7 +939,15 @@
       la plateforme a quitté l'offre payante de Google et le stockage qu'elles
       utilisaient a cessé d'accepter les écritures, elles s'exécutaient encore
       chaque jour mais ne pouvaient plus enregistrer de copie ; elles ont été
-      désactivées le 31/08/2026.</p>
+      désactivées le 31/08/2026. Depuis le 09/12/2026, l'exploitant peut aussi
+      lancer à la main une tâche de maintenance sur les mêmes machines GitHub.
+      Celle qui existe aujourd'hui verrouille les identifiants d'onglet qui
+      n'ont jamais été rattachés à un compte, afin qu'aucun autre membre ne
+      puisse se les approprier. Pour les trouver, elle lit, pour chaque séance
+      ouverte, les réponses écrites dans ses groupes, et ce contenu se trouve
+      sur la machine pendant toute la durée de la tâche. Elle ne s'exécute que
+      lorsque l'exploitant la lance, n'écrit rien d'autre que ces verrous et
+      ne consigne que des décomptes.</p>
 
     <h2>7. Transferts internationaux</h2>
     <p>La base est hébergée en <strong>Belgique (région Google
@@ -961,7 +980,10 @@
       copient la base de session intégralement (section 6) font exception : elles la
       lisent en entier sur une machine GitHub, de sorte que le contenu de vos
       séances franchit bien la frontière, une fois par jour pour chacune,
-      pendant la durée de la tâche. Les identifiants
+      pendant la durée de la tâche. La tâche que l'exploitant lance à la
+      main (section 6) est une autre exception : pendant sa durée, les
+      réponses des séances ouvertes franchissent elles aussi la frontière,
+      les jours où l'exploitant la lance. Les identifiants
       techniques décrits en section 4 la franchissent également, avec leurs
       dates et les créneaux horaires de leurs compteurs d'utilisation. Il en va
       de même des demandes de retrait du consentement ou d'effacement et de la
@@ -1123,6 +1145,8 @@
       questionnaires ne peuvent plus être lues que par leur auteur·rice et
       les animateur·rices, et les choix de consentement sont enregistrés à
       un endroit que seul·es leur auteur·rice et les animateur·rices peuvent lire.
+      Le même mois, les sections 6 et 7 ont été complétées par la tâche de
+      maintenance que l'exploitant lance à la main.
       Les modifications substantielles font l'objet d'une nouvelle version avec re-consentement à la prochaine participation.
       <strong>Modifications substantielles depuis la version PIS v11, reprises :</strong>
       la section 4 décrit désormais l'identifiant technique attribué à votre
@@ -1453,7 +1477,13 @@
       受け取るのは識別子と日付、サインイン方法の名称だけです。
       2026年9月1日までは、このうち2つの処理が<strong>稼働中のセッションデータベース全体</strong>を毎日GitHubのマシンへ複製していました（1つは削除対象の判定のため、もう1つはデータベースの容量測定のためです）。いずれも本来その内容を必要としておらず、現在は複製していません。対応されていない削除のご請求を監視する3つ目の処理も、2026年9月4日から2026年10月7日まで同じように複製していました。この処理に必要だったのはご請求の記録だけで、現在は修正済みです。これらの処理が記録するのは件数と日付だけで、実行ログに個人データが書き込まれることはありません。セッションデータベース全体を複製する残る2つの処理（バックアップと擬似匿名化された研究用エクスポート）は、2026年9月1日に再開しました。保存先は<strong>Scaleway</strong>の<strong>パリ</strong>のオブジェクトストレージで、
       模擬患者チャットを中継しているのと同じ委託先です。複製はEEA域内に留まり、
-      アクセスできるのはプラットフォーム管理者のみです。この2つの処理は、複製を作るために、ほかの処理と同じGitHubのマシン上で稼働中のセッションデータベース全体を1日1回ずつ読み込みます。処理が終わるまでのあいだ、その内容はそのマシン上にあります。2026年8月27日に本プラットフォームがGoogleの有料プランを離れ、それまで使用していたストレージが書き込みを受け付けなくなりました。これらの処理はその後も毎日実行されていましたが、複製を保存できず、2026年8月31日に停止しました。</p>
+      アクセスできるのはプラットフォーム管理者のみです。この2つの処理は、複製を作るために、ほかの処理と同じGitHubのマシン上で稼働中のセッションデータベース全体を1日1回ずつ読み込みます。処理が終わるまでのあいだ、その内容はそのマシン上にあります。2026年8月27日に本プラットフォームがGoogleの有料プランを離れ、それまで使用していたストレージが書き込みを受け付けなくなりました。これらの処理はその後も毎日実行されていましたが、複製を保存できず、2026年8月31日に停止しました。
+      2026年12月9日からは、運営者が手動で始めるメンテナンス処理も、同じGitHubのマシン上で実行できます。
+      現在あるのは、アカウントと結び付けられなかったブラウザタブの識別子をロックする処理です。
+      ほかのメンバーがその識別子を自分のものにできないようにするために行います。
+      対象の識別子を探すために、この処理は開いているセッションごとに、各グループに書かれた回答を読み込みます。
+      処理が終わるまでのあいだ、その内容はそのマシン上にあります。
+      この処理は運営者が始めたときにだけ実行されます。書き込むのはロックだけで、記録するのは件数だけです。</p>
 
     <h2>7. 越境移転</h2>
     <p>データベースは<strong>ベルギー（Google <code>europe-west1</code>リージョン）</strong>にホストされています。日本の参加者にとってはAPPI第28条に基づく越境移転であり、2019年のEU・日本相互十分性認定（PPC）により保護されます。</p>
@@ -1470,6 +1500,8 @@
       ただし2つの処理を除けば、国境を越えるのは、セッション識別子、各セッションの2つの日付、および証明書レコードであり、セッションの内容ではありません。
       例外は、セッションデータベース全体を複製する2つの処理です（第6条）。
       この2つはGitHubのマシン上でその全体を読み込むため、処理が動いているあいだ、セッションの内容も毎日国境を越えます。
+      運営者が手動で始める処理（第6条）も例外です。
+      この処理が動いているあいだ、開いているセッションの回答も国境を越えます。越えるのは、運営者が処理を始めた日だけです。
       第4条に記載した技術的識別子も、
       その日付および利用回数カウンターの時間帯とともに国境を越えます。
       同意の撤回やデータ削除のご請求と、対応済みのご請求の記録も国境を越えます。
@@ -1555,6 +1587,7 @@
       第6条には、Firebase Hosting、Firebase Authentication、<code>www.gstatic.com</code>からのFirebaseのプログラムのダウンロードを記載しました。
       あわせて、データベースのルール上、セッションの参加者が何を読み込めるかを明記しました。
       第6条は、データベースのルールを狭めたことに合わせて、2026年12月にバージョンを変えずに訂正しました。確認テストとアンケートの回答を読めるのはご本人とファシリテーターだけになり、同意の選択はご本人とファシリテーターだけが読める場所に保存されます。
+      同じ月に、運営者が手動で始めるメンテナンス処理を第6条と第7条に追記しました。
       第19条は新設で、LTIゲートウェイについて記載しています。
       第10条には、授業活動で削除を依頼する方法を記載しました。
       授業活動とLMSからの参加は新しい仕組みです。
