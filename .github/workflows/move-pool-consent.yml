@@ -33,11 +33,14 @@
 # named, and the dry run afterwards does not see it (it counts copies in
 # rows, not records at their node). After an erasure that overlapped a run,
 # the erased participant's record may be back at its node, and nothing here
-# says which one. So: never start this while an erasure is running. If a run
-# reports "gone meanwhile" and an erasure did overlap it, the record has to
-# be found from the erasure's own session code and client id (the operator
-# has them from the request), at consents/<session key>/<client id>, and
-# removed by hand; a local run with --list needs a service-account key.
+# says which one. A later run cannot name it either, with or without --list:
+# the row is gone, so the case is never visited again. So: never start this
+# while an erasure is running. If a run reports "gone meanwhile" and an
+# erasure did overlap it, take the session's location key and the client id
+# from that erasure's own record under erasures/ (or its run output), and run
+# scripts/erase-participant.js --client-id <cid> --session <location key>:
+# its header, "A LEFTOVER UNDER A CLIENT ID", is this case. An organisation
+# session's key is orgs/<slug>/<code>.
 
 name: Move pool consent records
 
@@ -59,7 +62,9 @@ jobs:
     name: Move pool consent records
     runs-on: ubuntu-latest
     # About nine round trips per row with apply. A run stopped by the limit
-    # has lost nothing (the script's header): run it again.
+    # never loses a record from a row (the script's header): run it again.
+    # (With an erasure overlapping it, a stop is one more way to leave the
+    # leftover described above, uncounted.)
     timeout-minutes: 60
     permissions:
       contents: read

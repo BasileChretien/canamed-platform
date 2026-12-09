@@ -805,7 +805,7 @@ test("the header says when to run it, that it is never run automatically, and th
     const live = fs.readFileSync(path.join(wf, f), "utf8").split(/\r?\n/).map((l) => l.replace(/(^|\s)#.*$/, "")).join("\n");
     /* With or without the suffix (node resolves both), and whatever the file
        is called. */
-    return /scripts\/ops\/move-pool-consent\b/.test(live);
+    return /scripts\/ops\/move-pool-consent(\.js)?(?![\w-])/.test(live);
   });
   assert.deepStrictEqual(runners, ["move-pool-consent.yml"]);
   const live = fs.readFileSync(path.join(wf, runners[0]), "utf8").split(/\r?\n/).map((l) => l.replace(/(^|\s)#.*$/, "")).join("\n");
