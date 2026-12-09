@@ -1,16 +1,18 @@
 /* tests/notice-on-demand-task.test.js
  *
- * The maintenance task the operator starts by hand (the lock workflow) reads
- * the answers of open sessions on a GitHub machine. The Art. 13 notice says so
- * since PIS v14, in sections 6 and 7, and section 16 records the change.
+ * Two maintenance tasks are started by hand by the operator and run on a
+ * GitHub machine: the lock of unbound client ids, which reads the answers of
+ * open sessions, and the move of consent records out of waiting-list rows,
+ * which reads those records. The Art. 13 notice says so since PIS v14, in
+ * sections 6 and 7, and section 16 records the change.
  *
  * tests/ops-transfer-notice.test.js derives its obligations from SCHEDULED
  * workflows, so a dispatch-only workflow is outside it, and nothing there
  * would notice these sentences being deleted. This file ties the two sides:
  *
- *   - enforced: .github/workflows/lock-unbound-client-ids.yml (started by
- *     hand, on a GitHub-hosted runner, never with --list) and what
- *     scripts/ops/lock-unbound-client-ids.js reads;
+ *   - enforced: the two workflows (started by hand, on a GitHub-hosted
+ *     runner, never with --list), that there is no third one, and what the
+ *     two scripts read;
  *   - published: privacy.html sections 6, 7 and 16, EN/FR/JA.
  */
 
@@ -21,8 +23,11 @@ const path = require("node:path");
 
 const ROOT = path.join(__dirname, "..");
 const PLATFORM = path.join(ROOT, "docs", "Third_session", "PBL_platform");
+const WORKFLOWS = path.join(ROOT, ".github", "workflows");
 const read = (...p) => fs.readFileSync(path.join(...p), "utf8").replace(/\r\n/g, "\n");
 const flat = (t) => String(t).replace(/\s+/g, " ");
+/* A workflow without its comments. */
+const live = (yml) => yml.split("\n").map((l) => l.replace(/(^|\s)#.*$/, "")).join("\n");
 
 const privacyHtml = read(PLATFORM, "privacy.html");
 function section(lang, from, to) {
@@ -36,21 +41,40 @@ function section(lang, from, to) {
 
 // ---- the enforced side -----------------------------------------------------
 
-const WORKFLOW = path.join(ROOT, ".github", "workflows", "lock-unbound-client-ids.yml");
-const SCRIPT = "scripts/ops/lock-unbound-client-ids.js";
+const TASKS = [
+  { file: "lock-unbound-client-ids.yml", script: "scripts/ops/lock-unbound-client-ids.js" },
+  { file: "move-pool-consent.yml", script: "scripts/ops/move-pool-consent.js" },
+];
 
-test("the task the notice describes exists: started by hand, on a GitHub-hosted runner", () => {
-  assert.ok(fs.existsSync(WORKFLOW), "the notice describes a task no workflow runs: merge the lock workflow first");
-  const live = read(WORKFLOW).split("\n").map((l) => l.replace(/(^|\s)#.*$/, "")).join("\n");
-  assert.match(live, /\n {2}workflow_dispatch:/);
-  assert.doesNotMatch(live, /\bcron:/, "the notice says it runs only when the operator starts it");
-  assert.match(live, /runs-on: ubuntu-latest/, "no longer a GitHub-hosted runner: sections 6 and 7 name GitHub machines");
-  assert.ok(live.includes("node " + SCRIPT));
-  assert.doesNotMatch(live, /--list/, "the notice says it reports only counts; --list prints session codes");
+for (const t of TASKS) {
+  test("the task the notice describes exists (" + t.file + "): started by hand, on a GitHub-hosted runner", () => {
+    const p = path.join(WORKFLOWS, t.file);
+    assert.ok(fs.existsSync(p), "the notice describes a task no workflow runs: merge " + t.file + " first");
+    const yml = live(read(p));
+    assert.match(yml, /\n {2}workflow_dispatch:/);
+    assert.doesNotMatch(yml, /\bcron:/, "the notice says it runs only when the operator starts it");
+    assert.match(yml, /runs-on: ubuntu-latest/, "no longer a GitHub-hosted runner: sections 6 and 7 name GitHub machines");
+    assert.ok(yml.includes("node " + t.script));
+    assert.doesNotMatch(yml, /--list/, "the notice says it reports only counts; --list prints session codes");
+  });
+}
+
+test("the notice says TWO tasks: no other workflow is started by hand only and runs a script on the database", () => {
+  /* A third dispatch-only ops workflow is a third task the notice does not
+     name. Scheduled workflows that can also be dispatched are the daily jobs
+     the rest of sections 6 and 7 describes (tests/ops-transfer-notice.test.js). */
+  const byHandOnly = fs.readdirSync(WORKFLOWS).filter((f) => f.endsWith(".yml")).filter((f) => {
+    const yml = live(read(WORKFLOWS, f));
+    const on = yml.match(/\non:\n([\s\S]*?)\n\S/);
+    const triggers = on ? on[1].split("\n").filter((l) => /^ {2}\S/.test(l)).map((l) => l.trim().replace(/:.*$/, "")) : [];
+    return triggers.length === 1 && triggers[0] === "workflow_dispatch" &&
+      /FIREBASE_SERVICE_ACCOUNT/.test(yml) && /node\s+scripts\//.test(yml);
+  });
+  assert.deepStrictEqual(byHandOnly.sort(), TASKS.map((t) => t.file).sort());
 });
 
-test("what the script reads is what the notice names: answers whole, and the mapping table", () => {
-  const src = read(ROOT, SCRIPT);
+test("what the lock script reads is what the notice names: answers whole, and the mapping table", () => {
+  const src = read(ROOT, TASKS[0].script);
   assert.match(src, /answers: await io\.value\(rp\("\/answers"\)\)/, "each room's answers are no longer read whole");
   assert.match(src, /clientMapping/);
   /* An answer entry carries its author's name and university. */
@@ -62,55 +86,90 @@ test("what the script reads is what the notice names: answers whole, and the map
   assert.match(src, /if \(opts\.list\) log\(/);
 });
 
+test("what the move script reads is what the notice names: the consent copies, of every session, and a row only to put a copy back", () => {
+  const src = read(ROOT, TASKS[1].script);
+  const header = src.slice(0, src.indexOf('"use strict"'));
+  assert.match(header, /For every session in both trees, open AND closed/);
+  assert.match(flat(header), /per row, only `pool\/<cid>\/consent`, the record at the node/);
+  assert.match(flat(header), /never a name, an answer or anything else in \* the row, with one exception: a pool copy put back/);
+  /* The row is loaded by the put-back only. */
+  assert.match(src, /const putBack = \(poolCopy\) => \(row\) =>/);
+  /* A consent record: choices, notice version, date. */
+  const lib = read(ROOT, "scripts", "lib", "consent-record.js") + read(PLATFORM, "script.js");
+  assert.match(lib, /version: CONSENT_NOTICE_VERSION/);
+});
+
 // ---- the published side ----------------------------------------------------
 
 const SAID = {
   en: {
-    6: [/From 2026-12-09 the operator can also start a maintenance task by hand on the same GitHub machines/,
+    6: [/From 2026-12-09 the operator can also start two maintenance tasks by hand on the same GitHub machines/,
+        /The first locks browser-tab identifiers that were never linked to an account, so that no other member can take them over/,
         /it reads, for each open session, the answers written in its groups, each with its author's name and university, and the list that links browser-tab identifiers to technical identifiers/,
-        /That content is on the machine for as long as the task runs/,
-        /It runs only when the operator starts it, writes nothing but those locks, and reports only counts/],
-    7: [/The task that the operator starts by hand \(section 6\) is a further exception: while it runs, the answers of the open sessions, with their authors' names and universities, and the list that links browser-tab identifiers to technical identifiers cross too, on the days the operator starts it/],
-    16: [/Material changes since PIS v13:<\/strong> sections 6 and 7 now describe a maintenance task that the operator starts by hand/,
-         /it reads on a GitHub machine, outside the EEA, the answers of the open sessions with their authors' names and universities, and the list that links browser-tab identifiers to technical identifiers/]
+        /It writes nothing but those locks/,
+        /The second moves the copies of consent choices that are still on the waiting list \(above\) to the place where only their author and the facilitators can read them/,
+        /For every session, open or closed, it reads those consent choices with their notice version and date, each under a browser-tab identifier/,
+        /It reads no name and no answer, except that a copy it cannot move is put back into its waiting-list entry, which the task then reads/,
+        /What a task reads is on the machine for as long as the task runs/,
+        /Each runs only when the operator starts it, and reports only counts/],
+    7: [/The tasks that the operator starts by hand \(section 6\) are further exceptions, on the days the operator starts them/,
+        /While the first runs, the answers of the open sessions, with their authors' names and universities, and the list that links browser-tab identifiers to technical identifiers cross too/,
+        /While the second runs, the consent choices it moves cross, with their notice version and date/],
+    16: [/Material changes since PIS v13:<\/strong> sections 6 and 7 now describe two maintenance tasks that the operator starts by hand/,
+         /they read on a GitHub machine, outside the EEA: the first, the answers of the open sessions with their authors' names and universities, and the list that links browser-tab identifiers to technical identifiers; the second, the consent choices still kept on the waiting list, with their notice version and date/]
   },
   fr: {
-    6: [/Depuis le 09\/12\/2026, l'exploitant peut aussi lancer à la main une tâche de maintenance sur les mêmes machines GitHub/,
+    6: [/Depuis le 09\/12\/2026, l'exploitant peut aussi lancer à la main deux tâches de maintenance sur les mêmes machines GitHub/,
+        /La première verrouille les identifiants d'onglet qui n'ont jamais été rattachés à un compte, afin qu'aucun autre membre ne puisse se les approprier/,
         /elle lit, pour chaque séance ouverte, les réponses écrites dans ses groupes, chacune avec le nom et l'université de son auteur·rice, ainsi que la liste qui relie les identifiants d'onglet aux identifiants techniques/,
-        /Ce contenu se trouve sur la machine pendant toute la durée de la tâche/,
-        /Elle ne s'exécute que lorsque l'exploitant la lance, n'écrit rien d'autre que ces verrous et ne consigne que des décomptes/],
-    7: [/La tâche que l'exploitant lance à la main \(section 6\) est une autre exception : pendant sa durée, les réponses des séances ouvertes, avec le nom et l'université de leurs auteur·rices, et la liste qui relie les identifiants d'onglet aux identifiants techniques franchissent elles aussi la frontière, les jours où l'exploitant la lance/],
-    16: [/Modifications substantielles depuis la version PIS v13 :<\/strong> les sections 6 et 7 décrivent désormais une tâche de maintenance que l'exploitant lance à la main/,
-         /elle lit sur une machine GitHub, hors EEE, les réponses des séances ouvertes avec le nom et l'université de leurs auteur·rices, ainsi que la liste qui relie les identifiants d'onglet aux identifiants techniques/]
+        /Elle n'écrit rien d'autre que ces verrous/,
+        /La seconde déplace les copies des choix de consentement qui restent sur la liste d'attente \(ci-dessus\) vers l'endroit que seul·es leur auteur·rice et les animateur·rices peuvent lire/,
+        /Pour chaque séance, ouverte ou clôturée, elle lit ces choix de consentement avec la version de la notice et la date, chacun sous un identifiant d'onglet/,
+        /Elle ne lit ni nom ni réponse, sauf lorsqu'une copie qu'elle ne peut pas déplacer est remise dans son entrée de la liste d'attente, que la tâche lit alors/,
+        /Ce qu'une tâche lit se trouve sur la machine pendant toute la durée de la tâche/,
+        /Chacune ne s'exécute que lorsque l'exploitant la lance et ne consigne que des décomptes/],
+    7: [/Les tâches que l'exploitant lance à la main \(section 6\) sont d'autres exceptions, les jours où il les lance/,
+        /Pendant la première, les réponses des séances ouvertes, avec le nom et l'université de leurs auteur·rices, et la liste qui relie les identifiants d'onglet aux identifiants techniques franchissent elles aussi la frontière/,
+        /Pendant la seconde, ce sont les choix de consentement qu'elle déplace, avec la version de la notice et la date/],
+    16: [/Modifications substantielles depuis la version PIS v13 :<\/strong> les sections 6 et 7 décrivent désormais deux tâches de maintenance que l'exploitant lance à la main/,
+         /elles lisent sur une machine GitHub, hors EEE : la première, les réponses des séances ouvertes avec le nom et l'université de leurs auteur·rices, ainsi que la liste qui relie les identifiants d'onglet aux identifiants techniques ; la seconde, les choix de consentement restés sur la liste d'attente, avec la version de la notice et la date/]
   },
   ja: {
-    6: [/2026年12月9日からは、運営者が手動で始めるメンテナンス処理も、同じGitHubのマシン上で実行できます/,
+    6: [/2026年12月9日からは、運営者が手動で始める2つのメンテナンス処理も、同じGitHubのマシン上で実行できます/,
+        /1つ目は、アカウントと結び付けられなかったブラウザタブの識別子をロックする処理です/,
         /この処理は開いているセッションごとに、各グループに書かれた回答を読み込みます/,
         /回答には、書いた人の名前と所属大学が付いています/,
         /ブラウザタブの識別子と技術的識別子を結び付ける一覧も読み込みます/,
-        /処理が終わるまでのあいだ、その内容はそのマシン上にあります/,
-        /この処理は運営者が始めたときにだけ実行されます。書き込むのはロックだけで、記録するのは件数だけです/],
-    7: [/運営者が手動で始める処理（第6条）も例外です/,
-        /この処理が動いているあいだ、開いているセッションの回答も国境を越えます/,
+        /書き込むのはロックだけです/,
+        /2つ目は、待機リストに残っている同意の選択の写し（上記）を、ご本人とファシリテーターだけが読める場所へ移す処理です/,
+        /この処理は、開いているセッションと終了したセッションのすべてについて、同意の選択を、通知のバージョンと日付とともに読み込みます/,
+        /同意の選択は、ブラウザタブの識別子ごとに保存されています/,
+        /名前や回答は読み込みません。ただし、移せなかった写しを待機リストの行に戻すときは、その行を読み込みます/,
+        /どちらの処理でも、処理が終わるまでのあいだ、読み込んだ内容はそのマシン上にあります/,
+        /どちらの処理も運営者が始めたときにだけ実行され、記録するのは件数だけです/],
+    7: [/運営者が手動で始める2つの処理（第6条）も例外です/,
+        /1つ目の処理が動いているあいだ、開いているセッションの回答も国境を越えます/,
         /回答を書いた人の名前と所属大学、ブラウザタブの識別子と技術的識別子を結び付ける一覧も越えます/,
+        /2つ目の処理が動いているあいだは、移す対象の同意の選択が、通知のバージョンと日付とともに国境を越えます/,
         /越えるのは、運営者が処理を始めた日だけです/],
-    16: [/PIS v13からの重要な変更：<\/strong>第6条と第7条に、運営者が手動で始めるメンテナンス処理を記載しました/,
-         /EEA域外にあるGitHubのマシン上で、開いているセッションの回答を読み込みます/,
-         /回答を書いた人の名前と所属大学、ブラウザタブの識別子と技術的識別子を結び付ける一覧も読み込みます/]
+    16: [/PIS v13からの重要な変更：<\/strong>第6条と第7条に、運営者が手動で始める2つのメンテナンス処理を記載しました/,
+         /どちらの処理も、動いているあいだ、EEA域外にあるGitHubのマシン上でデータを読み込みます/,
+         /1つ目は、開いているセッションの回答と、回答を書いた人の名前と所属大学、ブラウザタブの識別子と技術的識別子を結び付ける一覧を読み込みます/,
+         /2つ目は、待機リストに残っている同意の選択を、通知のバージョンと日付とともに読み込みます/]
   }
 };
 const NEXT = { 6: "7", 7: "8", 16: "17" };
 
 for (const lang of ["en", "fr", "ja"]) {
   for (const n of [6, 7, 16]) {
-    test("section " + n + " (" + lang + ") names the task the operator starts by hand, and what it reads", () => {
+    test("section " + n + " (" + lang + ") names the two tasks the operator starts by hand, and what each reads", () => {
       const text = section(lang, String(n), NEXT[n]);
       for (const re of SAID[lang][n]) assert.match(text, re);
     });
   }
 }
 
-test("the task's paragraph in section 6 sits with the other GitHub jobs, in each language", () => {
+test("the tasks' paragraph in section 6 sits with the other GitHub jobs, in each language", () => {
   /* After the backup and the export, in the same paragraph: "the same GitHub
      machines" has to have machines to point back to. */
   const after = { en: /they were switched off on 2026-08-31\. From 2026-12-09 the operator/,
@@ -119,12 +178,18 @@ test("the task's paragraph in section 6 sits with the other GitHub jobs, in each
   for (const lang of ["en", "fr", "ja"]) assert.match(section(lang, "6", "7"), after[lang], lang);
 });
 
+test("section 6 still says where a consent choice's copy is, which the second task points back to", () => {
+  assert.match(section("en", "6", "7"), /a copy also remains on the waiting list until it is moved/);
+  assert.match(section("fr", "6", "7"), /une copie reste aussi sur la liste d'attente jusqu'à son déplacement/);
+  assert.match(section("ja", "6", "7"), /移行が済むまで待機リストにも写しが残ります/);
+});
+
 test("the change went out under a new notice version: PIS v14 or later", () => {
   const v = privacyHtml.match(/Notice version <strong>PIS v(\d+) ·/);
   assert.ok(v && Number(v[1]) >= 14, "the notice version is below v14");
   const stamp = read(PLATFORM, "script.js").match(/const CONSENT_NOTICE_VERSION = "PIS-v(\d+)-/);
   assert.ok(stamp && Number(stamp[1]) >= 14, "the consent stamp is below v14: nobody would be asked again");
-  /* The task reads course activities too: their notice moved with it. */
+  /* The tasks read course activities too: their notice moved with it. */
   const teach = read(PLATFORM, "script.js").match(/const TEACHING_NOTICE_VERSION = "TEACH-v(\d+)-/);
   assert.ok(teach && Number(teach[1]) >= 4, "the teaching notice is below v4");
   assert.match(read(PLATFORM, "index.html"), new RegExp("Notice version TEACH v" + teach[1] + " &middot;"), "the lobby shows another teaching version than the stamp");
