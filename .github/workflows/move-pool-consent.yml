@@ -17,18 +17,27 @@
 # dry run afterwards is the check (it counts every copy still left).
 #
 # WHAT REACHES THE RUNNER. Per row, the consent record in it and the record at
-# its node: the answers to the consent questions, the notice version and a
-# date, under a tab identifier. Never a name or an answer, with one exception
-# the script's header describes (a copy put back loads that one row). That is
-# on the GitHub machine for as long as the job runs. Nothing of it is printed
-# or kept.
+# its node: the consent choices, the notice version and a date, under a tab
+# identifier; and, with apply, the row's keys (whether it exists, and whether
+# the copy is its only child). Never a name or a workshop answer, with one
+# exception the script's header describes (a copy put back loads that one
+# row). That is on the GitHub machine for as long as the job runs. Nothing of
+# it is printed or kept.
 #
 # THE LOG IS PUBLIC. The script prints counts only. `--list` prints session
 # codes and, for the "gone meanwhile" cases, client ids; it is never passed
 # here: tests/move-pool-consent-workflow.test.js fails if it appears on a run
-# line. A run that reports "gone meanwhile" cases cannot name them here: they
-# are counted, the exit code stays 0, and the script's header says what to
-# check for each.
+# line.
+#
+# WHAT THIS WORKFLOW CANNOT DO. A "gone meanwhile" case is counted, never
+# named, and the dry run afterwards does not see it (it counts copies in
+# rows, not records at their node). After an erasure that overlapped a run,
+# the erased participant's record may be back at its node, and nothing here
+# says which one. So: never start this while an erasure is running. If a run
+# reports "gone meanwhile" and an erasure did overlap it, the record has to
+# be found from the erasure's own session code and client id (the operator
+# has them from the request), at consents/<session key>/<client id>, and
+# removed by hand; a local run with --list needs a service-account key.
 
 name: Move pool consent records
 
@@ -43,13 +52,15 @@ on:
 
 concurrency:
   group: move-pool-consent
-  cancel-in-progress: false  # never kill a run between a node write and a removal
+  cancel-in-progress: false  # a new run never kills one between a node write and a removal
 
 jobs:
   move:
     name: Move pool consent records
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # About nine round trips per row with apply. A run stopped by the limit
+    # has lost nothing (the script's header): run it again.
+    timeout-minutes: 60
     permissions:
       contents: read
     steps:
