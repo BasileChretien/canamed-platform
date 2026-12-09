@@ -3792,16 +3792,23 @@ function writeConsentRecord() {
     return ensureOwnMapping(1).then(st => st === "ok" ? retryConsentRecord() : notice(), notice);
   });
 }
+/* True when the notice's box is on the screen in view (Try again removes the
+   box and leaves consentNotice pointing at its card). */
+function consentNoticeInView() {
+  const card = (myRoom && el("app")) || screenOnView();
+  return !!(card && consentNotice === card && card.querySelector('.record-blocked[data-kind="consent"]'));
+}
 /* Writes the record again if it is still unsaved in this session. A notice
-   left on another screen than the one in view (the waiting screen, on
-   entering the room) is moved first: the answer may be slow, or never come
-   offline. One on the screen in view is left as it is until the answer.
-   Past the budget, only moves the notice. */
+   that was shown and is not on the screen in view (left on the waiting
+   screen on entering the room, or taken off by Try again) is put there
+   first: the answer may be slow, or never come offline. One already in view
+   is left as it is, with no scroll. Past the budget, nothing is written:
+   the notice is only put on the screen in view if it is not there. */
 function retryConsentRecord() {
   if (!joined || consentUnsaved !== sessionNum) return Promise.resolve();
-  if (consentAutoTries >= CONSENT_AUTO_TRIES) { showConsentNotice(); return Promise.resolve(); }
+  if (consentAutoTries >= CONSENT_AUTO_TRIES) { if (!consentNoticeInView()) showConsentNotice(); return Promise.resolve(); }
   consentAutoTries++;
-  if (consentNotice && consentNotice !== ((myRoom && el("app")) || screenOnView())) showConsentNotice();
+  if (consentNotice && !consentNoticeInView()) showConsentNotice();
   return writeConsentRecord();
 }
 

@@ -34,11 +34,12 @@
  * (settleAfterRemove(); if that cannot be shown after 3 merges, the pool copy
  * is put back, only into the participant's row if it is still there, and
  * counted as failed. NO COPY IS KEPT when the node was rewritten through all
- * 3 merges AND the row is by then not a participant's row without a consent:
- * gone (the copy was its only child, or the participant left), without a
- * name or a date, or holding another consent. Nothing is put back then,
- * never a stub row; the node holds what the participant's own client last
- * wrote, and the record is counted as failed). Every transaction's update answers the SDK's first
+ * 3 merges AND the row is by then not a participant's row with no consent or
+ * with this same copy: gone (the copy was its only child, or the participant
+ * left), with no name that is a string or no date, or holding another
+ * consent. Nothing is put back then, never a stub row; the node holds what
+ * the participant's own client last wrote, and the record is counted as
+ * failed). Every transaction's update answers the SDK's first
  * call, made with the cached value (null), with a value rather than an
  * abort, so it reaches the server (see writeNode and the functions after it).
  *

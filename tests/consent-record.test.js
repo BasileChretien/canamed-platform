@@ -642,14 +642,17 @@ function joinPage(o) {
     },
     child: (c) => ref(p + "/" + c)
   });
-  const screens = { waiting: { id: "waiting" }, app: { id: "app" } };
+  /* A screen knows whether the consent box is on it: recordBlocked() below
+     puts it there (a retry) or takes it off (null), as the real one does. */
+  const screen = (id) => { const c = { id, box: false, querySelector: () => (c.box ? {} : null) }; return c; };
+  const screens = { waiting: screen("waiting"), app: screen("app") };
   const s = {
     db: { ref }, sessionNum: "abc-def", clientId: CLIENT, currentOrg: (o && o.org) || "caen-nagoya",
     DEFAULT_ORG: "caen-nagoya", myName: "Aiko", myUniversity: "Nagoya", myYear: 3, myEnglish: "B2",
     stableId: "s0123456789abcdef", sessionPurpose: "research", serverNow: () => 1000,
     myConsent: plain(YES), joined: true, onView: "waiting", myRoom: null,
     el: (id) => screens[id] || null,
-    recordBlocked: (card, retry, why, atTop) => blocked.push({ card: card && card.id, retry, why, atTop }),
+    recordBlocked: (card, retry, why, atTop) => { if (card) card.box = !!retry; blocked.push({ card: card && card.id, retry, why, atTop }); },
     screenOnView: () => screens[s.onView],
     ensureOwnMapping: (tries) => { mappingChecks.push(tries); return typeof mapping === "function" ? mapping() : Promise.resolve(mapping); }
   };
@@ -657,10 +660,10 @@ function joinPage(o) {
   const decl = SCRIPT.match(/\nconst CONSENT_AUTO_TRIES = 3;\nlet consentNotice = null, consentRefusedIn = "", consentUnsaved = ""[^\n]*\n/);
   assert.ok(decl, "the notice's state is no longer declared as the harness expects");
   vm.runInContext(decl[0].replace(/\b(const|let) /g, "var ") + ["_sessionPrefix", "oPath", "sPath", "consentBasePath", "linkId", "poolRow",
-    "clearConsentNotice", "showConsentNotice", "writeConsentRecord", "retryConsentRecord"].map((n) => extractFn(SCRIPT, n)).join("\n") +
+    "clearConsentNotice", "showConsentNotice", "writeConsentRecord", "consentNoticeInView", "retryConsentRecord"].map((n) => extractFn(SCRIPT, n)).join("\n") +
     "\nvar refMyPool = db.ref(sPath('pool/' + clientId));", s);
   return {
-    s, writes, blocked, mappingChecks, run: (code) => vm.runInContext(code, s),
+    s, writes, blocked, mappingChecks, screens, run: (code) => vm.runInContext(code, s),
     setRefuse: (r) => { refuse = r; }, setMapping: (m) => { mapping = m; }
   };
 }
@@ -871,6 +874,22 @@ test("review round 4 — entering the room moves a notice already shown BEFORE t
   assert.deepStrictEqual(same.blocked.slice(before), [{ card: "waiting", retry: null, why: "consent", atTop: undefined }],
     "the notice was shown again on the screen it was already on");
   assert.strictEqual(same.s.consentUnsaved, "");
+  /* Past the budget too: a notice in view is not shown again. */
+  const spent = joinPage({ refuse: /^consents\// });
+  await spent.run("writeConsentRecord()");
+  spent.s.consentAutoTries = 3;
+  const n0 = spent.blocked.length;
+  await spent.run("retryConsentRecord()");
+  assert.strictEqual(spent.blocked.length, n0, "past the budget, a notice already in view was shown again");
+  assert.strictEqual(consentWrites(spent), 1);
+  /* Try again took the box off and its write hangs (offline): the next
+     automatic retry puts the notice back, on the same screen. */
+  const hung = joinPage({ refuse: (p, n) => (n === 1 ? true : new Promise(() => {})) });
+  await hung.run("writeConsentRecord()");
+  hung.screens.waiting.box = false;            // the click's box.remove()
+  hung.run("writeConsentRecord()");            // the click's write: never answered
+  hung.run("retryConsentRecord()");            // a pool row that landed
+  assert.strictEqual(hung.screens.waiting.box, true, "no notice while the record is unsaved and the write unanswered");
   /* No notice up: a retry shows none before its answer. */
   const quiet = joinPage({ refuse: (p, n) => n === 1, mapping: "ok" });
   await quiet.run("writeConsentRecord()");
