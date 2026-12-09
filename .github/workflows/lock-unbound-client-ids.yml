@@ -1,0 +1,82 @@
+# Run scripts/ops/lock-unbound-client-ids.js by hand, with the production
+# credential the other ops workflows use. There is NO schedule: it runs only
+# when the operator presses "Run workflow".
+#
+# WHY A WORKFLOW. The script was written to be run from the operator's machine,
+# which needs the service-account key there. The key exists only as an Actions
+# secret; a workflow keeps it that way.
+#
+# WHAT THE SCRIPT DOES is in its header: for every OPEN session it locks the
+# client ids that hold a participant's records but were never bound to an
+# account, so that no other member can claim them (#508). A dry run is the
+# default, here as in the script: tick "apply" to write the locks.
+#
+# WHEN. While no session is in progress (see the script's WHEN), right after a
+# deploy of the session-read rules, and again whenever a facilitator's
+# dashboard says the database refused to remove a waiting-list row.
+#
+# WHAT REACHES THE RUNNER. The script reads, for each open session, the
+# mapping table, the keys of the waiting list, tests, surveys and poll, and
+# each room's answers WHOLE (an entry's client id is inside the entry). That
+# content is on the GitHub machine for as long as the job runs, as it is every
+# day for the backup and the export (privacy.html section 6). Nothing of it is
+# printed or kept.
+#
+# THE LOG IS PUBLIC. The script prints counts only. `--list` prints session
+# codes and is never passed here: tests/lock-unbound-workflow.test.js fails if
+# it appears on a run line.
+
+name: Lock unbound client ids
+
+on:
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: "Write the locks (otherwise a dry run: counts only)"
+        type: boolean
+        required: true
+        default: false
+
+concurrency:
+  group: lock-unbound-client-ids
+  cancel-in-progress: false  # never kill a run between two locks
+
+jobs:
+  lock:
+    name: Lock unbound client ids
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 20
+          # Keyed on the ROOT lock only, as in the other ops workflows.
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      # npm ci, not a floating install: see cleanup-stale-sessions.yml.
+      - name: Install from the committed lockfile
+        run: npm ci --no-audit --no-fund
+
+      - name: Write service-account credentials to a temp file
+        env:
+          SA_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_CANAMED_69785 }}
+        run: |
+          echo "$SA_JSON" > "${RUNNER_TEMP}/sa.json"
+          echo "GOOGLE_APPLICATION_CREDENTIALS=${RUNNER_TEMP}/sa.json" >> "$GITHUB_ENV"
+
+      # The input reaches the shell through the environment, never spliced
+      # into the command line.
+      - name: Lock (or count) the unbound client ids
+        env:
+          FIREBASE_DATABASE_URL: https://canamed-69785-default-rtdb.europe-west1.firebasedatabase.app
+          LOCK_APPLY: ${{ github.event.inputs.apply == 'true' && '1' || '0' }}
+        run: |
+          if [ "$LOCK_APPLY" = "1" ]; then
+            node scripts/ops/lock-unbound-client-ids.js --apply
+          else
+            node scripts/ops/lock-unbound-client-ids.js
+          fi
