@@ -60,10 +60,14 @@ test("CM1: /orgs clientMapping mirrors the /sessions node", () => {
 // ------------------------------------------------------------------
 // CM2 — owner-keyed paths carry the ownership guard
 // ------------------------------------------------------------------
+/* pool/$clientId is STRICTER than the tolerant guard since 2026-12: the row
+   is writable only under a mapping the writer owns, and a mapping only while
+   no pool row exists (tests/pool-mapping-bound.test.js). */
+const strictOwner = (prefix, key) => prefix + ".child('clientMapping').child(" + key + ").val() == auth.uid";
 test("CM2: /sessions pool/$clientId write requires the ownership guard", () => {
   const w = sess.pool["$clientId"][".write"];
-  assert.ok(w.includes(ownerGuard(SESS_PREFIX, "$clientId")),
-    "pool/$clientId .write must include the clientMapping ownership guard: " + w);
+  assert.ok(w.includes(strictOwner(SESS_PREFIX, "$clientId")) && !w.includes(".exists() ||"),
+    "pool/$clientId .write must require the writer's own mapping: " + w);
 });
 test("CM2: /sessions presence + typing carry the ownership guard", () => {
   const room = sess.rooms["$roomId"];
@@ -79,25 +83,30 @@ test("CM2: /sessions observers + poll carry the ownership guard", () => {
   assert.ok(sess.poll["$cid"][".write"].includes(ownerGuard(SESS_PREFIX, "$cid")),
     "poll/$cid must carry the ownership guard");
 });
-test("CM2: /sessions tests pre + post carry the ownership guard", () => {
-  const tests = sess.rooms["$roomId"].tests["$cid"];
-  assert.ok(tests.pre[".write"].includes(ownerGuard(SESS_PREFIX, "$cid")),
-    "tests/$cid/pre must carry the ownership guard");
-  assert.ok(tests.post[".write"].includes(ownerGuard(SESS_PREFIX, "$cid")),
-    "tests/$cid/post must carry the ownership guard");
+/* tests/$cid and survey/$cid are STRICT too since 2026-12 (review of #508):
+   writable only under a mapping the writer owns. While an unmapped id could be
+   written under, a member who saw it in presence could claim it afterwards and
+   read the quiz and survey answers through the owner read. */
+const strictOnly = (w, prefix, key, what) => assert.ok(
+  w.includes(strictOwner(prefix, key)) && !w.includes(".exists() ||"),
+  what + " .write must require the writer's own mapping: " + w);
+test("CM2: /sessions tests pre + post and survey require the writer's own mapping", () => {
+  const room = sess.rooms["$roomId"];
+  strictOnly(room.tests["$cid"].pre[".write"], SESS_PREFIX, "$cid", "tests/$cid/pre");
+  strictOnly(room.tests["$cid"].post[".write"], SESS_PREFIX, "$cid", "tests/$cid/post");
+  strictOnly(room.survey["$cid"][".write"], SESS_PREFIX, "$cid", "survey/$cid");
 });
 test("CM2: /orgs pool + presence + typing + tests carry the ownership guard", () => {
-  assert.ok(org.pool["$clientId"][".write"].includes(ownerGuard(ORG_PREFIX, "$clientId")),
-    "orgs pool/$clientId must carry the ownership guard");
+  assert.ok(org.pool["$clientId"][".write"].includes(strictOwner(ORG_PREFIX, "$clientId")),
+    "orgs pool/$clientId must require the writer's own mapping");
   const room = org.rooms["$roomId"];
   assert.ok(room.presence["$clientId"][".write"].includes(ownerGuard(ORG_PREFIX, "$clientId")),
     "orgs presence must carry the ownership guard");
   assert.ok(room.typing["$clientId"][".write"].includes(ownerGuard(ORG_PREFIX, "$clientId")),
     "orgs typing must carry the ownership guard");
-  assert.ok(room.tests["$cid"].pre[".write"].includes(ownerGuard(ORG_PREFIX, "$cid")),
-    "orgs tests pre must carry the ownership guard");
-  assert.ok(room.tests["$cid"].post[".write"].includes(ownerGuard(ORG_PREFIX, "$cid")),
-    "orgs tests post must carry the ownership guard");
+  strictOnly(room.tests["$cid"].pre[".write"], ORG_PREFIX, "$cid", "orgs tests/$cid/pre");
+  strictOnly(room.tests["$cid"].post[".write"], ORG_PREFIX, "$cid", "orgs tests/$cid/post");
+  strictOnly(room.survey["$cid"][".write"], ORG_PREFIX, "$cid", "orgs survey/$cid");
 });
 
 // ------------------------------------------------------------------

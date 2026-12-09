@@ -1,4 +1,6 @@
 "use strict";
+
+const { isLockedMapping } = require("./locked-mapping");
 /* scripts/lib/research-inclusion.js
  *
  * WHO the research export keeps (transform version 3). Pure, no I/O.
@@ -175,7 +177,8 @@ function isResearchSession(sess) {
 function boundUid(sess, cid) {
   const m = isMap(sess && sess.clientMapping) ? sess.clientMapping : {};
   const u = hasOwn(m, cid) ? m[cid] : undefined;
-  return typeof u === "string" && u.length > 0 ? u : null;
+  /* A locked id (scripts/ops/lock-unbound-client-ids.js) is bound to no account. */
+  return typeof u === "string" && u.length > 0 && !isLockedMapping(u) ? u : null;
 }
 
 /** Is pool row `cid` an included participant (a research session; consent,

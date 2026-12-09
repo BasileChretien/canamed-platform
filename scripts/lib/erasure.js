@@ -32,6 +32,7 @@
 
 "use strict";
 
+const { isLockedMapping } = require("./locked-mapping");
 const { asKeyed } = require("./keyed");
 
 /* Session-level nodes keyed directly by one of the three identifiers. */
@@ -213,6 +214,11 @@ function resolveIdentity(session, seed) {
 
   let uid = seed.uid || null;
   if (!uid && seed.clientId && own(clientMapping, seed.clientId)) uid = clientMapping[seed.clientId] || null;
+  /* A locked client id (scripts/ops/lock-unbound-client-ids.js) is nobody's:
+     its reserved value is not an account, and two locked ids are not one
+     person. Cleared BEFORE the stable id is read, so a stable id given beside
+     it still resolves the account. */
+  if (isLockedMapping(uid)) uid = null;
   if (!uid && seed.stableId && own(stableMapping, seed.stableId)) uid = stableMapping[seed.stableId] || null;
 
   const clientIds = new Set();
@@ -263,7 +269,8 @@ function seedAccounts(session, seed) {
   const s = keyed(session);
   const str = (v) => (typeof v === "string" && v !== "" ? v : null);
   const bound = (node, id) => (id && has(s[node], id) ? str(keyed(s[node])[id]) : null);
-  let ofClient = bound("clientMapping", seed.clientId);
+  /* A locked client id is bound to nobody (lib/locked-mapping.js). */
+  let ofClient = seed.clientId ? accountOfClient(s, seed.clientId) : null;
   let claimed = false;
   if (!ofClient && seed.clientId) {
     const row = child(s, `pool/${seed.clientId}`);
@@ -351,14 +358,22 @@ function facilitatorsOf(s, opts) {
   return out;
 }
 
+/* The account a client id is bound to in this session, null when none: no
+   clientMapping row, a value that is not a non-empty string, or the reserved
+   value of a LOCKED id (lib/locked-mapping.js), which is nobody's. */
+function accountOfClient(s, cid) {
+  const account = has(s.clientMapping, cid) ? keyed(s.clientMapping)[cid] : undefined;
+  return typeof account === "string" && account !== "" && !isLockedMapping(account) ? account : null;
+}
+
 /* One room's answersDeleted (the rule is at DELETED_ANSWER_REASON). Entries
    under the erased person's own ids are planned in every room; the others are
    reported only where `wasHere`. */
 function planDeletedAnswers(s, room, base, who, wasHere, deletes, ambiguous) {
   const { cids, names, uid, facilitators } = who;
   const participantId = (cid) => {
-    const account = child(s, `clientMapping/${cid}`);
-    return typeof account === "string" && account !== "" && !facilitators.has(account);
+    const account = accountOfClient(s, cid);
+    return account !== null && !facilitators.has(account);
   };
   const map = keyed(room[ROOM_DELETED_ANSWERS]);
   for (const id of Object.keys(map)) {
@@ -369,8 +384,8 @@ function planDeletedAnswers(s, room, base, who, wasHere, deletes, ambiguous) {
     if (cid !== null && cids.has(cid)) {
       /* Decided on the account THIS id is bound to, not on the run's uid
          alone: --uid and --client-id typed together may name two people. */
-      const account = child(s, `clientMapping/${cid}`);
-      const bound = typeof account === "string" && account !== "";
+      const account = accountOfClient(s, cid);
+      const bound = account !== null;
       if (bound && facilitators.has(account)) ambiguous.push({ path, reason: DELETED_BY_FACILITATOR_REASON });
       else if (!uid || account !== uid) ambiguous.push({ path, reason: DELETED_UNBOUND_REASON });
       else deletes.push(path);
