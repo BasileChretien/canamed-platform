@@ -152,8 +152,17 @@ and `LLM_API_KEY` as a **secret**, not a plain variable. It is the *secret key* 
 a Scaleway IAM API key. Create it for a dedicated IAM **application** whose policy
 holds only the **`GenerativeApisModelAccess`** permission set on this project: a
 key made for your own user can do everything you can. If you give the key an
-expiry date, put it in the calendar; on that day the chat silently becomes the
-stub patient.
+expiry date, put it in the calendar; on that day the chat falls back to the stub
+patient, with only a small line under the chat box to say so.
+
+⚠️ **Check that the policy names the application.** The console lets you save a
+policy with no principal, and it then grants nothing: every call is refused with
+403. In IAM > Policies, the policy's **Principal** column must show the
+application, not "No". This is what failed on the first live test (2026-12-24).
+
+The default `LLM_URL` addresses the organisation's **default** project. If the
+policy covers another project, put that project's ID in the address:
+`https://api.scaleway.ai/<project-id>/v1/chat/completions`.
 
 ⚠️ **Scaleway's Settings page has a second confirmation dialog.** Until "Save
 settings" is confirmed too, nothing is applied. Reload the page to check.
@@ -235,8 +244,10 @@ curl -s -X POST -H 'Content-Type: application/json' -d '{"data":{}}' \
    the `provider` field, is the real test.
 
    If a call fails, the response carries `upstreamStatus`: 401 or 403 is the key
-   or its permission set, 404 an unknown model, 429 the rate limit or a spent
-   budget, 400 a field the model rejects.
+   or its permissions (first check that the policy has a principal, then the
+   project, then that the *secret* key was saved and not the access key), 404 an
+   unknown model, 429 the rate limit or a spent budget, 400 a field the model
+   rejects.
 
    **Do this before every session.** Nothing monitors the model, and a dead
    backend looks like a working patient.

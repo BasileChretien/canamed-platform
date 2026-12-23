@@ -81,22 +81,30 @@ red probe means reading every failing workflow, not just the one that mailed.
   check and fails there.
   `Verify:` `node --test tests/cleanup-passes.test.js`.
 
-### ⚠️ THE LLM PATIENT IS PROBABLY SERVING THE STUB (found 2026-12-23) — moving it to Scaleway's own model service
+### ✅ THE LLM PATIENT RUNS ON SCALEWAY'S OWN MODEL SERVICE (live 2026-12-24)
 
-The live proxy pins the model to OVHcloud through Hugging Face, and Hugging Face
-no longer lists OVHcloud as a provider for any model. Inferred from its public
-lists, not from a call made in a room; when it started is unknown, and nothing
-alerted because no check covers the model. Hugging Face also routes chat through
-OpenRouter (US) now, and OVHcloud retires Llama-3.3-70B on 2027-02-10.
+Verified from a real room on the live site: one English and one Japanese
+question, neither covered by the canned text, both answered in about 2 s with
+`provider: "scaleway"` and `model: "llama-3.3-70b-instruct"`. The replies are in
+English whatever the question's language, by design (`_patientLang()`).
 
-The code in `proxy/` now calls Scaleway Generative APIs directly: same model,
-Paris, one recipient. **It is not live until an operator redeploys the function
-with `LLM_API_KEY`**, and that must happen BEFORE privacy notice PIS v15 is
-published. Steps: `proxy/README.md`, "Moving an existing deployment off Hugging
-Face". Once live, replace this entry's title.
+Why it moved: the previous proxy pinned the model to OVHcloud through Hugging
+Face, which no longer lists OVHcloud for any model, so rooms were probably
+getting the stub. When that started is unknown. Hugging Face also routes chat
+through OpenRouter (US) now, and OVHcloud retires Llama-3.3-70B on 2027-02-10.
+
+- ⚠️ **Nothing monitors the model.** Run the checks in `proxy/README.md`,
+  "Verify it actually works", before every session.
+- ⚠️ **The Scaleway API key expires in December 2027** (created 2026-12-24 for
+  12 months). After that every call is refused and rooms get the stub.
+- The usage budget is 1,000,000 tokens a month, about 500 questions. Raise it
+  before a month with a large session.
+- Remaining once PIS v15 is published: delete the `HF_*` settings and revoke the
+  Hugging Face token.
+
 `Verify:` in a real room, ask something unscripted and read the POST's reply:
-`provider` is `scaleway` when fixed; `upstreamStatus`, or an error naming
-`LLM_API_KEY`, when not.
+`provider` is `scaleway` when it works; `upstreamStatus`, or an error naming
+`LLM_API_KEY`, when it does not.
 
 ### SUPERSEDED (see above): the LLM patient as deployed 2026-09-01 — Scaleway fr-par + Llama-3.3-70B via Hugging Face
 
