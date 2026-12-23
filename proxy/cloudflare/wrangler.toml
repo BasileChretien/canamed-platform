@@ -30,7 +30,7 @@ MODA_LLM_ENABLED = "false"
 # The model is Scaleway's llama-3.3-70b-instruct by default; LLM_MODEL and
 # LLM_MODEL_JA override it. The upstream host is fixed by isAllowedLlmUrl.
 # NB there is no HF_GLOBAL_DAILY_CAP here any more. The cross-user ceiling moved
-# to the USAGE BUDGET on the Scaleway project, because a counter the proxy
+# to the USAGE BUDGET in the Scaleway console, because a counter the proxy
 # writes with the caller's own token is forgeable upward by any participant —
 # see the note above LIMITS in ../src/handler.js and the README.
 # EXPLICIT allowlist. A wildcard would let any website on the internet spend
@@ -38,7 +38,8 @@ MODA_LLM_ENABLED = "false"
 ALLOWED_ORIGINS = "https://canamed-69785.web.app,https://canamed-69785.firebaseapp.com"
 
 # Rate-limit counters. REQUIRED: without this binding the proxy refuses to
-# serve, because the global daily cap is the only hard ceiling on the model bill.
+# serve, because the per-participant and per-session limits are counted here. It
+# does NOT cap the bill: only the Scaleway usage budget does (see above).
 #   wrangler kv namespace create RATE_LIMIT
 # then paste the id it prints here.
 [[kv_namespaces]]

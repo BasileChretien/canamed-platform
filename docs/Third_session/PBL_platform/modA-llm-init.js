@@ -158,7 +158,7 @@
   function _renderDisclosure(notice) {
     if (!notice) return;
     var disclosure = _t("modA.chat.disclosure",
-      "Beta: a language model voices the patient. Your typed questions are sent to our server and to Hugging Face as a third-party sub-processor. Do not type names, contact details, or anything personal.");
+      "Beta: a language model voices the patient. Your typed questions are sent to Scaleway (Paris, France), our processor, which runs the model. Do not type names, contact details, or anything personal.");
     if (window.DOMPurify && typeof window.DOMPurify.sanitize === "function") {
       notice.innerHTML = window.DOMPurify.sanitize(disclosure, {
         ALLOWED_TAGS: ["strong", "em", "b", "i", "a", "br", "span"],

@@ -90,6 +90,9 @@ budget in the Scaleway console** (AI > Generative APIs > *Rate limit* tab >
 *Edit limits*: daily and monthly budget per API key, in tokens or money). It
 cannot be forged by a participant and bounds the real quantity.
 
+Scaleway enforces it for each API key, so a second key has its own budget: delete
+the old key when you rotate, and check the limit again after creating a new one.
+
 **Set it before you enable the chat.** The per-uid limits still bound one
 participant to 200 turns/day, but nothing else bounds 30 participants across
 several sessions. When the budget is spent the chat falls back to the stub
@@ -186,7 +189,7 @@ no longer read. In this order:
 2. add `LLM_API_KEY`, upload the new package and deploy;
 3. run the checks under "Verify it actually works";
 4. **only then** merge the change that publishes privacy notice PIS v15, which
-   says Scaleway alone receives the chat. The other order publishes a notice
+   says no company but Scaleway runs the chat's model. The other order publishes a notice
    that is not yet true;
 5. delete the `HF_*` settings and revoke the Hugging Face token.
 

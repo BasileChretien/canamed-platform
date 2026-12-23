@@ -90,8 +90,9 @@ reading, and say so (section 3 does).
 **B5 — Resolve the Hugging Face transfer, or turn the AI chat off.**
 ⚠️ **SUPERSEDED IN PART, 2026-12 (privacy notice PIS v15).** The simulated-patient
 chat no longer goes through Hugging Face to OVHcloud. Scaleway, which already ran
-the relay, now also runs the language model (Generative APIs, Paris), so it is the
-chat's only recipient and the chat stays inside the EEA. B5 has
+the relay, now also runs the language model (Generative APIs, Paris), so no
+other company runs the model and the chat stays inside the EEA (the conversation
+is also saved in the Google database in Belgium). B5 has
 no Hugging Face leg left to resolve. Confirm with the operator that this version is
 the one running. The rest of this entry is the record.
 ⚠️ **STALE AS OF 2026-08-31 — the `hfPatient` Cloud Function no longer runs at all.** The project left Google's paid plan on 2026-08-27, and Cloud Functions v2 need one; the chat relay moved to **Scaleway `fr-par` (Paris)**. The paragraph below is kept because its reasoning about the Hugging Face leg is unchanged — only the leg BEFORE it moved. Historic text: the `hfPatient` function ran in **`europe-west1`** (verified in
@@ -702,8 +703,9 @@ Clauses plus a transfer impact assessment]**. A copy can be requested from
 [CONTROLLER CONTACT EMAIL].
 [TO VERIFY before the session — (a) which of the importers above are DPF-listed;
 (b) that the Google/Firebase data-processing terms and SCCs are accepted for the
-Firebase project used for your session; (c) that a processing agreement covering
-Hugging Face is in place. Note that the adequacy of any US transfer route is
+Firebase project used for your session; (c) that the Scaleway data-processing agreement
+in force covers its Generative APIs service, which runs the chat's language
+model. Note that the adequacy of any US transfer route is
 contested and may change — check its current status on the date you publish.]
 
 **For participants in Japan.** Japanese law treats this separately and more

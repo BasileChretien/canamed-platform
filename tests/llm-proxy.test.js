@@ -587,7 +587,7 @@ test("THE GLOBAL DAILY CAP IS DELIBERATELY NOT ENFORCED HERE", async () => {
     "a global cap in LIMITS would be forgeable by any participant — see the comment above LIMITS");
 
   const src = fs.readFileSync(P("proxy/src/handler.js"), "utf8");
-  assert.match(src, /USAGE BUDGET ON THE SCALEWAY PROJECT/,
+  assert.match(src, /USAGE BUDGET IN THE SCALEWAY CONSOLE/,
     "the relocation must be documented where the limits are defined");
 
   const readme = fs.readFileSync(P("proxy/README.md"), "utf8");

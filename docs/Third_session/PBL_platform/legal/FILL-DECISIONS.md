@@ -96,8 +96,9 @@ below (an ethics reference, and the university's real privacy contact).
 
 > ⚠️ **SUPERSEDED IN PART, 2026-12 (privacy notice PIS v15).** The simulated-patient
 > chat no longer goes through Hugging Face to OVHcloud. Scaleway, which already ran
-> the relay, now also runs the language model (Generative APIs, Paris), so it is the
-> chat's only recipient and the chat stays inside the EEA. There is no Hugging Face
+> the relay, now also runs the language model (Generative APIs, Paris), so no
+> other company runs the model and the chat stays inside the EEA (it is also saved
+> in the Google database in Belgium). There is no Hugging Face
 > transfer left to paper; the decision below is kept as the record.
 
 **Rely on Hugging Face's own DPA + EU SCCs. Keep the LLM enabled.**

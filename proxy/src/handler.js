@@ -79,7 +79,7 @@ export const LIMITS = {
  *     third-party host, which is the thing handler.js's header refuses to do.
  *
  * So the ceiling moved to the layer that can actually enforce it: the
- * USAGE BUDGET ON THE SCALEWAY PROJECT. That is a cap set at the
+ * USAGE BUDGET IN THE SCALEWAY CONSOLE. That is a cap set at the
  * party doing the billing, it cannot be forged by a participant, and it
  * bounds the real quantity (money) rather than a proxy for it (turns).
  *
@@ -101,7 +101,8 @@ export const LIMITS = {
  *   - OVHcloud retires this model on 2027-02-10, so calling it directly would
  *     only have moved the date.
  * Scaleway serves the same model from Paris and already hosts this proxy, so
- * the chat now has ONE recipient, already named in the notice, inside the EEA.
+ * ONE company now relays the chat and runs the model, already named in the
+ * notice, inside the EEA. (Turns are also saved in the Realtime Database.)
  *
  * Llama-3.3-70B-Instruct because it does NOT reason before answering. A
  * reasoning model spent its whole token budget thinking and returned nothing

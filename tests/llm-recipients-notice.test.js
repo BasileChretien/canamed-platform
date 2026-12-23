@@ -200,6 +200,31 @@ test("the notice says where the chat is processed, and when a request may be kep
   }
 });
 
+test("section 6 says the chat is also saved in our database, and claims no single recipient", () => {
+  if (proxyUrl() === null) return;
+  /* The model has one operator, but the chat has two recipients: every turn is
+     also written to the Realtime Database, which Google holds. PIS v15 was
+     drafted saying "No other company receives it" (caught in review, #535). */
+  assert.match(read(PLATFORM, "modA-llm-init.js"), /updates\[refs\.chatPath \+ "\/" \+ key\] = turn/,
+    "the client no longer writes chat turns to the database: revisit section 6");
+  const s = privacySections();
+  const chat = { en: "voiced by a language model</strong>", fr: "incarné par un modèle de langage</strong>",
+    ja: "言語モデルが演じる模擬患者</strong>" };
+  const saved = { en: /saved in our database, held by Google/, fr: /enregistrée dans notre base de données, hébergée par Google/,
+    ja: /データベース（Google、ベルギー）にも保存/ };
+  const only = { en: /No other company receives|goes to Scaleway alone/i, fr: /Aucune autre entreprise ne le reçoit|transmis à Scaleway seul/i,
+    ja: /<\/strong>（フランス・パリ）だけです|送信先が、Scalewayだけ/ };
+  for (const lang of ["en", "fr", "ja"]) {
+    const sec = recipientsAndTransfers(s[lang], lang);
+    const at = sec.indexOf(chat[lang]);
+    assert.ok(at >= 0, "no simulated-patient paragraph in section 6 [" + lang + "]");
+    assert.match(sec.slice(at, sec.indexOf("</p>", at)), saved[lang],
+      "[" + lang + "] section 6 does not say the conversation is saved in the database");
+    // The whole body: the section-16 changelog made the same claim.
+    assert.doesNotMatch(flat(s[lang]), only[lang], "[" + lang + "] the notice denies a recipient");
+  }
+});
+
 test("the in-product chat banner names the relay operator too", () => {
   const url = proxyUrl();
   if (url === null) return;
@@ -224,6 +249,12 @@ test("the in-product chat banner names the relay operator too", () => {
     assert.doesNotMatch(line, /Hugging\s*Face|OVHcloud/i,
       name + "'s modA.chat.disclosure still names a company that receives nothing");
   }
+  // The text shown when the translation table is missing.
+  const fallback = read(PLATFORM, "modA-llm-init.js").match(/_t\("modA\.chat\.disclosure",\s*"([^"]*)"/);
+  assert.ok(fallback, "modA-llm-init.js has no fallback for modA.chat.disclosure");
+  assert.ok(fallback[1].includes(operator), "the banner's fallback does not name " + operator);
+  assert.doesNotMatch(fallback[1], /Hugging\s*Face|OVHcloud/i,
+    "the banner's fallback still names a company that receives nothing");
 });
 
 test("the notice version was bumped past the version that named the old recipients", () => {

@@ -32,8 +32,9 @@
 >
 > ⚠️ **SUPERSEDED IN PART, 2026-12 (privacy notice PIS v15).** The simulated-patient
 > chat no longer goes through Hugging Face to OVHcloud. Scaleway, which already ran
-> the relay, now also runs the language model (Generative APIs, Paris), so it is the
-> chat's only recipient and the chat stays inside the EEA. Every passage below
+> the relay, now also runs the language model (Generative APIs, Paris), so no
+> other company runs the model and the chat stays inside the EEA (it is also saved
+> in the Google database in Belgium). Every passage below
 > that sends the chat to Belgium, Hugging Face or OVHcloud describes an earlier
 > arrangement and must be rewritten before this draft is used; M12 is moot for the
 > same reason.

@@ -224,7 +224,7 @@ in-product disclosure states the patient is simulated; a facilitator is present.
 **D3. The onward recipient of the chat was not fully established.** ⚠️ **Facts
 changed 2026-12 (PIS v15); the controller has not re-assessed the risk.** The
 request used to pass through the Hugging Face router to OVHcloud. It now goes to
-Scaleway alone, which runs both the relay and the model in Paris under the DPA
+Scaleway, which runs both the relay and the model in Paris under the DPA
 already in force. What is left to confirm is that this DPA covers Generative
 APIs, and the two-week retention Scaleway reserves for failing or suspect
 requests. *Severity: MODERATE as previously assessed. Status: to be re-assessed.*

@@ -33,7 +33,7 @@ function isAllowedHfUrl(u) {
 }
 
 /* The proxy's own allowlist (proxy/src/handler.js): Scaleway Generative APIs and
- * nothing else. The privacy notice says the chat is processed by Scaleway alone,
+ * nothing else. The privacy notice says no company but Scaleway runs the model,
  * inside the EEA, and this check is what makes that sentence true; widening it
  * makes the notice wrong. No subdomains and no port, unlike the rule above:
  * there is exactly one endpoint. */
