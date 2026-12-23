@@ -212,6 +212,11 @@ test("section 6 says the chat is also saved in our database, and claims no singl
     ja: "言語モデルが演じる模擬患者</strong>" };
   const saved = { en: /saved in our database, held by Google/, fr: /enregistrée dans notre base de données, hébergée par Google/,
     ja: /データベース（Google、ベルギー）にも保存/ };
+  // "not part of the two daily copies": the jobs that run on GitHub machines.
+  for (const job of ["backup-sessions.js", "pseudonymise-export.js"]) {
+    assert.doesNotMatch(read(ROOT, "scripts", job), /roomChat/, job + " copies the chat; section 6 says it does not");
+  }
+  const apart = { en: /not part of the two daily copies/, fr: /ne figure pas dans les deux copies quotidiennes/, ja: /毎日の2つの複製には含まれません/ };
   const only = { en: /No other company receives|goes to Scaleway alone/i, fr: /Aucune autre entreprise ne le reçoit|transmis à Scaleway seul/i,
     ja: /<\/strong>（フランス・パリ）だけです|送信先が、Scalewayだけ/ };
   for (const lang of ["en", "fr", "ja"]) {
@@ -220,6 +225,7 @@ test("section 6 says the chat is also saved in our database, and claims no singl
     assert.ok(at >= 0, "no simulated-patient paragraph in section 6 [" + lang + "]");
     assert.match(sec.slice(at, sec.indexOf("</p>", at)), saved[lang],
       "[" + lang + "] section 6 does not say the conversation is saved in the database");
+    assert.match(sec, apart[lang], "[" + lang + "] section 6 does not set the chat apart from the daily copies");
     // The whole body: the section-16 changelog made the same claim.
     assert.doesNotMatch(flat(s[lang]), only[lang], "[" + lang + "] the notice denies a recipient");
   }

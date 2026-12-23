@@ -37,8 +37,8 @@ MODA_LLM_ENABLED = "false"
 # the model budget using a logged-in visitor's token.
 ALLOWED_ORIGINS = "https://canamed-69785.web.app,https://canamed-69785.firebaseapp.com"
 
-# Rate-limit counters. REQUIRED: without this binding the proxy refuses to
-# serve, because the per-participant and per-session limits are counted here. It
+# Rate-limit counters. OPTIONAL: without this binding the per-participant and
+# per-session limits are counted in the Realtime Database (see worker.js). It
 # does NOT cap the bill: only the Scaleway usage budget does (see above).
 #   wrangler kv namespace create RATE_LIMIT
 # then paste the id it prints here.

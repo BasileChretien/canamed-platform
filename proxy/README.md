@@ -24,8 +24,8 @@ The model leg follows the same decision: the proxy may send to
 `api.scaleway.ai` and to no other host.
 
 **Scaleway is a French provider and `fr-par` is Paris.** The proxy runs there,
-and so does the model (Scaleway Generative APIs), so one company handles the
-chat. Free tier for the function itself: **1,000,000
+and so does the model (Scaleway Generative APIs), so one company relays the
+chat and runs its model. Free tier for the function itself: **1,000,000
 requests and 400,000 GB-s per account per month** — orders of magnitude above
 workshop traffic.
 
