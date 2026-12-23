@@ -92,7 +92,13 @@ below (an ethics reference, and the university's real privacy contact).
   ALEKSIC'S CONFIRMATION]` rather than filling it. A notice that ships with an
   unconfirmed complaints address is worse than one that visibly lacks it.
 
-## 4. Third-country transfer (Hugging Face) — DECIDED
+## 4. Third-country transfer (Hugging Face) — DECIDED, then MOOT since 2026-12
+
+> ⚠️ **SUPERSEDED IN PART, 2026-12 (privacy notice PIS v15).** The simulated-patient
+> chat no longer goes through Hugging Face to OVHcloud. Scaleway, which already ran
+> the relay, now also runs the language model (Generative APIs, Paris), so it is the
+> chat's only recipient and the chat stays inside the EEA. There is no Hugging Face
+> transfer left to paper; the decision below is kept as the record.
 
 **Rely on Hugging Face's own DPA + EU SCCs. Keep the LLM enabled.**
 
@@ -140,7 +146,7 @@ All verified against the code/live system on 2026-07-24:
 | Sign-in providers | **Google; email + password** | `script.js` |
 | Notice version | **PIS-v2-2026-05** | `CONSENT_NOTICE_VERSION` |
 | Certificate retention cap | **~5 years** | `credentials/$certId.retentionUntil` rule |
-| Sub-processors | **Google Firebase** (hosting, RTDB, auth, functions); **Hugging Face, Inc.** (AI patient). *No SMTP provider — the platform sends no email (mail function removed 2026-09-24).* | code |
+| Sub-processors | **Google Firebase** (hosting, RTDB, auth, functions); **Scaleway S.A.S.** (AI patient: relay and model; backups). *No SMTP provider — the platform sends no email (mail function removed 2026-09-24).* | code |
 
 ⚠️ The **`[RETENTION PERIOD CHOSEN BY THE CONTROLLER]`** slots must use 30/90 days.
 **(Gap L3 is CLOSED: the live notice published 7 days, contradicting the code, and

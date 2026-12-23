@@ -81,7 +81,24 @@ red probe means reading every failing workflow, not just the one that mailed.
   check and fails there.
   `Verify:` `node --test tests/cleanup-passes.test.js`.
 
-### ✅ THE LLM PATIENT IS LIVE AGAIN (2026-09-01) — Scaleway fr-par + Llama-3.3-70B
+### ⚠️ THE LLM PATIENT IS PROBABLY SERVING THE STUB (found 2026-12-23) — moving it to Scaleway's own model service
+
+The live proxy pins the model to OVHcloud through Hugging Face, and Hugging Face
+no longer lists OVHcloud as a provider for any model. Inferred from its public
+lists, not from a call made in a room; when it started is unknown, and nothing
+alerted because no check covers the model. Hugging Face also routes chat through
+OpenRouter (US) now, and OVHcloud retires Llama-3.3-70B on 2027-02-10.
+
+The code in `proxy/` now calls Scaleway Generative APIs directly: same model,
+Paris, one recipient. **It is not live until an operator redeploys the function
+with `LLM_API_KEY`**, and that must happen BEFORE privacy notice PIS v15 is
+published. Steps: `proxy/README.md`, "Moving an existing deployment off Hugging
+Face". Once live, replace this entry's title.
+`Verify:` in a real room, ask something unscripted and read the POST's reply:
+`provider` is `scaleway` when fixed; `upstreamStatus`, or an error naming
+`LLM_API_KEY`, when not.
+
+### SUPERSEDED (see above): the LLM patient as deployed 2026-09-01 — Scaleway fr-par + Llama-3.3-70B via Hugging Face
 
 Verified end to end from a REAL room on the live site: coherent in-character
 replies in ~8 s (EN) and ~6 s (JA), `provider: "ovhcloud"` echoed back, and a
@@ -152,12 +169,12 @@ runs on Cloudflare Workers, Scaleway Functions, Deno Deploy or Vercel.
   (`tests-e2e/emulator/rules-smoke.spec.js`, three cases, each with an ALLOW
   leg).
 - ⚠️ **THE GLOBAL DAILY CAP IS NOT ENFORCED IN CODE ANY MORE — it moved to the
-  Hugging Face account's SPEND LIMIT.** Not an omission: a cross-user counter
+  Scaleway USAGE BUDGET** (the Hugging Face spend limit until the 2026-12 move)**.** Not an omission: a cross-user counter
   written with the caller's own token is forgeable UPWARD by any participant,
   who could push it past the cap and disable the chat platform-wide for the
   rest of the day — a cost control turned into a one-caller denial of service.
   A counter only the proxy could write would need a Google service-account key
-  on a third-party host, which the design refuses. **Setting the HF spend limit
+  on a third-party host, which the design refuses. **Setting that budget
   is therefore a REQUIRED deploy step**, not optional hardening; the per-uid
   limits bound one participant to 200 turns/day and nothing else bounds the
   rest. `Verify:` `grep -n "GLOBAL_DAILY_CAP" proxy/src/handler.js` returns
@@ -173,21 +190,21 @@ runs on Cloudflare Workers, Scaleway Functions, Deno Deploy or Vercel.
   Enterprise add-on), which would have broken the EEA commitment recorded in
   `functions/index.js` and `modA-llm-init.js` and assumed by the CER dossier.
   Scaleway is French, `fr-par` is Paris, and the free tier is 1M requests +
-  400k GB-s/month. It puts the relay in the same country as the pinned
-  inference provider (OVHcloud, Gravelines).
+  400k GB-s/month. It puts the relay in the same country as the
+  model, which Scaleway also runs since the 2026-12 change.
   ⚠️ Scaleway still requires a card + identity verification to open an account,
   even for free-tier use.
 - ⚠️ **SCALEWAY IS A NEW SUB-PROCESSOR and the paperwork is NOT done.** Drafted
   but unsigned/unpublished: `legal/dpa-draft.md` Annex III row #7 and the
   data-flow step in `legal/facilitator-privacy-notice-template.md`. The
-  PUBLISHED notice (12 surfaces, 8 languages) still names Firebase + Hugging
-  Face only, and must not be shipped naming Scaleway until the DPA exists.
+  PUBLISHED notice has named Scaleway since PIS v4; PIS v15 names it alone for
+  the chat.
   The same pass corrected a now-stale claim in the DPA: Annex III row #1 said
   the language-model proxy runs in Google `europe-west1`, which stopped being
   true on 2026-08-27.
   `Verify:` `proxy/README.md` carries the deploy steps and the three
-  post-deploy checks; the recorded `provider` field on a live reply is the
-  only end-to-end proof the EU inference pin took effect.
+  post-deploy checks; the `provider` field on a live reply is the proof that
+  the model answered.
 
 ⚠️ **RESTORING BLAZE IS A THREE-PART CHANGE, all in one commit** — miss one and
 you get a silently half-restored system:

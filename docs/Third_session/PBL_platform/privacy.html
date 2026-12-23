@@ -69,7 +69,7 @@
     <!-- ================== ENGLISH (canonical, legally binding) ===================== -->
     <section data-priv-lang="en">
     <p class="meta">
-      Notice version <strong>PIS v14 · 2026-12</strong>.
+      Notice version <strong>PIS v15 · 2026-12</strong>.
       <a href="index.html">← Back to the platform</a>
     </p>
 
@@ -261,17 +261,17 @@
       carries each speaker's name against each utterance.</p>
 
     <p>Module A includes a <strong>simulated patient voiced by a language
-      model</strong>. What you type into that chat leaves the platform. It goes
-      first to <strong>Scaleway SAS</strong> (Paris, France), which relays the
-      request and stores nothing; then through <strong>Hugging Face</strong>,
-      which routes it to a model provider; and finally to
-      <strong>OVHcloud</strong> (Gravelines, France), which runs the model and
-      writes the reply. All three act for us as processors or sub-processors.
-      Scaleway additionally receives your sign-in token and the session and room
-      names, used only to check that you belong to the room; these are not
-      passed on. Hugging Face and OVHcloud receive the conversation and the
-      scenario's instructions, and nothing else. Please type only what you would
-      ask in a real consultation.</p>
+      model</strong>. What you type into that chat leaves the platform. It goes to
+      <strong>Scaleway SAS</strong> (Paris, France), our processor, whose
+      servers check the request, run the language model and write the reply. No
+      other company receives it. Scaleway also receives your sign-in token and
+      the session and room names, used only to check that you belong to the
+      room; the language model receives the conversation and the scenario's
+      instructions, and nothing else. Scaleway states that it does not keep the
+      conversation or train models on it. The exception it gives is a request
+      that causes an error or looks like misuse, which it may keep for up to two
+      weeks to investigate. Please type only what you would ask in a real
+      consultation.</p>
 
     <p>If you open the platform from your course's learning platform (LMS),
       the request passes through a small <strong>LTI gateway</strong> run on
@@ -345,12 +345,11 @@
       gateway (section 19) runs in Paris, inside the EEA.</p>
 
     <p>The <strong>simulated-patient chat</strong> travels a separate path. The
-      relay (Scaleway, Paris) and the model that writes the reply (OVHcloud,
-      Gravelines) are both in <strong>France</strong>, inside the EEA. The
-      <strong>Hugging Face</strong> routing step between them is
-      <strong>outside the EEA</strong>, so what you type in that chat crosses
-      that border and comes back. Until 2026-08-31 the relay ran on Google
-      Cloud; it moved to Scaleway when the platform left Google's paid plan.</p>
+      relay and the language model that writes the reply are both run by Scaleway
+      in Paris, <strong>France</strong>, so what you type in that chat is
+      processed <strong>inside the EEA</strong>. Until 2026-08-31 the relay ran
+      on Google Cloud; it moved to Scaleway when the platform left Google's paid
+      plan.</p>
 
     <p>Those maintenance jobs are still a transfer <strong>outside the
       EEA</strong>. For all but two of the scheduled jobs, what crosses is session identifiers, two dates per
@@ -477,8 +476,13 @@
       filled in per cohort).</p>
 
     <h2>16. Versioning</h2>
-    <p>Version <strong>PIS v14 · 2026-12</strong>.
-      <strong>Material changes since PIS v13:</strong>
+    <p>Version <strong>PIS v15 · 2026-12</strong>.
+      <strong>Material changes since PIS v14:</strong>
+      what you type to the simulated patient now goes to Scaleway alone, which
+      also runs the language model. Hugging Face and OVHcloud no longer receive
+      it, and it is now processed entirely inside the EEA (sections 6 and 7).
+      Section 6 also says when Scaleway may keep a request for up to two weeks.
+      <strong>Material changes since PIS v13, carried forward:</strong>
       sections 6 and 7 now describe two maintenance tasks that the operator
       starts by hand. While they run, they read on a GitHub machine, outside
       the EEA: the first, the answers of the open sessions with their authors' names and universities, their earlier versions and the names of those who edited them, and the list that links browser-tab identifiers to technical identifiers; the second, the consent choices still kept on the waiting list and those already stored for the same people, with their notice version and date, and, when a copy cannot be moved, the waiting-list entry it is put back into.
@@ -672,7 +676,7 @@
     <!-- ================== FRANÇAIS ===================== -->
     <section data-priv-lang="fr" hidden>
     <p class="meta">
-      Version de la notice <strong>PIS v14 · 2026-12</strong>.
+      Version de la notice <strong>PIS v15 · 2026-12</strong>.
       <a href="index.html">← Retour à la plateforme</a>
     </p>
 
@@ -890,18 +894,18 @@
 
     <p>Le module A comporte un <strong>patient simulé incarné par un modèle de
       langage</strong>. Ce que vous saisissez dans cette conversation quitte la
-      plateforme. Le texte est transmis d'abord à <strong>Scaleway SAS</strong>
-      (Paris, France), qui relaie la requête et ne conserve rien ; puis à
-      <strong>Hugging Face</strong>, qui l'achemine vers un fournisseur de
-      modèle ; enfin à <strong>OVHcloud</strong> (Gravelines, France), qui
-      exécute le modèle et rédige la réponse. Ces trois entités interviennent
-      pour notre compte comme sous-traitants ou sous-traitants ultérieurs.
-      Scaleway reçoit en outre votre jeton de connexion ainsi que les noms de
-      séance et de salle, utilisés uniquement pour vérifier que vous appartenez
-      bien à la salle ; ces éléments ne sont pas transmis plus loin. Hugging Face
-      et OVHcloud reçoivent la conversation et les instructions du scénario, et
-      rien d'autre. Ne saisissez que ce que vous demanderiez lors d'une
-      consultation réelle.</p>
+      plateforme. Le texte est transmis à <strong>Scaleway SAS</strong> (Paris,
+      France), notre sous-traitant, dont les serveurs vérifient la requête,
+      exécutent le modèle de langage et rédigent la réponse. Aucune autre
+      entreprise ne le reçoit. Scaleway reçoit en outre votre jeton de connexion
+      ainsi que les noms de séance et de salle, utilisés uniquement pour
+      vérifier que vous appartenez bien à la salle ; le modèle de langage reçoit
+      la conversation et les instructions du scénario, et rien d'autre. Scaleway
+      déclare ne pas conserver la conversation et ne pas s'en servir pour
+      entraîner des modèles. L'exception indiquée concerne une requête qui
+      provoque une erreur ou laisse soupçonner un usage abusif : elle peut être
+      conservée jusqu'à deux semaines pour en rechercher la cause. Ne saisissez
+      que ce que vous demanderiez lors d'une consultation réelle.</p>
 
     <p>Si vous ouvrez la plateforme depuis la plateforme d'apprentissage de
       votre cours (LMS), la requête passe par une petite <strong>passerelle
@@ -985,12 +989,10 @@
       dans l'EEE.</p>
 
     <p>La <strong>conversation avec le patient simulé</strong> emprunte un
-      chemin distinct. Le relais (Scaleway, Paris) et le modèle qui rédige la
-      réponse (OVHcloud, Gravelines) se trouvent tous deux en
-      <strong>France</strong>, dans l'EEE. L'étape d'acheminement par
-      <strong>Hugging Face</strong>, entre les deux, se situe <strong>hors
-      EEE</strong> : ce que vous saisissez dans cette conversation franchit donc
-      cette frontière, puis revient. Jusqu'au 31/08/2026 le relais fonctionnait
+      chemin distinct. Le relais et le modèle de langage qui rédige la réponse
+      sont tous deux exploités par Scaleway à Paris, en <strong>France</strong> :
+      ce que vous saisissez dans cette conversation est donc traité
+      <strong>dans l'EEE</strong>. Jusqu'au 31/08/2026 le relais fonctionnait
       sur Google Cloud ; il a été déplacé vers Scaleway lorsque la plateforme a
       quitté l'offre payante de Google.</p>
 
@@ -1141,8 +1143,15 @@
       cohorte).</p>
 
     <h2>16. Versionnement</h2>
-    <p>Version <strong>PIS v14 · 2026-12</strong>.
-      <strong>Modifications substantielles depuis la version PIS v13 :</strong>
+    <p>Version <strong>PIS v15 · 2026-12</strong>.
+      <strong>Modifications substantielles depuis la version PIS v14 :</strong>
+      ce que vous saisissez dans la conversation avec le patient simulé est
+      désormais transmis à Scaleway seul, qui exécute aussi le modèle de
+      langage. Hugging Face et OVHcloud ne le reçoivent plus, et il est
+      désormais traité entièrement dans l'EEE (sections 6 et 7). La section 6
+      précise aussi dans quels cas Scaleway peut conserver une requête jusqu'à
+      deux semaines.
+      <strong>Modifications substantielles depuis la version PIS v13, reprises :</strong>
       les sections 6 et 7 décrivent désormais deux tâches de maintenance que
       l'exploitant lance à la main. Pendant leur durée, elles lisent sur une
       machine GitHub, hors EEE : la première, les réponses des séances ouvertes avec le nom et l'université de leurs auteur·rices, leurs versions antérieures et le nom des personnes qui les ont modifiées, ainsi que la liste qui relie les identifiants d'onglet aux identifiants techniques ; la seconde, les choix de consentement restés sur la liste d'attente et ceux déjà enregistrés pour les mêmes personnes, avec la version de la notice et la date, ainsi que, lorsqu'une copie ne peut pas être déplacée, l'entrée de la liste d'attente dans laquelle elle est remise.
@@ -1363,7 +1372,7 @@
     <!-- ================== 日本語 ===================== -->
     <section data-priv-lang="ja" hidden>
     <p class="meta">
-      通知バージョン <strong>PIS v14 · 2026-12</strong>。
+      通知バージョン <strong>PIS v15 · 2026-12</strong>。
       <a href="index.html">← プラットフォームへ戻る</a>
     </p>
 
@@ -1476,8 +1485,10 @@
       各発言ごとに発言者の名前が付きます。</p>
 
     <p>モジュールAには、<strong>言語モデルが演じる模擬患者</strong>が含まれます。
-      このチャットに入力した内容はプラットフォームの外に送信されます。まず<strong>Scaleway SAS</strong>（フランス・パリ）に送られ、同社は要求を中継するだけで何も保存しません。次に<strong>Hugging Face</strong>がモデル提供者へ振り分け、最後に<strong>OVHcloud</strong>（フランス・グラヴリーヌ）がモデルを実行して返答を生成します。これら3社はいずれも当方の委託先または再委託先です。Scalewayはさらに、ログイン用トークンとセッション名・ルーム名を受け取りますが、これはあなたが当該ルームの参加者であることの確認のみに用いられ、
-      その先へは渡されません。Hugging FaceとOVHcloudが受け取るのは、会話の内容とシナリオの指示だけです。実際の診察で尋ねる内容のみを入力してください。</p>
+      このチャットに入力した内容はプラットフォームの外に送信されます。送信先は、当方の委託先である<strong>Scaleway SAS</strong>（フランス・パリ）だけです。同社のサーバーが要求を確認し、言語モデルを実行して返答を生成します。
+      Scalewayはさらに、ログイン用トークンとセッション名・ルーム名を受け取りますが、これはあなたが当該ルームの参加者であることの確認のみに用いられます。言語モデルが受け取るのは、会話の内容とシナリオの指示だけです。
+      Scalewayは、会話の内容を保存せず、モデルの学習にも使わないと説明しています。例外として、エラーを起こした要求や不正利用が疑われる要求は、原因を調べるために最長2週間保存されることがあります。
+      実際の診察で尋ねる内容のみを入力してください。</p>
 
     <p>授業の学習管理システム（LMS）から本プラットフォームを開いた場合、その通信は<strong>Scaleway SAS</strong>（フランス・パリ）上で動く小さな<strong>LTIゲートウェイ</strong>を経由します。
       Scalewayは模擬患者チャットを中継しているのと同じ委託先です。
@@ -1529,8 +1540,8 @@
       Googleはこれらを世界中のネットワークで運用しているため、IPアドレスと、Authenticationについては技術的識別子が、同じFirebaseの条件のもとでEEA域外で取り扱われることがあります。
       LTIゲートウェイ（第19条）はEEA域内のパリで動いています。</p>
 
-    <p><strong>模擬患者とのチャット</strong>は別の経路をたどります。中継（Scaleway、パリ）と返答を生成するモデル（OVHcloud、グラヴリーヌ）はいずれも<strong>フランス</strong>国内、すなわちEEA域内にあります。ただし、
-      その間を取り次ぐ<strong>Hugging Face</strong>の段階は<strong>EEA域外</strong>であるため、このチャットに入力した内容は一度EEAの外に出て戻ってきます。
+    <p><strong>模擬患者とのチャット</strong>は別の経路をたどります。中継も、返答を生成する言語モデルも、Scalewayが<strong>フランス</strong>のパリで運用しています。
+      このチャットに入力した内容は<strong>EEA域内</strong>で処理されます。
       2026年8月31日までこの中継はGoogle Cloud上で稼働していましたが、本プラットフォームがGoogleの有料プランを離れたことに伴いScalewayへ移行しました。</p>
 
     <p>これらのメンテナンス処理は現在も<strong>EEA域外</strong>への移転にあたります。
@@ -1622,8 +1633,11 @@
     <p>本研究はカーン側倫理委員会および名古屋側生命倫理委員会により審査・承認されています（番号と日付はコホート毎に記入）。</p>
 
     <h2>16. バージョン管理</h2>
-    <p>バージョン<strong>PIS v14 · 2026-12</strong>。
-      <strong>PIS v13からの重要な変更：</strong>第6条と第7条に、運営者が手動で始める2つのメンテナンス処理を記載しました。
+    <p>バージョン<strong>PIS v15 · 2026-12</strong>。
+      <strong>PIS v14からの重要な変更：</strong>模擬患者とのチャットに入力した内容の送信先が、Scalewayだけになりました。言語モデルもScalewayが実行します。
+      Hugging FaceとOVHcloudは、この内容を受け取らなくなりました。処理はすべてEEA域内で行われます（第6条・第7条）。
+      Scalewayが要求を最長2週間保存する場合があることも、第6条に記載しました。
+      <strong>PIS v13からの重要な変更（継続掲載）：</strong>第6条と第7条に、運営者が手動で始める2つのメンテナンス処理を記載しました。
       どちらの処理も、動いているあいだ、EEA域外にあるGitHubのマシン上でデータを読み込みます。
       1つ目は、開いているセッションの回答と、回答を書いた人の名前と所属大学、回答の以前の版とそれを編集した人の名前を読み込みます。
       ブラウザタブの識別子と技術的識別子を結び付ける一覧も読み込みます。

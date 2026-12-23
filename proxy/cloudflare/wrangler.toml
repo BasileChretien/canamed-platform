@@ -1,6 +1,6 @@
 # Cloudflare Workers deployment config for the hfPatient proxy.
 #
-# Secrets are NOT set here — `wrangler secret put HF_TOKEN` stores it encrypted.
+# Secrets are NOT set here — `wrangler secret put LLM_API_KEY` stores it encrypted.
 # Anything in this file is committed to a PUBLIC repo, so it must stay
 # non-secret. See ../README.md for the full deploy walkthrough.
 
@@ -16,7 +16,7 @@ RTDB_URL = "https://canamed-69785-default-rtdb.europe-west1.firebasedatabase.app
 # data-residency section of ../README.md first.
 #
 # A workers.dev deployment is NOT EEA-pinnable on the free plan, and
-# HF_PROVIDER below constrains only the model-provider leg — not where this
+# the proxy's upstream allowlist constrains only the model leg — not where this
 # Worker executes, nor where it terminates TLS. Enabling it here routes
 # participants' clinical free text through a recipient the privacy notice and
 # the DPA do not name, which is the one thing this directory exists to avoid
@@ -27,25 +27,18 @@ RTDB_URL = "https://canamed-69785-default-rtdb.europe-west1.firebasedatabase.app
 # DPA work. Afterwards it doubles as the panic button: back to "false" plus a
 # redeploy makes every client fall back to the local stub patient.
 MODA_LLM_ENABLED = "false"
-HF_URL = "https://router.huggingface.co/v1/chat/completions"
-HF_MODEL = "Qwen/Qwen3.5-9B"
-HF_MODEL_JA = "Qwen/Qwen3.5-9B"
-# DATA-RESIDENCY PIN, not a tuning knob. Unpinned, Hugging Face's router
-# chooses a provider per request, so the recipient of participants' clinical
-# free text varies turn to turn and cannot be named in the DPA. ovhcloud
-# serves from Gravelines, France. The model MUST be one this provider serves
-# or every call 404s and the chat degrades silently to the stub.
-HF_PROVIDER = "ovhcloud"
+# The model is Scaleway's llama-3.3-70b-instruct by default; LLM_MODEL and
+# LLM_MODEL_JA override it. The upstream host is fixed by isAllowedLlmUrl.
 # NB there is no HF_GLOBAL_DAILY_CAP here any more. The cross-user ceiling moved
-# to the SPEND LIMIT on the Hugging Face account, because a counter the proxy
+# to the USAGE BUDGET on the Scaleway project, because a counter the proxy
 # writes with the caller's own token is forgeable upward by any participant —
 # see the note above LIMITS in ../src/handler.js and the README.
 # EXPLICIT allowlist. A wildcard would let any website on the internet spend
-# the HF budget using a logged-in visitor's token.
+# the model budget using a logged-in visitor's token.
 ALLOWED_ORIGINS = "https://canamed-69785.web.app,https://canamed-69785.firebaseapp.com"
 
 # Rate-limit counters. REQUIRED: without this binding the proxy refuses to
-# serve, because the global daily cap is the only hard ceiling on the HF bill.
+# serve, because the global daily cap is the only hard ceiling on the model bill.
 #   wrangler kv namespace create RATE_LIMIT
 # then paste the id it prints here.
 [[kv_namespaces]]

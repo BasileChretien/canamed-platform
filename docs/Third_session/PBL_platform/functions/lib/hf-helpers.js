@@ -32,6 +32,15 @@ function isAllowedHfUrl(u) {
   return typeof u === "string" && /^https:\/\/([a-z0-9-]+\.)*huggingface\.co(\/|$)/i.test(u);
 }
 
+/* The proxy's own allowlist (proxy/src/handler.js): Scaleway Generative APIs and
+ * nothing else. The privacy notice says the chat is processed by Scaleway alone,
+ * inside the EEA, and this check is what makes that sentence true; widening it
+ * makes the notice wrong. No subdomains and no port, unlike the rule above:
+ * there is exactly one endpoint. */
+function isAllowedLlmUrl(u) {
+  return typeof u === "string" && /^https:\/\/api\.scaleway\.ai(\/|$)/i.test(u);
+}
+
 // A character name is scenario-authored display text, so it reaches this file as
 // untrusted input and is interpolated into a RegExp. Letters, digits, spaces and
 // a few name punctuation marks only.
@@ -220,7 +229,7 @@ function stripReasoning(text) {
 
 module.exports = {
   MAX_BODY_MESSAGES, MAX_BODY_CHARS, SERVER_GUARD,
-  isAllowedHfUrl, validateMessages, buildMessages, normLang,
+  isAllowedHfUrl, isAllowedLlmUrl, validateMessages, buildMessages, normLang,
   safeCharacterName, buildRolePrefixRe, dayKey,
   roomClaimPath, roomClaimMatches,
   applyProviderPin, stripReasoning

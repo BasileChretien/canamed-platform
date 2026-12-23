@@ -88,6 +88,12 @@ ticked, so that box cannot be a free choice: treat it as an acknowledgement of
 reading, and say so (section 3 does).
 
 **B5 — Resolve the Hugging Face transfer, or turn the AI chat off.**
+⚠️ **SUPERSEDED IN PART, 2026-12 (privacy notice PIS v15).** The simulated-patient
+chat no longer goes through Hugging Face to OVHcloud. Scaleway, which already ran
+the relay, now also runs the language model (Generative APIs, Paris), so it is the
+chat's only recipient and the chat stays inside the EEA. B5 has
+no Hugging Face leg left to resolve. Confirm with the operator that this version is
+the one running. The rest of this entry is the record.
 ⚠️ **STALE AS OF 2026-08-31 — the `hfPatient` Cloud Function no longer runs at all.** The project left Google's paid plan on 2026-08-27, and Cloud Functions v2 need one; the chat relay moved to **Scaleway `fr-par` (Paris)**. The paragraph below is kept because its reasoning about the Hugging Face leg is unchanged — only the leg BEFORE it moved. Historic text: the `hfPatient` function ran in **`europe-west1`** (verified in
 `functions/index.js`, the `hfPatient` options block's `region:`; it ran in
 `us-central1` and was moved — corrected 2026-08-19), **so the Google leg is no longer the problem.** The next hop was
@@ -229,8 +235,7 @@ AI chat)** and **6 (your certificate)**.
   or [INDEPENDENT CONTACT] instead of typing it into the boxes.
 - **The session includes a chat with an AI character** (a simulated patient or
   relative). **What you type in that chat is sent to a company outside our
-  institution — Hugging Face — and processed abroad, including in the United
-  States.** Never type real names, real patient details, or anything personal
+  institution — Scaleway — and processed in Paris, France.** Never type real names, real patient details, or anything personal
   about yourself or anyone else.
 - **If you download a certificate**, a record is stored in a lookup that anyone
   holding the certificate code can read, without logging in. It contains a
@@ -486,8 +491,8 @@ universities and **email addresses**.
 rely on further companies; those are listed too. Everything is in **Appendix A**.
 In summary: Google (hosting, database, sign-in, serverless functions, backups,
 and the software libraries loaded by your browser — **not** the reCAPTCHA check,
-which is consent-gated and not currently loaded), **Scaleway** (which relays your AI-chat messages from Paris; it does not store them), **Hugging Face and the inference providers it routes to** (the AI
-character chat), and GitHub (runs our automated deletion, backup and export
+which is consent-gated and not currently loaded), **Scaleway** (which relays your AI-chat messages and runs the AI character,
+in Paris), and GitHub (runs our automated deletion, backup and export
 jobs). The platform sends no email.
 
 **Anyone who is given your certificate**, to the limited extent described in
@@ -538,29 +543,16 @@ them as a teaching prop, never as clinical information.
    > (version of 1 June 2024) states that it "forms an integral part of the
    > contract relating to the provision of Scaleway Services", has no signature
    > block, and requires signature only for amendments (Art. 14.2) — so it took
-   > effect when the account was opened. It only relays the message — it does
-   > not store it and does not run the model — but it is a recipient
-   > nonetheless. **Still owed on the Client side:** subscribe to Scaleway's
+   > effect when the account was opened. It relays the message and, since 2026-12,
+   > runs the model too. **Still owed on the Client side:** subscribe to Scaleway's
    > sub-processor change notifications (Art. 7.4 makes the 30-day notice
    > conditional on subscribing) and add row #7 to the Controller's record of
    > processing (Art. 5.3.3).
-3. From there it is sent to **Hugging Face**, which routes it onward to a
-   third-party inference provider. **Since 2026-08-20 that provider is pinned
-   to OVHcloud, which runs the model in Gravelines, France**, so the recipient
-   no longer varies from request to request — which is what made this leg
-   impossible to describe before. The platform records which provider actually
-   answered (from the `x-inference-provider` response header), so the pin is
-   verifiable after the fact rather than merely configured.
-   **Hugging Face itself remains a separate recipient in the middle**, and
-   pinning the provider does not establish where Hugging Face processes the
-   request or under what contract.
-   [TO VERIFY before publishing — the set of providers Hugging Face may route
-   to, the countries in which they process data, how long they keep what you
-   typed, whether they use it for training, and the transfer safeguard relied
-   on. Get this in writing from the platform operator and from Hugging Face. If
-   it cannot be obtained, the AI chat must be switched off for this session
-   (blocking precondition B5). **Until it is answered we do not know how long
-   the AI provider keeps your text.**]
+3. Scaleway also runs the **language model** that writes the reply, in Paris. The
+   model receives the scenario's instructions and the recent messages, and
+   nothing else. Scaleway states that it does not keep the conversation or train
+   models on it, except that a request which causes an error or looks like
+   misuse may be kept for up to two weeks to investigate.
 4. The reply comes back and is saved next to your message.
 
 **The model.** An open-weights language model run by a third party. The specific
@@ -695,8 +687,7 @@ Rules</sub>
 | What | Where it goes | Why it leaves | Safeguard we rely on |
 |---|---|---|---|
 | The main database and the private archive bucket | **Belgium** (Google, `europe-west1`) | Hosting | Stays in the EEA |
-| **The AI-character chat relay** | **Paris, France** (Scaleway, `fr-par`) — *moved 2026-08-31. It ran in `us-central1`, then Google `europe-west1` (corrected 2026-08-19), and moved again when the project left Google's paid plan. Scaleway was chosen over Cloudflare because a free Cloudflare service cannot be kept in the EU* | Relays the message to Hugging Face; stores nothing | Stays in the EEA. ⚠️ **Scaleway SAS is a NEW recipient — it must be named in §[X] and a DPA signed before this notice is published** |
-| **The AI chat text, onward from Hugging Face** | **OVHcloud AI Endpoints, Gravelines, FRANCE** — pinned since 21 August 2026. Until then it was not identifiable in advance: the router chose one of several providers per request and we only learned which after the reply | The AI character | [TRANSFER MECHANISM — the *naming* half of blocking precondition **B5** is now satisfied; an agreement with the named provider is not, so B5 stays open. If the pin is ever removed, the recipient becomes unnameable again and the chat must be switched off] |
+| **The AI-character chat relay** | **Paris, France** (Scaleway, `fr-par`) — *moved 2026-08-31. It ran in `us-central1`, then Google `europe-west1` (corrected 2026-08-19), and moved again when the project left Google's paid plan. Scaleway was chosen over Cloudflare because a free Cloudflare service cannot be kept in the EU* | Relays the message and runs the language model | Stays in the EEA. ⚠️ **Scaleway SAS is a NEW recipient — it must be named in §[X] and a DPA signed before this notice is published** |
 | The automated deletion, backup and research-export jobs — **including the full identified copy of the session and the file linking pseudonyms back to real names**, which are written to the machine running the job before being stored in Belgium. **Since 2026-10 also:** a nightly job that removes unused sign-in identifiers reads, for every account, its identifier, three dates and the name of its sign-in method — no name and no email address — plus the identifiers of each current session's members and creator, and of approved facilitators and moderators | **GitHub-hosted runners** (United States infrastructure) [TO VERIFY the runner region with the operator] | Automation | [TRANSFER MECHANISM] |
 | Your IP address and browser details, on every load of the **application page** | Google — `gstatic.com` (the Firebase software libraries), `identitytoolkit.googleapis.com` (**contacted on every visit**, because sign-in happens anonymously at startup), and `apis.google.com` **only** if you choose to sign in with a Google account. **The reCAPTCHA check is NOT in this row any more** — consent-gated since 21 August 2026 and not loaded, so no data reaches Google by that route | Two purposes, not one: **delivering the platform's software** (`gstatic.com`) and **signing you in** (`identitytoolkit.googleapis.com`, and `apis.google.com` for a Google account). *Bot protection is no longer among them — that was reCAPTCHA.* | [TRANSFER MECHANISM] |
 | **Your sign-in with Google — the act of logging into your own Google account** | Google, as the controller of **your** account | This is not a transfer *by us*: you authenticate with Google directly, in Google's own window. We never see your Google password, and we send Google nothing about you in order to sign you in | **Google's own privacy terms govern your account** — this row is here for completeness, not as a safeguard we provide. *Google is an **independent controller** of your Google account for this step, not our processor: you authenticate with Google directly, we never see your password, and we send Google nothing about you in order to sign you in. Adopted as the controller's position, 2026-08-20.* |
@@ -958,10 +949,7 @@ the CDN only**), on **Firebase Authentication** (`identitytoolkit.googleapis.com
 contacted on every visit for the anonymous sign-in; **not** content delivery, and
 its location and transfer status are `[TO VERIFY]` under the same Google Cloud
 question as the rest of Firebase), and —
-for the AI chat's onward step — in **France** per the provider's published
-material, `[TO VERIFY against contract]`, having previously been a country we
-could not identify in advance. **Hugging Face sits between the two and its own
-processing location is `[TO VERIFY]`** (see section 7). [ADD A ONE-LINE
+for the AI chat — in **France** (Scaleway, Paris; see section 7). [ADD A ONE-LINE
 OUTLINE OF EACH COUNTRY'S DATA-PROTECTION REGIME — required by the PPC's
 guidance on 外的環境の把握. See Appendix E.]
 
@@ -1054,7 +1042,7 @@ add only if your institution requires it.]
 | **Google (Firebase Authentication)** — `identitytoolkit.googleapis.com`, contacted on **every visit**, because the platform signs you in anonymously at startup | Your IP address and browser details at that moment; then, if you create an account, the email address and account identifier it returns | [TO VERIFY — Firebase Authentication is not pinned to a region in this project's configuration, unlike the database. See the EEA → US row in the DPA] | **Authentication, not content delivery.** Listed separately from `gstatic.com` for that reason: it is a Firebase Authentication API, and it falls under the same Google Cloud transfer-mechanism question as the rest of Firebase — not under the software-delivery row above |
 | **Google reCAPTCHA / App Check** — *not currently active* | Nothing. Consent-gated since 21 August 2026 and not loaded, so it receives no data. Previously: your IP address and browser signals, on every page load | [TO VERIFY if re-enabled — not region-pinned] | Anti-abuse |
 | **Google Sign-In (`apis.google.com`)** | Contacted only if you sign in with a Google account | [TO VERIFY] | Authentication |
-| **Hugging Face — Inference Providers** | Only the AI-character chat: the hidden scenario instructions plus at most 15 recent turns / about 12,000 characters of what participants typed | **Routes onward to OVHcloud AI Endpoints, Gravelines, France** — pinned since 21 August 2026, where it previously varied per request and was not known in advance. Hugging Face itself remains a separate recipient in the middle — [TO VERIFY which providers may be used, and in which countries. The platform's source code mentions some provider names only in a passing comment that ends "etc."; that is not a definitive or exhaustive list and must not be published as one.] | Sub-processor for the AI character |
+| **Scaleway — Generative APIs** | Only the AI-character chat: the hidden scenario instructions plus at most 15 recent turns / about 12,000 characters of what participants typed | **Paris, France**, per Scaleway's FAQ (read 2026-12-23), which adds that other European regions may be added later. A request that causes an error or looks like misuse may be kept for up to two weeks | Sub-processor for the AI character |
 | **GitHub / GitHub Actions** | Runs the automated deletion, backup, export and cost-monitor jobs with an account that can read and delete the whole database. **The full identified copy of the session and the pseudonym-to-name linkage file are written on the job machine** before being stored in Belgium. Since 2026-10 a further nightly job reads every account's identifier, three dates and sign-in method (no name, no email address) to remove unused sign-in identifiers | United States infrastructure [TO VERIFY the runner region] | Automation |
 | **Google Cloud Storage (private archive bucket)** | Nightly identified backup of session data; pseudonymised research export; a short-lived re-identification key file | Belgium, private bucket, public access blocked. [TO VERIFY that the bucket and its expiry rules are actually provisioned for your project — the expiry rules are applied by hand and nothing in the software proves they are live] | Backup / research pipeline |
 

@@ -8,7 +8,7 @@
  * `src/handler.js` imports the shared pure logic from
  *   ../../docs/Third_session/PBL_platform/functions/lib/hf-helpers.js
  * which is OUTSIDE this directory. That import is deliberate — it is what
- * stops the server-authoritative prompt guard, the HF_URL allowlist and the
+ * stops the server-authoritative prompt guard, the LLM_URL allowlist and the
  * roomOf comparison drifting between the Cloud Function and the proxy, and a
  * test fails if the proxy ever re-declares them.
  *
@@ -143,7 +143,7 @@ if (require.main === module) {
   console.log("Next:");
   console.log("  cd " + rel + " && zip -r ../hf-patient-proxy.zip .");
   console.log("  Scaleway function: runtime node22, handler `handler.handle`, region fr-par");
-  console.log("  See proxy/README.md for the variables and the required HF spend limit.");
+  console.log("  See proxy/README.md for the variables and the required Scaleway usage budget.");
 }
 
 module.exports = { build, DIST, CORE, HELPERS_SRC, HELPERS_IMPORT };

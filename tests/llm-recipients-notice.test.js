@@ -154,37 +154,49 @@ test("the LLM relay's operator is named in the notice, in every language", () =>
   }
 });
 
-test("the onward chain is named too — routing and model execution", () => {
-  if (proxyUrl() === null) return;
-  /* The relay is not the only recipient: it forwards to a router, which
-     forwards to whoever executes the model. Both were undisclosed before
-     PIS v4. Derived from the proxy's own defaults so that changing them
-     surfaces here. */
-  const handler = read(ROOT, "proxy", "src", "handler.js");
-  assert.ok(/HF_DEFAULT_PROVIDER\s*=\s*["']ovhcloud["']/.test(handler),
-    "the pinned inference provider changed; update this test and the notice");
+test("the model runs at the relay's operator, and the notice names nobody else", () => {
+  const url = proxyUrl();
+  if (url === null) return;
+  /* The relay used to forward to a router (Hugging Face), which forwarded to
+     whoever ran the model (OVHcloud). Both dropped out in PIS v15: the handler
+     may send to one host only, and that host belongs to the relay's operator.
+     Ask the ENFORCING function, not the default URL, because an operator can
+     change the URL in a dashboard and only the allowlist stops them. */
+  const { isAllowedLlmUrl } = require(path.join(PLATFORM, "functions", "lib", "hf-helpers.js"));
+  assert.strictEqual(isAllowedLlmUrl("https://api.scaleway.ai/v1/chat/completions"), true);
+  assert.strictEqual(isAllowedLlmUrl("https://router.huggingface.co/v1/chat/completions"), false,
+    "the proxy may send chat to Hugging Face again; the notice does not name it");
+  assert.match(read(ROOT, "proxy", "src", "handler.js"), /if \(!isAllowedLlmUrl\(llmUrl\)\)/,
+    "the proxy no longer checks its upstream against the allowlist");
+  assert.strictEqual(operatorFor(hostOf(url)), "Scaleway",
+    "the relay left Scaleway but the model did not: name both in the notice");
 
   const s = privacySections();
   for (const lang of ["en", "fr", "ja"]) {
     const sec = recipientsAndTransfers(s[lang], lang);
-    assert.ok(sec.includes("Hugging Face"),
-      "privacy.html [" + lang + "] sections 6-7 do not name the routing step (Hugging Face)");
-    assert.ok(/OVHcloud/i.test(sec),
-      "privacy.html [" + lang + "] sections 6-7 do not name who executes the model (OVHcloud)");
+    for (const gone of [/Hugging\s*Face/i, /OVHcloud/i]) {
+      assert.ok(!gone.test(sec),
+        "privacy.html [" + lang + "] sections 6-7 still name " + gone + ", which receives nothing");
+    }
   }
 });
 
-test("the non-EEA leg is disclosed, not just the recipients", () => {
+test("the notice says where the chat is processed, and when a request may be kept", () => {
   if (proxyUrl() === null) return;
-  /* Naming Hugging Face without saying the hop leaves the EEA would satisfy
-     Art. 13(1)(e) and miss Art. 13(1)(f). The three bodies say it in their own
-     language, so match each one's own wording rather than an English token. */
+  /* Matched inside the chat's OWN paragraph of section 7: other paragraphs say
+     "inside the EEA" too, so a whole-section search would pass without it. */
   const s = privacySections();
-  const eeaClaim = { en: /outside the EEA/i, fr: /hors\s+EEE/i, ja: /EEA域外/ };
+  const chat = { en: "simulated-patient chat</strong> travels", fr: "conversation avec le patient simulé</strong> emprunte",
+    ja: "模擬患者とのチャット</strong>は別の経路" };
+  const inEea = { en: /inside the EEA/, fr: /dans l'EEE/, ja: /EEA域内/ };
+  const kept = { en: /up to two weeks/, fr: /jusqu'à deux semaines/, ja: /最長2週間/ };
   for (const lang of ["en", "fr", "ja"]) {
-    assert.ok(eeaClaim[lang].test(recipientsAndTransfers(s[lang], lang)),
-      "privacy.html [" + lang + "] names the recipients but never says the routing " +
-        "step leaves the EEA (Art. 13(1)(f))");
+    const sec = recipientsAndTransfers(s[lang], lang);
+    const at = sec.indexOf(chat[lang]);
+    assert.ok(at >= 0, "no simulated-patient paragraph in section 7 [" + lang + "]");
+    const para = sec.slice(at, sec.indexOf("</p>", at));
+    assert.ok(inEea[lang].test(para), "[" + lang + "] the chat paragraph does not say where it is processed");
+    assert.ok(kept[lang].test(sec), "[" + lang + "] section 6 omits Scaleway's two-week exception");
   }
 });
 
@@ -209,29 +221,32 @@ test("the in-product chat banner names the relay operator too", () => {
         "It previously said the questions go to \"our server\", which stopped being " +
         "true when the relay moved off Google's platform."
     );
+    assert.doesNotMatch(line, /Hugging\s*Face|OVHcloud/i,
+      name + "'s modA.chat.disclosure still names a company that receives nothing");
   }
 });
 
-test("the notice version was bumped past the version that omitted all this", () => {
-  /* PIS v3 described the chat nowhere. Any notice still DECLARING v3 while the
-     proxy is configured is the pre-correction text.
+test("the notice version was bumped past the version that named the old recipients", () => {
+  /* PIS v14 and earlier send the chat through Hugging Face to OVHcloud (and v3
+     described it nowhere). A notice still DECLARING one of them while the proxy
+     is configured is the old text.
 
      Match the declaration form "PIS v<n> · <date>", not the bare token: the
-     changelog has to say "Material changes since PIS v3" to describe what this
-     version changed, and a test that forbade every mention of v3 would forbid
+     changelog has to say "Material changes since PIS v14" to describe what this
+     version changed, and a test that forbade every mention of v14 would forbid
      the sentence explaining the fix. */
   if (proxyUrl() === null) return;
   const declared = [...privacyHtml.matchAll(/PIS v(\d+)\s*·/g)].map((m) => Number(m[1]));
   assert.ok(declared.length > 0, "privacy.html declares no notice version at all");
   for (const v of declared) {
-    assert.ok(v >= 4,
-      "privacy.html still declares notice version PIS v" + v + " · …; v3 and " +
-        "earlier predate the simulated-patient disclosure");
+    assert.ok(v >= 15,
+      "privacy.html still declares notice version PIS v" + v + " · …; v14 and " +
+        "earlier name Hugging Face and OVHcloud as recipients of the chat");
   }
   const i18n = read(PLATFORM, "i18n.js");
   const line = i18n.split("\n").find((l) => l.includes("lobby.consent-version\""));
   assert.ok(line, "i18n.js has no lobby.consent-version string");
   const consent = line.match(/PIS v(\d+)\s*·/);
-  assert.ok(consent && Number(consent[1]) >= 4,
+  assert.ok(consent && Number(consent[1]) >= 15,
     "the consent form still shows notice version " + (consent ? consent[0] : "(none)"));
 });

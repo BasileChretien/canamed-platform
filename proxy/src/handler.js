@@ -9,9 +9,9 @@
  *
  * ⚠ PORT, NOT REWRITE. Every security control the callable carried is
  * reproduced here, because dropping any of them turns this into an open relay
- * for the HF token — a spendable credential. The pure logic is IMPORTED from
+ * for the model API key — a spendable credential. The pure logic is IMPORTED from
  * functions/lib/hf-helpers.js rather than copied, so the server-authoritative
- * system guard, the HF_URL allowlist, message validation and the roomOf claim
+ * system guard, the LLM_URL allowlist, message validation and the roomOf claim
  * comparison cannot drift between the two deployments. tests/llm-proxy.test.js
  * fails if this file re-declares any of them.
  *
@@ -22,13 +22,13 @@
  *                                       CALLER'S OWN token (see below)
  *   RTDB counters via admin SDK         injected KV store; REQUIRED, fails
  *                                       closed when absent
- *   HF_TOKEN in Secret Manager          host secret store, never in source
+ *   HF_TOKEN in Secret Manager          LLM_API_KEY in the host secret store, never in source
  *   App Check                           NOT AVAILABLE off Google — see README
  *
  * ── THE MEMBERSHIP READ IS DONE WITH THE CALLER'S TOKEN, ON PURPOSE ──────
  * The callable read `roomOf/<uid>` with admin credentials. Reproducing that
  * would mean putting a Google SERVICE ACCOUNT KEY on a third-party host — a
- * full-database credential, far more dangerous than the HF token it is
+ * full-database credential, far more dangerous than the API key it is
  * protecting, and a much worse thing to leak. Instead the proxy reads the
  * claim over RTDB REST using the caller's own ID token.
  *
@@ -46,8 +46,8 @@ import { verifyFirebaseIdToken } from "./firebase-jwt.js";
 import { rtdbStore } from "./stores.js";
 
 const {
-  isAllowedHfUrl, validateMessages, buildMessages, normLang,
-  dayKey, roomClaimPath, roomClaimMatches, applyProviderPin, stripReasoning
+  isAllowedLlmUrl, validateMessages, buildMessages, normLang,
+  dayKey, roomClaimPath, roomClaimMatches, stripReasoning
 } = helpers;
 
 /* Kept in lockstep with functions/index.js — a divergence here would silently
@@ -61,7 +61,7 @@ export const LIMITS = {
   RATE_LIMIT_DAILY_TURNS: 200        // per uid, per UTC day
 };
 
-/* ⚠ THE GLOBAL DAILY CAP IS NOT ENFORCED HERE — IT MOVED TO HUGGING FACE.
+/* ⚠ THE GLOBAL DAILY CAP IS NOT ENFORCED HERE — IT MOVED TO SCALEWAY.
  *
  * The callable held a cross-user counter (HF_GLOBAL_DAILY_CAP, 4000/day) as a
  * ceiling on the inference bill. It could do that because the admin SDK gave
@@ -79,7 +79,7 @@ export const LIMITS = {
  *     third-party host, which is the thing handler.js's header refuses to do.
  *
  * So the ceiling moved to the layer that can actually enforce it: the
- * SPEND LIMIT ON THE HUGGING FACE ACCOUNT. That is a hard cap set by the
+ * USAGE BUDGET ON THE SCALEWAY PROJECT. That is a cap set at the
  * party doing the billing, it cannot be forged by a participant, and it
  * bounds the real quantity (money) rather than a proxy for it (turns).
  *
@@ -90,39 +90,40 @@ export const LIMITS = {
  *
  * The per-uid and per-session limits below are unchanged and still enforced. */
 
-const HF_DEFAULT_URL = "https://router.huggingface.co/v1/chat/completions";
-/* Llama-3.3-70B-Instruct, NOT the callable's Qwen/Qwen3.5-9B.
+/* Scaleway Generative APIs, called DIRECTLY (2026-12).
  *
- * Qwen3.5-9B is a HYBRID-REASONING model, and OVHcloud — the EEA-pinned
- * provider — rejects the only field that switches reasoning off
- * (chat_template_kwargs, HTTP 400). Qwen's in-prompt `/no_think` did not
- * suppress it either. Left reasoning, it spent its whole token budget
- * thinking and returned nothing visible: ~28s per turn and an empty reply,
- * which every room saw as the stub patient.
+ * Until then this went through Hugging Face's router with the model pinned to
+ * OVHcloud. That stopped being usable, and stopped being what the notice said:
+ *   - Hugging Face no longer lists OVHcloud as a provider for any model, so a
+ *     pinned request has nowhere to go and every room gets the stub patient;
+ *   - Hugging Face now routes chat through OpenRouter (US), a recipient
+ *     participants were never told about;
+ *   - OVHcloud retires this model on 2027-02-10, so calling it directly would
+ *     only have moved the date.
+ * Scaleway serves the same model from Paris and already hosts this proxy, so
+ * the chat now has ONE recipient, already named in the notice, inside the EEA.
  *
- * Llama-3.3-70B-Instruct is the only NON-reasoning instruct model OVHcloud
- * serves, so it is the one choice that satisfies both "no reasoning" and the
- * EEA residency pin. Verified live from a real room on 2026-09-01: coherent
- * in-character replies in ~8s (EN) and ~6s (JA), `provider: "ovhcloud"`
- * echoed back, and a novel unscripted question answered — which no canned
- * stub could do.
+ * Llama-3.3-70B-Instruct because it does NOT reason before answering. A
+ * reasoning model spent its whole token budget thinking and returned nothing
+ * visible, which every room saw as the stub patient (Qwen3.5-9B, 2026-09-01).
  *
  * ⚠ Its Japanese is unofficial (Meta lists 8 languages, not JA) but tested
- * natural and idiomatic. Re-check if the JA cohort reports awkward phrasing.
- * ⚠ The model is NAMED in the DPA and the privacy notice — changing it again
- * means changing those too. */
-const HF_DEFAULT_MODEL = "meta-llama/Llama-3.3-70B-Instruct";
-const HF_DEFAULT_PROVIDER = "ovhcloud";
-/* 45s, up from the callable's 25s. Measured against the live deployment:
- * OVHcloud took 28s to return for this model, so 25s timed out every call.
- * 45s leaves headroom without letting a wedged request hold an instance for
- * long. If replies routinely approach this, the model is the problem, not the
- * budget. */
+ * natural and idiomatic. Re-check if the JA cohort reports awkward phrasing;
+ * LLM_MODEL_JA changes the Japanese model alone.
+ * ⚠ The model is NAMED in the DPA — changing it means changing that too. */
+const LLM_DEFAULT_URL = "https://api.scaleway.ai/v1/chat/completions";
+const LLM_DEFAULT_MODEL = "llama-3.3-70b-instruct";
+/* Reported with every real answer. A constant is honest here only because
+ * isAllowedLlmUrl refuses every other host. */
+const LLM_PROVIDER = "scaleway";
+/* 45s, up from the callable's 25s, which timed out on a slow upstream. It leaves
+ * headroom without letting a wedged request hold an instance for long. If
+ * replies routinely approach this, the model is the problem, not the budget. */
 const TOTAL_BUDGET_MS = 45_000;
 
 /* Mirrors the callable's PROMPT_VERSION so the two can be told apart in the
  * metrics, and so "which deployment answered this turn" is answerable. */
-export const PROMPT_VERSION = "modA-llm@2.5-proxy";
+export const PROMPT_VERSION = "modA-llm@2.6-proxy";
 
 function json(body, status) {
   return new Response(JSON.stringify(body), {
@@ -140,7 +141,7 @@ function callableError(message, status, httpStatus) {
 
 /* CORS: the platform is served from a different origin to the proxy, so the
  * browser preflights. The allowlist is EXPLICIT — `*` would let any site on
- * the internet spend the HF budget using a victim's token. */
+ * the internet spend the model budget using a victim's token. */
 function corsHeaders(origin, allowed) {
   const ok = allowed.includes(origin);
   return ok
@@ -228,25 +229,16 @@ export async function verifyMembership(idToken, body, env, deps) {
   return roomClaimMatches(claim, roomId) ? { code, roomId, orgSlug } : null;
 }
 
-function hfModel(env, lang) {
-  const base = lang === "ja"
-    ? (env.HF_MODEL_JA || env.HF_MODEL || HF_DEFAULT_MODEL)
-    : (env.HF_MODEL || HF_DEFAULT_MODEL);
-  /* A BLANK value counts as unset, NOT as an opt-out. applyProviderPin treats
-   * "" as a deliberate opt-out and returns the UNPINNED model id — but hosts
-   * routinely surface a declared-but-empty variable as "", and an empty field
-   * in wrangler.toml or a dashboard is a typo, not a decision. Left as-is the
-   * chat keeps answering normally while the recipient of participants'
-   * clinical free text silently reverts to whatever the HF router picks per
-   * request: exactly the varying, unnameable recipient the pin exists to
-   * remove, and the DPA would then name a provider that is not receiving the
-   * data. Only a genuinely ABSENT variable falls back to the default pin;
-   * opting out has to be done in code, visibly. */
-  const rawProvider = env.HF_PROVIDER;
-  const provider = (rawProvider === undefined || String(rawProvider).trim() === "")
-    ? HF_DEFAULT_PROVIDER
-    : rawProvider;
-  return applyProviderPin(base, provider);
+/* A blank value counts as unset: hosts routinely surface a declared-but-empty
+ * variable as "", and an empty dashboard field is a typo, not a decision. */
+function setting(value, fallback) {
+  const v = String(value == null ? "" : value).trim();
+  return v || fallback;
+}
+
+function llmModel(env, lang) {
+  const base = setting(env.LLM_MODEL, LLM_DEFAULT_MODEL);
+  return lang === "ja" ? setting(env.LLM_MODEL_JA, base) : base;
 }
 
 /* Strip a leading "Name:" the model sometimes prefixes, then the reasoning
@@ -350,22 +342,10 @@ export async function handleRequest(request, env, deps) {
   const lang = normLang(body.lang);
   if (!validateMessages(body.messages)) return fail("bad messages", "INVALID_ARGUMENT", 400);
   let messages = buildMessages(body.messages);
-  /* ── /no_think ────────────────────────────────────────────────────────
-   * Qwen3.5 is a HYBRID-REASONING model. The callable suppressed the
-   * reasoning pass with `chat_template_kwargs: { enable_thinking: false }`,
-   * but OVHcloud REJECTS that field outright (HTTP 400 on every call —
-   * measured on the live proxy), so it had to be removed.
-   *
-   * Without it the model reasons first, and at any sane token budget it
-   * spends the WHOLE budget thinking and never reaches the answer:
-   * stripReasoning then removes the unterminated <think> block and the
-   * handler returns "empty reply" — which the room sees as the stub patient.
-   * Measured: 900 tokens, 28 seconds, no visible reply.
-   *
-   * `/no_think` is Qwen's own in-prompt switch for the same thing. It travels
-   * in the message body, so unlike chat_template_kwargs it works with any
-   * provider that serves the model. stripReasoning stays as the backstop —
-   * this suppresses the block, that removes it if one appears anyway. */
+  /* `/no_think` is Qwen's in-prompt switch for skipping its reasoning pass. The
+   * default model does not reason, so it changes nothing there; it is kept for
+   * an operator who points LLM_MODEL at a Qwen model. stripReasoning is the
+   * guarantee — this suppresses the block, that removes it if one appears. */
   messages = messages.map((m, i) =>
     i === 0 && m.role === "system"
       ? { role: "system", content: m.content + "\n\n/no_think" }
@@ -399,63 +379,38 @@ export async function handleRequest(request, env, deps) {
     return fail("rate limit exceeded (" + rl.scope + ")", "RESOURCE_EXHAUSTED", 429);
   }
 
-  // 6) HF configuration. The token must never leave for a non-HF host.
-  const token = env.HF_TOKEN;
-  if (!token) return reply({ result: { reply: "", state: "error", error: "HF_TOKEN not configured" } });
-  const hfUrl = env.HF_URL || HF_DEFAULT_URL;
-  if (!isAllowedHfUrl(hfUrl)) {
-    console.error("[hfPatient-proxy] refusing non-HuggingFace HF_URL");
-    return reply({ result: { reply: "", state: "error", error: "HF_URL misconfigured" } });
+  // 6) Model configuration. The key must never leave for another host.
+  const apiKey = setting(env.LLM_API_KEY, "");
+  if (!apiKey) return reply({ result: { reply: "", state: "error", error: "LLM_API_KEY not configured" } });
+  const llmUrl = setting(env.LLM_URL, LLM_DEFAULT_URL);
+  if (!isAllowedLlmUrl(llmUrl)) {
+    console.error("[hfPatient-proxy] refusing non-Scaleway LLM_URL");
+    return reply({ result: { reply: "", state: "error", error: "LLM_URL misconfigured" } });
   }
-
-  let model;
-  try {
-    model = hfModel(env, lang);
-  } catch (e) {
-    // applyProviderPin fails closed on a malformed provider — sending the
-    // data to an unknown provider is the exact failure the pin prevents.
-    console.error("[hfPatient-proxy] provider pin rejected:", e.message);
-    return reply({ result: { reply: "", state: "error", error: "HF_PROVIDER misconfigured" } });
-  }
+  const model = llmModel(env, lang);
 
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), TOTAL_BUDGET_MS);
   try {
-    const res = await doFetch(hfUrl, {
+    const res = await doFetch(llmUrl, {
       method: "POST",
-      headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
+      headers: { Authorization: "Bearer " + apiKey, "Content-Type": "application/json" },
       signal: ctrl.signal,
       body: JSON.stringify({
         model,
         messages,
-        /* 900, not the callable's 320.
-         *
-         * Qwen3.5 is a HYBRID-REASONING model and, with chat_template_kwargs
-         * removed (OVHcloud rejects it — see below), it emits a <think> block
-         * before answering. At 320 tokens it spent the ENTIRE budget thinking
-         * and never reached the answer; stripReasoning then removed the
-         * unterminated block and the handler returned "empty reply", which the
-         * room saw as the stub patient. Observed live on the deployed proxy.
-         *
-         * The visible reply is still capped at MAX_REPLY_CHARS (600) by
-         * sanitiseReply, so this buys the model room to think WITHOUT making
-         * replies longer. */
+        /* 900, not the callable's 320: headroom for a model that reasons first
+         * despite the settings above. The visible reply is still capped at
+         * MAX_REPLY_CHARS (600) by sanitiseReply. */
         max_tokens: 900,
         temperature: 0.55,
         top_p: 0.9,
         presence_penalty: 0.3,
         stop: ["\nDoctor:", "\n- ", "[INST]", "</s>"],
-        /* `chat_template_kwargs: { enable_thinking: false }` was here, copied
-         * from the Cloud Function. OVHcloud's endpoint REJECTS it: the live
-         * proxy returned HTTP 400 from the router on EVERY call, which the
-         * client reported to the room as the stub patient. Hugging Face's docs
-         * say providers that do not understand the field ignore it — this one
-         * does not, so it is not safe to send unconditionally.
-         *
-         * Dropping it is safe because it was only ever the belt of a
-         * belt-and-braces pair: hf-helpers.stripReasoning removes any <think>
-         * block from the reply, and THAT is the guarantee. The flag merely
-         * asked the model not to emit one. */
+        /* No `chat_template_kwargs`: Scaleway documents it as unsupported, and
+         * sending a field a provider rejects once cost a full outage (HTTP 400
+         * on every call). tests/llm-proxy.test.js checks every field sent
+         * against Scaleway's documented list. */
         stream: false
       })
     });
@@ -475,7 +430,7 @@ export async function handleRequest(request, env, deps) {
        *
        * Scaleway's log tab needs Cockpit provisioned, so console.error alone
        * was not reachable either; this travels back in the response. */
-      console.error("[hfPatient-proxy] HF HTTP " + res.status);
+      console.error("[hfPatient-proxy] upstream HTTP " + res.status);
       return reply({ result: {
         reply: "", state: "error",
         error: "backend unavailable",
@@ -494,14 +449,15 @@ export async function handleRequest(request, env, deps) {
         state: "ok",
         elapsedMs: (d.now ? d.now() : Date.now()) - now,
         promptVersion: PROMPT_VERSION,
-        // The header the router echoes is the only end-to-end proof the EU
-        // provider pin actually took effect.
-        provider: res.headers.get("x-inference-provider") || ""
+        provider: LLM_PROVIDER,
+        /* Echoed from upstream, not from our own setting: Scaleway reroutes a
+         * retired model id to a replacement, and this is where that shows. */
+        model: String((data && data.model) || "").slice(0, 100)
       }
     });
   } catch (e) {
     const aborted = e && (e.name === "AbortError" || /abort/i.test(String(e.message || "")));
-    console.error("[hfPatient-proxy] " + (aborted ? "HF timeout" : "HF call failed"));
+    console.error("[hfPatient-proxy] " + (aborted ? "upstream timeout" : "upstream call failed"));
     // Same reasoning as above: name the SHAPE of the failure, never the body.
     return reply({ result: {
       reply: "", state: "error",

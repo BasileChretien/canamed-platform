@@ -2,7 +2,7 @@
  *
  * The proxy replaces a Firebase callable that got auth, App Check and admin
  * database access for free. Off Google's platform none of that exists, so the
- * failure mode is not "the chat is broken" but "the HF token is an open relay"
+ * failure mode is not "the chat is broken" but "the model API key is an open relay"
  * — a spendable credential anyone can point at. These tests exist mainly to
  * pin the controls that stop that.
  *
@@ -41,10 +41,7 @@ const ENV = {
   FIREBASE_PROJECT_ID: PROJECT,
   RTDB_URL: "https://example-rtdb.example.invalid",
   MODA_LLM_ENABLED: "true",
-  HF_TOKEN: "hf_secret_token",
-  HF_URL: "https://router.huggingface.co/v1/chat/completions",
-  HF_MODEL: "Qwen/Qwen3.5-9B",
-  HF_PROVIDER: "ovhcloud",
+  LLM_API_KEY: "scw_secret_key",
   ALLOWED_ORIGINS: "https://canamed-69785.web.app"
 };
 
@@ -70,12 +67,12 @@ function req(opts) {
   });
 }
 
-/* A fake world: token verification, the RTDB claim read, and Hugging Face.
- * `calls` records what actually left the process, which is how the "the HF
- * token never leaves for a non-HF host" test is able to assert anything. */
+/* A fake world: token verification, the RTDB claim read, and the model provider.
+ * `calls` records what actually left the process, which is how the "the key
+ * never leaves for another host" test is able to assert anything. */
 function world(over) {
   const o = over || {};
-  const calls = { hf: [], rtdb: [] };
+  const calls = { llm: [], rtdb: [] };
   const deps = {
     now: () => NOW,
     store: o.store || stores.memoryStore(() => NOW),
@@ -87,11 +84,12 @@ function world(over) {
         return new Response(JSON.stringify(o.claim === undefined ? { room: "Room 1", cid: "c1" } : o.claim),
           { status: 200 });
       }
-      calls.hf.push({ url: u, init });
-      if (o.hfStatus && o.hfStatus !== 200) return new Response("upstream detail", { status: o.hfStatus });
+      calls.llm.push({ url: u, init });
+      if (o.llmStatus && o.llmStatus !== 200) return new Response("upstream detail", { status: o.llmStatus });
       return new Response(JSON.stringify({
-        choices: [{ message: { content: o.hfReply === undefined ? "I have had chest pain since this morning." : o.hfReply } }]
-      }), { status: 200, headers: { "x-inference-provider": "ovhcloud" } });
+        model: "llama-3.3-70b-instruct",
+        choices: [{ message: { content: o.llmReply === undefined ? "I have had chest pain since this morning." : o.llmReply } }]
+      }), { status: 200 });
     }
   };
   // Token verification is exercised on its own below; here it is stubbed so
@@ -174,7 +172,7 @@ test("room ids containing a SPACE are accepted — 'Room 1' is the real key shap
 test("an unlisted origin is refused before any work happens", async () => {
   const { res, calls } = await run({ origin: "https://evil.example" });
   assert.equal(res.status, 403);
-  assert.equal(calls.hf.length, 0, "must not reach Hugging Face");
+  assert.equal(calls.llm.length, 0, "must not reach the model provider");
   assert.equal(calls.rtdb.length, 0, "must not even read the claim");
 });
 
@@ -182,29 +180,61 @@ test("CORS is an explicit allowlist, never a wildcard", async () => {
   const { res } = await run({});
   const acao = res.headers.get("Access-Control-Allow-Origin");
   assert.equal(acao, "https://canamed-69785.web.app");
-  assert.notEqual(acao, "*", "a wildcard lets any site spend the HF budget with a visitor's token");
+  assert.notEqual(acao, "*", "a wildcard lets any site spend the model budget with a visitor's token");
   assert.equal(res.headers.get("Vary"), "Origin");
 });
 
-/* ── the HF token is a spendable credential ───────────────────────────── */
+/* ── the model API key is a spendable credential ──────────────────────── */
 
-test("the HF token is never sent to a non-HuggingFace host", async () => {
-  const { res, body, calls } = await run({ env: { HF_URL: "https://evil.example/v1/chat" } });
-  assert.equal(calls.hf.length, 0, "no request may be made at all");
-  assert.equal(body.result.state, "error");
-  assert.match(body.result.error, /HF_URL/);
-  assert.equal(res.status, 200, "degrades to the stub rather than erroring the room");
+const SCW_URL = "https://api.scaleway.ai/v1/chat/completions";
+
+test("the API key is never sent to any host but Scaleway", async () => {
+  /* The old Hugging Face router is in this list on purpose: it hands requests
+   * on to a third party outside the EEA, and the notice no longer names it. */
+  for (const url of [
+    "https://evil.example/v1/chat",
+    "https://router.huggingface.co/v1/chat/completions",
+    "https://oai.endpoints.kepler.ai.cloud.ovh.net/v1/chat/completions",
+    "https://api.scaleway.ai.evil.example/v1",
+    "https://api.scaleway.ai@evil.example/v1",
+    "http://api.scaleway.ai/v1/chat/completions"
+  ]) {
+    const { res, body, calls } = await run({ env: { LLM_URL: url } });
+    assert.equal(calls.llm.length, 0, "no request may be made at all: " + url);
+    assert.equal(body.result.state, "error");
+    assert.match(body.result.error, /LLM_URL/);
+    assert.equal(res.status, 200, "degrades to the stub rather than erroring the room");
+  }
 });
 
-test("the token IS sent to Hugging Face on the happy path — positive control", async () => {
-  const { calls } = await run({});
-  assert.equal(calls.hf.length, 1);
-  assert.match(calls.hf[0].url, /huggingface\.co/);
-  assert.equal(calls.hf[0].init.headers.Authorization, "Bearer hf_secret_token");
+test("the key IS sent to Scaleway on the happy path — positive control", async () => {
+  for (const env of [{}, { LLM_URL: "" }, { LLM_URL: SCW_URL }]) {
+    const { body, calls } = await run({ env });
+    assert.equal(calls.llm.length, 1);
+    assert.equal(calls.llm[0].url, SCW_URL);
+    assert.equal(calls.llm[0].init.headers.Authorization, "Bearer scw_secret_key");
+    assert.equal(body.result.state, "ok");
+  }
+});
+
+test("a deployment still carrying only the old HF_* settings sends nothing", async () => {
+  /* The state the live function is in when this code is first uploaded. The
+   * old token must not travel to the new host, and the old URL, model and
+   * provider must not be honoured. */
+  const { body, calls } = await run({ env: {
+    LLM_API_KEY: undefined,
+    HF_TOKEN: "hf_secret_token",
+    HF_URL: "https://router.huggingface.co/v1/chat/completions",
+    HF_MODEL: "meta-llama/Llama-3.3-70B-Instruct",
+    HF_PROVIDER: "ovhcloud"
+  } });
+  assert.equal(calls.llm.length, 0);
+  assert.equal(body.result.state, "error");
+  assert.match(body.result.error, /LLM_API_KEY/);
 });
 
 test("an upstream error body is never forwarded to the client", async () => {
-  const { body } = await run({ hfStatus: 502 });
+  const { body } = await run({ llmStatus: 502 });
   assert.equal(body.result.state, "error");
   assert.equal(body.result.error, "backend unavailable");
   assert.ok(!JSON.stringify(body).includes("upstream detail"),
@@ -222,7 +252,7 @@ test("an upstream error body is never forwarded to the client", async () => {
 test("MODA_LLM_ENABLED=false disables the backend without touching anything", async () => {
   const { body, calls } = await run({ env: { MODA_LLM_ENABLED: "false" } });
   assert.equal(body.result.state, "disabled");
-  assert.equal(calls.hf.length, 0);
+  assert.equal(calls.llm.length, 0);
   assert.equal(calls.rtdb.length, 0);
 });
 
@@ -238,19 +268,19 @@ test("the enable flag is strict — anything but \"true\" is off", async () => {
 test("the proxy IMPORTS the shared helpers — it must not re-declare them", async () => {
   /* A copied SERVER_GUARD would drift, and the guard is what stops a
    * participant replacing the persona or extracting the hidden prompt. Same
-   * for the HF_URL allowlist and the roomOf comparison. */
+   * for the LLM_URL allowlist and the roomOf comparison. */
   const src = fs.readFileSync(P("proxy/src/handler.js"), "utf8");
   assert.match(src, /from "\.\.\/\.\.\/docs\/Third_session\/PBL_platform\/functions\/lib\/hf-helpers\.js"/,
     "handler.js must import the shared helpers");
-  for (const name of ["SERVER_GUARD =", "function isAllowedHfUrl", "function roomClaimMatches",
-    "function buildMessages", "function applyProviderPin"]) {
+  for (const name of ["SERVER_GUARD =", "function isAllowedLlmUrl", "function roomClaimMatches",
+    "function buildMessages"]) {
     assert.ok(!src.includes(name), `handler.js re-declares ${name} instead of importing it`);
   }
 });
 
-test("the server guard actually reaches Hugging Face, and comes FIRST", async () => {
+test("the server guard actually reaches the model, and comes FIRST", async () => {
   const { calls } = await run({});
-  const sent = JSON.parse(calls.hf[0].init.body);
+  const sent = JSON.parse(calls.llm[0].init.body);
   const helpers = require("../docs/Third_session/PBL_platform/functions/lib/hf-helpers.js");
   assert.equal(sent.messages[0].role, "system");
   assert.ok(sent.messages[0].content.startsWith(helpers.SERVER_GUARD),
@@ -266,50 +296,71 @@ test("a client system message cannot displace the guard", async () => {
       ]
     }) }
   });
-  const sent = JSON.parse(calls.hf[0].init.body);
+  const sent = JSON.parse(calls.llm[0].init.body);
   const helpers = require("../docs/Third_session/PBL_platform/functions/lib/hf-helpers.js");
   assert.ok(sent.messages[0].content.startsWith(helpers.SERVER_GUARD));
   assert.equal(sent.messages.filter(m => m.role === "system").length, 1,
     "client system messages must be collapsed into the single guarded block");
 });
 
-test("the EU provider pin is applied to the model id", async () => {
+test("the model is Scaleway's id, in both languages, and overridable", async () => {
+  const sentModel = async (lang, env) => {
+    const { calls } = await run({
+      env, body: { data: Object.assign({}, GOOD_BODY.data, { lang }) }
+    });
+    return JSON.parse(calls.llm[0].init.body).model;
+  };
+  for (const lang of ["en", "fr", "ja"]) {
+    assert.equal(await sentModel(lang, {}), "llama-3.3-70b-instruct");
+    // A field left blank in a dashboard is a typo, not a model called "".
+    assert.equal(await sentModel(lang, { LLM_MODEL: " ", LLM_MODEL_JA: "" }), "llama-3.3-70b-instruct");
+  }
+  const env = { LLM_MODEL: "mistral-small-3.2-24b-instruct-2506", LLM_MODEL_JA: "gemma-4-26b-a4b-it" };
+  assert.equal(await sentModel("en", env), "mistral-small-3.2-24b-instruct-2506");
+  assert.equal(await sentModel("ja", env), "gemma-4-26b-a4b-it");
+});
+
+test("only parameters Scaleway documents as supported are sent", async () => {
+  /* An unsupported field cost a live outage once (HTTP 400 on every call, so
+   * every room got the stub). List from Scaleway's Chat API page, 2026-12. */
+  const SUPPORTED = ["model", "messages", "temperature", "top_p", "max_tokens", "stream",
+    "stream_options", "presence_penalty", "response_format", "logprobs", "stop", "seed",
+    "tools", "tool_choice"];
   const { calls } = await run({});
-  const sent = JSON.parse(calls.hf[0].init.body);
-  assert.equal(sent.model, "Qwen/Qwen3.5-9B:ovhcloud",
-    "the residency pin must survive the port — unpinned, the recipient varies per request");
+  for (const k of Object.keys(JSON.parse(calls.llm[0].init.body))) {
+    assert.ok(SUPPORTED.includes(k), k + " is not a documented Scaleway chat parameter");
+  }
 });
-
-test("a malformed provider fails CLOSED rather than sending unpinned", async () => {
-  const { body, calls } = await run({ env: { HF_PROVIDER: "NOT A PROVIDER" } });
-  assert.equal(calls.hf.length, 0, "must not send to an unknown recipient");
-  assert.equal(body.result.state, "error");
-});
-
 
 /* ── reply hygiene ────────────────────────────────────────────────────── */
 
 test("a <think> block never reaches the participant", async () => {
   /* Qwen3.x reasons by default; chat_template_kwargs is a request, not a
    * guarantee, which is why the callable strips it too. */
-  const { body } = await run({ hfReply: "<think>The user is asking about onset.</think>It started this morning." });
+  const { body } = await run({ llmReply: "<think>The user is asking about onset.</think>It started this morning." });
   assert.ok(!body.result.reply.includes("<think>"), body.result.reply);
   assert.ok(!body.result.reply.toLowerCase().includes("the user is asking"), body.result.reply);
   assert.match(body.result.reply, /started this morning/);
 });
 
 test("the reply is capped", async () => {
-  const { body } = await run({ hfReply: "x".repeat(5000) });
+  const { body } = await run({ llmReply: "x".repeat(5000) });
   assert.ok(body.result.reply.length <= proxy.LIMITS.MAX_REPLY_CHARS + 1,
     `got ${body.result.reply.length}`);
 });
 
-test("the response records the provider that actually served the turn", async () => {
-  /* The x-inference-provider header is the ONLY end-to-end proof the EU pin
-   * took effect — a stub reply instead means the model is not served there. */
+test("the response records the provider and the model that served the turn", async () => {
+  /* The stub patient sounds plausible, so these fields are how an operator
+   * tells a real answer from a canned one. The model is ECHOED from the
+   * upstream reply: Scaleway reroutes a retired model id to a replacement, and
+   * reporting our own setting would hide that. */
   const { body } = await run({});
-  assert.equal(body.result.provider, "ovhcloud");
+  assert.equal(body.result.provider, "scaleway");
+  assert.equal(body.result.model, "llama-3.3-70b-instruct");
   assert.equal(body.result.promptVersion, proxy.PROMPT_VERSION);
+
+  const failed = await run({ llmStatus: 500 });
+  assert.equal(failed.body.result.provider, undefined, "a failed turn must not claim a provider");
 });
 
 /* ── ID-token verification ────────────────────────────────────────────── */
@@ -439,32 +490,6 @@ test("a genuinely signed token VERIFIES — and aud/iss are still enforced", asy
 
 
 
-test("a BLANK HF_PROVIDER keeps the EU pin instead of silently unpinning it", async () => {
-  /* applyProviderPin treats "" as a deliberate opt-out and returns the
-   * unpinned model id. Hosts routinely surface a declared-but-empty variable
-   * as "", so a blank field in wrangler.toml or a dashboard would silently
-   * hand participants' clinical free text back to the router's per-request
-   * provider choice — the varying, unnameable recipient the pin removes —
-   * while the chat kept answering normally and the DPA kept naming ovhcloud.
-   * Only a genuinely absent variable may fall back to the default. */
-  for (const blank of ["", "   ", "\t"]) {
-    const { calls } = await run({ env: { HF_PROVIDER: blank } });
-    const sent = JSON.parse(calls.hf[0].init.body);
-    assert.equal(sent.model, "Qwen/Qwen3.5-9B:ovhcloud",
-      `HF_PROVIDER=${JSON.stringify(blank)} must not drop the residency pin`);
-  }
-});
-
-test("an explicit opt-out is still possible, but only in code", async () => {
-  /* The escape hatch has to survive: applyProviderPin's empty-string opt-out
-   * restores router "auto" for anyone who deliberately wants it. It is now
-   * reachable by passing null rather than by leaving a field blank, so it
-   * cannot happen by accident. */
-  const { calls } = await run({ env: { HF_PROVIDER: null } });
-  const sent = JSON.parse(calls.hf[0].init.body);
-  assert.equal(sent.model, "Qwen/Qwen3.5-9B", "an explicit null means router auto");
-});
-
 /* ── metering ─────────────────────────────────────────────────────────── */
 
 test("with NO usable store the proxy refuses to serve", async () => {
@@ -495,7 +520,7 @@ test("with NO usable store the proxy refuses to serve", async () => {
     const body = await res.json();
     assert.equal(res.status, 500, "no store and no RTDB_URL must refuse");
     assert.equal(body.result.state, "error");
-    assert.equal(calls.hf.length, 0, "and must not reach Hugging Face");
+    assert.equal(calls.llm.length, 0, "and must not reach the model provider");
   }
 });
 
@@ -555,19 +580,19 @@ test("THE GLOBAL DAILY CAP IS DELIBERATELY NOT ENFORCED HERE", async () => {
    * could write would require a Google service-account key on a third-party
    * host, which handler.js's header refuses on purpose.
    *
-   * The ceiling therefore lives on the HUGGING FACE ACCOUNT'S SPEND LIMIT,
+   * The ceiling therefore lives on the SCALEWAY USAGE BUDGET,
    * which is enforced by the party doing the billing and bounds the real
    * quantity (money) rather than a proxy for it (turns). */
   assert.ok(!("GLOBAL_DAILY_CAP" in proxy.LIMITS),
     "a global cap in LIMITS would be forgeable by any participant — see the comment above LIMITS");
 
   const src = fs.readFileSync(P("proxy/src/handler.js"), "utf8");
-  assert.match(src, /SPEND LIMIT ON THE HUGGING FACE ACCOUNT/,
+  assert.match(src, /USAGE BUDGET ON THE SCALEWAY PROJECT/,
     "the relocation must be documented where the limits are defined");
 
   const readme = fs.readFileSync(P("proxy/README.md"), "utf8");
-  assert.match(readme, /spend limit/i,
-    "README must carry the spend limit as a setup step — it is now the only cost ceiling");
+  assert.match(readme, /REQUIRED: set a usage budget on Scaleway/,
+    "README must carry the usage budget as a setup step — it is now the only cost ceiling");
 });
 
 test("the per-caller limits still match the callable's", async () => {
@@ -615,7 +640,7 @@ test("RTDB_URL is required unconditionally, and must be https", async () => {
     assert.equal(res.status, 500, why);
     assert.equal(body.result.state, "error", why);
     assert.equal(body.error, undefined, "must not masquerade as a membership denial");
-    assert.equal(calls.hf.length, 0, why);
+    assert.equal(calls.llm.length, 0, why);
   }
 
   // ALLOW leg: an https URL still works, so the check is about the scheme and
