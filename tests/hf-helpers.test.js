@@ -9,7 +9,7 @@ const assert = require("node:assert");
 const {
   SERVER_GUARD, isAllowedHfUrl, validateMessages, buildMessages, normLang, MAX_BODY_MESSAGES, dayKey,
   roomClaimPath, roomClaimMatches,
-  applyProviderPin, stripReasoning
+  applyProviderPin, stripReasoning, isAllowedLlmUrl
 } = require("../docs/Third_session/PBL_platform/functions/lib/hf-helpers");
 
 test("isAllowedHfUrl: allows huggingface.co + subdomains, the default router URL", () => {
@@ -245,4 +245,20 @@ test("stripReasoning: tag variants and casing, and non-string input", () => {
   assert.strictEqual(stripReasoning("<think>x</thinking>ok"), "ok");
   assert.strictEqual(stripReasoning(null), "");
   assert.strictEqual(stripReasoning(undefined), "");
+});
+
+test("isAllowedLlmUrl: only api.scaleway.ai over https", () => {
+  for (const ok of [
+    "https://api.scaleway.ai/v1/chat/completions",
+    "https://api.scaleway.ai",
+    "https://api.scaleway.ai/11111111-2222-3333-4444-555555555555/v1/chat/completions",
+    "HTTPS://API.Scaleway.AI/v1"
+  ]) assert.strictEqual(isAllowedLlmUrl(ok), true, ok);
+  for (const bad of [
+    "http://api.scaleway.ai/v1", "https://api.scaleway.ai.evil.com/", "https://api.scaleway.ai@evil.com/",
+    "https://user:pass@api.scaleway.ai/", "https://evil.api.scaleway.ai/", "https://evilapi.scaleway.ai/",
+    "https://api.scaleway.ai:8443/", "https://api.scaleway.ai./", "https://apiXscaleway.ai/",
+    "https://router.huggingface.co/v1/chat/completions", "https://evil.com/https://api.scaleway.ai/",
+    "", null, undefined, 42, {}
+  ]) assert.strictEqual(isAllowedLlmUrl(bad), false, String(bad));
 });

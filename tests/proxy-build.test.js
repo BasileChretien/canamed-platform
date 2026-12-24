@@ -60,7 +60,7 @@ test("the built package is self-contained — no path escapes its own root", () 
 
 test("the vendored helper is byte-identical to the canonical file", () => {
   /* Vendoring is only safe while the copy is reproduced from source on every
-   * build. A drifted copy would mean the deployed prompt guard, HF_URL
+   * build. A drifted copy would mean the deployed prompt guard, LLM_URL
    * allowlist and roomOf comparison differ from the ones under test. */
   const canonical = fs.readFileSync(
     path.join(ROOT, "docs", "Third_session", "PBL_platform", "functions", "lib", "hf-helpers.js"));
@@ -97,7 +97,7 @@ test("THE BUILT PACKAGE ACTUALLY RUNS", async () => {
     ALLOWED_ORIGINS: "https://canamed-69785.web.app",
     FIREBASE_PROJECT_ID: "canamed-69785",
     RTDB_URL: "https://rtdb.example.invalid",
-    HF_TOKEN: "t"
+    LLM_API_KEY: "t"
   });
 
   const ev = (over) => Object.assign({

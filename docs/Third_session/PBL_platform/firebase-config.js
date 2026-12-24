@@ -89,12 +89,12 @@ window.CANAMED_RECAPTCHA_SITE_KEY = "6Lemg-wsAAAAAKIkv6KorbZu0iUz_q3e36wrlFiQ";
  * mint a Firebase App Check token, and a proxy off Google's platform could
  * not verify one anyway. Everything else still applies server-side —
  * Firebase Auth, the roomOf room-membership check, and the per-uid and
- * per-session rate limits, with the HF token never reaching the browser — but
+ * per-session rate limits, with the model API key never reaching the browser — but
  * the App Check layer is genuinely absent, so it has to be opted into rather
  * than acquired silently. (There is no GLOBAL cap in the proxy: a cross-user
  * counter written with the caller's own token is forgeable upward, so one
  * participant could have disabled the chat for everyone. That cap lives on
- * the Hugging Face account's spend limit instead.)
+ * Scaleway's usage budget instead.)
  *
  * ⚠ THE HOST IS A DISCLOSED RECIPIENT, not just an endpoint. Whoever operates
  * it receives participants' free-text chat turns, so changing it changes the
@@ -117,14 +117,13 @@ window.CANAMED_RECAPTCHA_SITE_KEY = "6Lemg-wsAAAAAKIkv6KorbZu0iUz_q3e36wrlFiQ";
  */
 window.CANAMED_LLM_PROXY = {
   // Scaleway Serverless Functions, fr-par (Paris) — deployed 2026-08-31.
-  // EEA-resident, in the same country as the pinned OVHcloud inference
-  // provider. See proxy/README.md for why this host and not Cloudflare.
+  // EEA-resident, and the same company runs the language model. See proxy/README.md for why this host and not Cloudflare.
   url: "https://canameddmpevud1-hfpatient.functions.fnc.fr-par.scw.cloud",
   // REQUIRED, and not a formality: this path has no App Check (a raw fetch
   // cannot mint the token and a non-Google host could not verify one). The
   // real defences are unchanged and all still enforced server-side — Firebase
   // auth, the roomOf membership check, the per-uid/per-session rate limits,
-  // and the HF token never reaching the browser.
+  // and the model API key never reaching the browser.
   acknowledgeUnsafe: true
 };
 

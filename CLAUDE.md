@@ -38,7 +38,8 @@ stories behind the rules live in the docs below and in git history.
   Cloud Storage cannot deploy. Do not propose `firebase deploy --only
   functions` or GCS work unless the user restores Blaze.
 - **The LLM patient runs on `proxy/`** (Scaleway fr-par,
-  `meta-llama/Llama-3.3-70B-Instruct`), not on `functions/`.
+  model `llama-3.3-70b-instruct` on Scaleway Generative APIs), not on
+  `functions/`.
 - **App Check is in Monitor, and reCAPTCHA is consent-gated with no UI to give
   consent**, so no client mints a token. Switching RTDB to Enforce would
   reject all traffic: build the consent affordance first.

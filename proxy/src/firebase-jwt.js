@@ -5,7 +5,7 @@
  * Functions SDK verified the caller's ID token before the handler ran. Off
  * Google's platform nothing does that, so the proxy must verify the token
  * itself — and getting this wrong is not a degraded feature, it is an open
- * relay for the HF token. Anyone could then spend the project's inference
+ * relay for the model API key. Anyone could then spend the project's inference
  * budget by POSTing a made-up uid.
  *
  * Deliberately dependency-free and Web-standard (fetch + crypto.subtle), so

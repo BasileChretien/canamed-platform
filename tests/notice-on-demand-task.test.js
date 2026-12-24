@@ -159,7 +159,7 @@ const SAID = {
     7: [/The tasks that the operator starts by hand \(section 6\) are further exceptions, on the days the operator starts them/,
         /While the first runs, the answers of the open sessions, with their authors' names and universities, their earlier versions and the names of those who edited them, and the list that links browser-tab identifiers to technical identifiers cross too/,
         /While the second runs, the consent choices on the waiting list and those already stored for the same people cross, with their notice version and date; and, when a copy cannot be moved, the waiting-list entry it is put back into. The third task sends only session identifiers, including those of sessions already deleted/],
-    16: [/Material changes since PIS v13:<\/strong> sections 6 and 7 now describe two maintenance tasks that the operator starts by hand/,
+    16: [/Material changes since PIS v13(?:, carried forward)?:<\/strong> sections 6 and 7 now describe two maintenance tasks that the operator starts by hand/,
          /they read on a GitHub machine, outside the EEA: the first, the answers of the open sessions with their authors' names and universities, their earlier versions and the names of those who edited them, and the list that links browser-tab identifiers to technical identifiers; the second, the consent choices still kept on the waiting list and those already stored for the same people, with their notice version and date, and, when a copy cannot be moved, the waiting-list entry it is put back into\. Section 6 also names/]
   },
   fr: {
@@ -175,7 +175,7 @@ const SAID = {
     7: [/Les tâches que l'exploitant lance à la main \(section 6\) sont d'autres exceptions, les jours où il les lance/,
         /Pendant la première, les réponses des séances ouvertes, avec le nom et l'université de leurs auteur·rices, leurs versions antérieures et le nom des personnes qui les ont modifiées, et la liste qui relie les identifiants d'onglet aux identifiants techniques franchissent elles aussi la frontière/,
         /Pendant la seconde, ce sont les choix de consentement de la liste d'attente et ceux déjà enregistrés pour les mêmes personnes, avec la version de la notice et la date, ainsi que, lorsqu'une copie ne peut pas être déplacée, l'entrée de la liste d'attente dans laquelle elle est remise. La troisième tâche n'envoie que des identifiants de séance, y compris ceux de séances déjà supprimées/],
-    16: [/Modifications substantielles depuis la version PIS v13 :<\/strong> les sections 6 et 7 décrivent désormais deux tâches de maintenance que l'exploitant lance à la main/,
+    16: [/Modifications substantielles depuis la version PIS v13(?:, reprises)? :<\/strong> les sections 6 et 7 décrivent désormais deux tâches de maintenance que l'exploitant lance à la main/,
          /elles lisent sur une machine GitHub, hors EEE : la première, les réponses des séances ouvertes avec le nom et l'université de leurs auteur·rices, leurs versions antérieures et le nom des personnes qui les ont modifiées, ainsi que la liste qui relie les identifiants d'onglet aux identifiants techniques ; la seconde, les choix de consentement restés sur la liste d'attente et ceux déjà enregistrés pour les mêmes personnes, avec la version de la notice et la date, ainsi que, lorsqu'une copie ne peut pas être déplacée, l'entrée de la liste d'attente dans laquelle elle est remise\. La section 6 mentionne/]
   },
   ja: {
@@ -202,7 +202,7 @@ const SAID = {
         /3つ目の処理が送るのはセッション識別子だけです/,
         /すでに削除されたセッションの識別子も含まれます/,
         /越えるのは、運営者が処理を始めた日だけです/],
-    16: [/PIS v13からの重要な変更：<\/strong>第6条と第7条に、運営者が手動で始める2つのメンテナンス処理を記載しました/,
+    16: [/PIS v13からの重要な変更(?:（継続掲載）)?：<\/strong>第6条と第7条に、運営者が手動で始める2つのメンテナンス処理を記載しました/,
          /どちらの処理も、動いているあいだ、EEA域外にあるGitHubのマシン上でデータを読み込みます/,
          /1つ目は、開いているセッションの回答と、回答を書いた人の名前と所属大学、回答の以前の版とそれを編集した人の名前を読み込みます/,
         /ブラウザタブの識別子と技術的識別子を結び付ける一覧も読み込みます/,
