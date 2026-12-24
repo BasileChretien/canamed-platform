@@ -7,8 +7,8 @@
  * `fr-par` is Paris, so deploying here keeps participants' free-text chat
  * inside the EEA — the commitment recorded in functions/index.js and
  * modA-llm-init.js, and the one Japan's APPI Art. 28 equivalence list depends
- * on (it covers only the EEA and the UK). It also puts the proxy in the same
- * country as the pinned inference provider (OVHcloud, Gravelines).
+ * on (it covers only the EEA and the UK). The language model runs at
+ * Scaleway too (see LLM_DEFAULT_URL in ../src/handler.js).
  *
  * Free tier: 1,000,000 requests and 400,000 GB-s per account per month —
  * orders of magnitude above workshop traffic.
@@ -77,7 +77,7 @@ module.exports.handle = async (event, _context, _callback) => {
   try {
     const run = await core();
     /* process.env carries the function's configured variables AND its
-     * secrets (HF_TOKEN), which Scaleway injects the same way. Passing it
+     * secrets (LLM_API_KEY), which Scaleway injects the same way. Passing it
      * straight through is why the shared handler needs no Scaleway-specific
      * config code. */
     const res = await run(toRequest(event), process.env, {});

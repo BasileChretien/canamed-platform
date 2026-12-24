@@ -39,7 +39,7 @@ requiring a DPIA. Four are met:
 | **Sensitive data or data of a highly personal nature** | Free-text clinical reasoning, and a simulated-patient chat participants type into unprompted. The published notice relies on **Art. 9(2)(a)** for research use, so the controller has already characterised some of this as special-category data. |
 | **Data concerning vulnerable data subjects** | Students, processed by their own educators. EDPB Guidelines 05/2020 treat that imbalance as the paradigm case. |
 | **Innovative use of a technological solution** | A large language model plays a patient in a teaching exercise, with participant free text sent to it. |
-| **Data transferred outside the EU** | Scheduled maintenance jobs execute on GitHub Actions runners in the United States (Annex III row #5); the language-model request passes through the Hugging Face router, whose processing location is `[TO VERIFY]`. |
+| **Data transferred outside the EU** | Scheduled maintenance jobs execute on GitHub Actions runners in the United States (Annex III row #5). *Until PIS v15 (2026-12) the language-model request also crossed the Hugging Face router; it is now processed by Scaleway in Paris.* |
 
 A fifth, **evaluation or scoring**, is arguable: the platform scores clinical
 reasoning and issues certificates. It is not a legal or similarly significant
@@ -221,11 +221,13 @@ education setting. *Severity: MODERATE. Likelihood: MODERATE.* *Measures:* the
 in-product disclosure states the patient is simulated; a facilitator is present.
 **Not otherwise mitigated, and not currently monitored.**
 
-**D3. The onward recipient of the chat is not fully established.** The request is
-pinned to OVHcloud (France), but it passes through the Hugging Face **router**,
-whose processing location is `[TO VERIFY]` and whose contract for this account is
-**evidenced only by acceptance that has not been recorded** (clause 6.3 note (a)).
-*Severity: MODERATE. Status: BLOCKING in Annex IV.*
+**D3. The onward recipient of the chat was not fully established.** ⚠️ **Facts
+changed 2026-12 (PIS v15); the controller has not re-assessed the risk.** The
+request used to pass through the Hugging Face router to OVHcloud. It now goes to
+Scaleway, which runs both the relay and the model in Paris under the DPA
+already in force. What is left to confirm is that this DPA covers Generative
+APIs, and the two-week retention Scaleway reserves for failing or suspect
+requests. *Severity: MODERATE as previously assessed. Status: to be re-assessed.*
 
 ### E — Transparency
 
