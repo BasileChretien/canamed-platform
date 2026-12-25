@@ -119,3 +119,32 @@ test("a reveal and a team-name save wait for the claim too", () => {
   assert.ok(tCapture !== -1 && tCapture < tWait, "the team-name save must capture its room before waiting");
   assert.match(team.slice(tWait), /refTeamName && myRoom === room \? refTeamName\.set\(v\)/);
 });
+
+test("the patient chat is mounted at once, for the room still open, and reads after the claim", () => {
+  /* Its listener READS roomChat/, which the rules open to the claim holder:
+     attached earlier it is refused and dropped. Behaviour:
+     tests-e2e/emulator/chat-first-entry.spec.js. */
+  const body = code(bodyOf(SCRIPT, "startRoom"));
+  const chain = body.slice(body.indexOf("const entered = refStage;"));
+  assert.ok(chain.length > 100 && chain.length < body.length, "the chat's start was not found in startRoom()");
+  const guard = chain.indexOf("if (!myRoom || refStage !== entered) return;");
+  const start = chain.indexOf("window.modALLMInit(roomClaimSettled);");
+  assert.ok(guard > 0 && start > guard, "the room check, then the chat, given the claim's promise");
+  assert.ok(!chain.slice(0, start).includes("return roomClaimSettled"), "the panel itself does not wait for the claim");
+  assert.strictEqual(code(SCRIPT).split("window.modALLMInit(").length - 1, 1, "the chat is started in one place only");
+});
+
+test("the chat listens after the claim, listens again when refused, and stops with the room", () => {
+  const init = code(fs.readFileSync(path.join(P, "modA-llm-init.js"), "utf8").replace(/\r\n/g, "\n"));
+  assert.match(init, /claimSettled\.then\(_listenToChat\);\n\s*else _listenToChat\(\);/);
+  assert.strictEqual(init.split('refs.chat.on("child_added"').length - 1, 1, "one listener, inside _listenToChat()");
+  const refused = init.slice(init.indexOf("function _onChatRefused("), init.indexOf("function _listenToChat("));
+  assert.match(refused, /if \(destroyed\) return;/);
+  assert.match(refused, /setTimeout\(_listenToChat, /);
+  assert.doesNotMatch(refused, /turns\.length = 0|_rebuildForSlot/, "what was read stays on screen");
+  assert.match(init, /if \(turns\.some\(function \(x\) \{ return x\.__key === snap\.key; \}\)\) return;/, "a replayed turn is not shown twice");
+  const submit = init.slice(init.indexOf("function _onSubmit("), init.indexOf("bridge.submit(text)"));
+  assert.match(submit, /if \(!readable\) \{ _holdQuestion\(\); return; \}\n\s*inputEl\.value = "";/, "a question the rules would refuse is held, not lost");
+  const destroy = init.slice(init.indexOf("function destroy("), init.indexOf("window.modALLMRuntime = {"));
+  assert.match(destroy, /destroyed = true;\s*clearTimeout\(relistenTimer\);/);
+});

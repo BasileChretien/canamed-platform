@@ -729,6 +729,8 @@
       "modA.chat.fallbackNotice": "Patient endpoint unavailable — using a stub reply so the team can keep going.",
       "modA.chat.error": "Something went wrong — try a different question.",
       "modA.chat.closed": "This session has ended — the chat is closed.",
+      "modA.chat.connecting": "Connecting… Your question will be sent in a moment.",
+      "modA.chat.unreadable": "This conversation could not be loaded. Reload the page to see it.",
       "modA.chat.save-failed": "Your message could not be saved — this session may have ended. Reload to check.",
       // Points-scored feedback shown when a typed question earns (or costs) points.
       "modA.chat.score.awardSub": "Good question — points added to your team.",
@@ -1007,7 +1009,7 @@
   // v10s cover DISJOINT locale changes: a browser holding main's v10 would
   // never refetch and would miss the picker's strings entirely. The union
   // therefore needs a number neither side has used.
-  const LOCALE_VERSION = "v38";  // teaching texts of the test cards
+  const LOCALE_VERSION = "v39";  // chat: connecting, unreadable
   const _localeLoads = {}; // lang -> Promise<table>; de-dupes concurrent loads
 
   function dispatchLangChange(lang) {
