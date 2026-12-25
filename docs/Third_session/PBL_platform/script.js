@@ -4139,7 +4139,7 @@ function _mountTestRunner(which) {
         { n: state.score, total: bank.length });
       wrap.appendChild(h);
       const thanks = document.createElement("p");
-      thanks.textContent = _tFmt("test.thanks");
+      thanks.textContent = _tFmt(testTextKey("test.thanks"));
       wrap.appendChild(thanks);
       const done = document.createElement("p");
       done.className = "hint";
@@ -4255,6 +4255,12 @@ function _mountTestRunner(which) {
 function renderPreTest() { return _renderTestCard("pre"); }
 function renderPostTest() { return _renderTestCard("post"); }
 
+/* A teaching session's test cards say nothing about the study, linkage or
+   grades (tests/teaching-mode.test.js). */
+function testTextKey(key) {
+  return sessionPurpose === "teaching" ? key + "-teaching" : key;
+}
+
 function _renderTestCard(which) {
   const cardId = which === "pre" ? "pretest-card" : "posttest-card";
   const startBtnId = which === "pre" ? "pretest-start-btn" : "posttest-start-btn";
@@ -4270,6 +4276,13 @@ function _renderTestCard(which) {
   if (!bank.length || !myRoom || isRoomAdmin) {
     card.classList.add("hidden");
     return;
+  }
+  /* Before the card is shown, and on the node: a language change repaints it
+     from data-i18n. */
+  const introNode = el(introId), introKey = testTextKey("test." + which + ".intro");
+  if (introNode && introNode.dataset.i18n !== introKey) {
+    introNode.dataset.i18n = introKey;
+    introNode.textContent = _tFmt(introKey);
   }
   card.classList.remove("hidden");
   const again = () => _renderTestCard(which);

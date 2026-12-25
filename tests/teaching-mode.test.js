@@ -804,6 +804,104 @@ test("the research questionnaire is not shown in a teaching session — to the s
   assert.deepStrictEqual(run("research", true), { hidden: false, mounted: 1, loaded: 0 });
 });
 
+/* The pre- and post-test cards. Their research texts say the answers are
+   "linked to you for the CaNaMED study"; the notice a teaching session shows on
+   the way in says the data is not used for research. */
+const RESEARCH_TEST_TEXTS = {
+  "test.pre.intro": "Before today's workshop starts, your facilitator has set up a short multiple-choice check on the scenario you're about to discuss. It's optional and your answers do not affect your grade; your answers are linked to you for the CaNaMED study.",
+  "test.post.intro": "Now that the workshop is finished, a short multiple-choice check helps us see what changed during today's session. It's optional and your answers do not affect your grade; your answers are linked to you for the CaNaMED study.",
+  "test.thanks": "Thank you — your answers help us improve the workshop. They are linked to you and used for the CaNaMED study."
+};
+
+/** Run the page's own _renderTestCard() on a stub card; returns the intro node. */
+async function renderCard(which, purpose, rec, intro) {
+  const nodes = {};
+  if (!intro) {                                          // as index.html ships it
+    intro = fakeNode("intro");
+    intro.dataset.i18n = "test." + which + ".intro";
+    intro.textContent = RESEARCH_TEST_TEXTS[intro.dataset.i18n];
+  }
+  const sandbox = {
+    sessionPurpose: purpose, isRoomAdmin: false, myRoom: "Room 1", _TEST_RUNTIME: {},
+    el: (id) => (id === which + "test-card-intro" ? intro : (nodes[id] = nodes[id] || fakeNode(id))),
+    _testBank: () => [{ id: "q1" }],
+    _tFmt: (k) => i18n._T.en[k] || k,
+    _loadTestStatus: () => Promise.resolve(rec || null),
+    ensureOwnMapping: () => Promise.resolve("ok"),
+    recordBlocked() {}, console, Promise
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(["testTextKey", "_renderTestCard"].map((n) => extractFn(SCRIPT, n)).join("\n"), sandbox);
+  sandbox._renderTestCard(which);
+  intro.first = intro.textContent;                       // before the record has been read
+  await new Promise((r) => setImmediate(r));
+  assert.strictEqual(nodes[which + "test-card"].has("hidden"), false, "control: the card is shown");
+  return intro;
+}
+
+test("a teaching session's test cards make no study, linkage or grade claim; a research session's are unchanged", async () => {
+  for (const which of ["pre", "post"]) {
+    const key = "test." + which + ".intro";
+    const research = await renderCard(which, "research");
+    assert.strictEqual(research.textContent, RESEARCH_TEST_TEXTS[key]);
+    assert.strictEqual(research.dataset.i18n, key);
+
+    const teaching = await renderCard(which, "teaching");
+    assert.strictEqual(teaching.dataset.i18n, key + "-teaching",
+      "the node must carry the teaching key: a language change repaints it from data-i18n");
+    assert.strictEqual(teaching.textContent, i18n._T.en[key + "-teaching"]);
+    assert.strictEqual(teaching.first, teaching.textContent,
+      "the study claim was on screen until the participant's record had been read");
+
+    /* The same tab, then in a research session: today's text is back. */
+    const back = await renderCard(which, "research", null, teaching);
+    assert.strictEqual(back.textContent, RESEARCH_TEST_TEXTS[key]);
+
+    /* A test already taken or skipped still says so. */
+    assert.strictEqual((await renderCard(which, "teaching", { completedAt: NOW })).textContent, i18n._T.en["test.already-done"]);
+    assert.strictEqual((await renderCard(which, "teaching", { skipped: true })).textContent, i18n._T.en["test.skipped"]);
+  }
+  /* The line under the score, on the same card. */
+  assert.match(extractFn(SCRIPT, "_mountTestRunner"), /_tFmt\(testTextKey\("test\.thanks"\)\)/);
+});
+
+test("the teaching texts of the test cards exist in English, French and Japanese, and are true", () => {
+  /* Nor "optional" or anything about grades: a course activity may count, and
+     an LMS completion mark depends on the post-test. */
+  const CLAIMS = {
+    en: /study|research|linked|CaNaMED|anonym|grade|optional/i,
+    fr: /étude|recherche|associée|CaNaMED|anonym|note\b|facultati/i,
+    ja: /研究|紐|CaNaMED|匿名|成績|任意/
+  };
+  /* What IS recorded: the answers and the score (_saveTestAnswer,
+     _saveTestComplete), which the facilitators can read. */
+  const RECORDED = {
+    en: /records your answers and your score, and the facilitators can see them/,
+    fr: /enregistre vos réponses et votre score, et les encadrant·e·s peuvent les voir/,
+    ja: /回答と得点はプラットフォームに記録され、ファシリテーターが閲覧できます/
+  };
+  for (const lang of ["en", "fr", "ja"]) {
+    for (const key of Object.keys(RESEARCH_TEST_TEXTS)) {
+      assert.match(i18n._T[lang][key], CLAIMS[lang], "control: the research text makes the claim (" + lang + " " + key + ")");
+      const s = i18n._T[lang][key + "-teaching"];
+      assert.ok(typeof s === "string" && s, lang + ": no " + key + "-teaching");
+      assert.doesNotMatch(s, CLAIMS[lang], lang + " " + key + "-teaching");
+      if (key !== "test.thanks") assert.match(s, RECORDED[lang], lang + " " + key + "-teaching");
+    }
+  }
+  for (const [key, text] of Object.entries(RESEARCH_TEST_TEXTS)) {
+    assert.strictEqual(i18n._T.en[key], text, "the research text of " + key + " has changed");
+  }
+  /* The facilitators, and otherwise only the participant: tests/ sits outside
+     every node the room can read. */
+  for (const tree of [rules.sessions.$sessionId, rules.orgs.$orgSlug.sessions.$sessionId]) {
+    assert.strictEqual(tree.rooms[".read"], undefined);
+    assert.strictEqual(tree.rooms.$roomId[".read"], undefined);
+    assert.strictEqual(tree.rooms.$roomId.tests[".read"], undefined);
+    assert.match(tree.rooms.$roomId.tests.$cid[".read"], /child\('clientMapping'\)\.child\(\$cid\)\.val\(\) == auth\.uid$/);
+  }
+});
+
 test("the waiting list and the dashboard do not print 'undefined' for a row with no year or English level", () => {
   assert.match(extractFn(SCRIPT, "renderWaitingList"),
     /\[p\.name, p\.university, p\.year && "Y" \+ p\.year, p\.english\]\.filter\(Boolean\)\.join\(" · "\)/);
