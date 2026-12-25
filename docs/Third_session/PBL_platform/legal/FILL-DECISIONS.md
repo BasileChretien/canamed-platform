@@ -72,8 +72,9 @@ institutional email + doctoral framing) is the strongest available evidence
 **Action for the operator:** tell the supervisor / department that this platform
 and this notice exist and use the department's address. This is not a formality
 — if Nagoya is a controller in fact, it carries obligations the university
-cannot discharge without knowing. It also unlocks the two items still blocked
-below (an ethics reference, and the university's real privacy contact).
+cannot discharge without knowing. It also unlocks the item still blocked
+below (the university's real privacy contact). The ethics reference, blocked
+when this was written, is now recorded in §7.
 
 ## 3. Independent contact — DECIDED
 
@@ -164,8 +165,11 @@ must be chosen by the operator, not invented. Ask before filling.
 ## 7. Still unresolved after these decisions
 
 - **Ethics committee / research-project name.** The research export needs an
-  ethics approval reference. None is recorded. Until one exists, either obtain it
-  or **disable the research export** — do not describe research use as approved.
+  ethics approval reference. One is recorded: Nagoya University, no. 2025-0273,
+  covering students from Nagoya and Caen (notice PIS v16, section 15). The Caen
+  committee has not reviewed the study: do not describe research use as approved
+  by Caen. An organiser outside this study cannot rely on the Nagoya approval:
+  they obtain their own reference or **disable the research export**.
 - **DPIA.** Not done. Arguably not mandatory for an individual controller at this
   scale, but the processing involves students (a recognised power imbalance) and
   an AI component. Record the reasoning either way.

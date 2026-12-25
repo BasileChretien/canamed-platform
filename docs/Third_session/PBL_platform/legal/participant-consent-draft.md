@@ -1239,8 +1239,10 @@ Japanese block natively, in Art. 33/34/35 terms, with the fee stated.
    and, for Japan, under which APPI characterisation (第三者提供 vs an academic-
    research limb), with Art. 29/30 records of provision on both sides.
 4. Whether the ethics committee requires a post-session withdrawal window.
-5. Ethics approval reference(s), if any — the current text asserts Caen and
-   Nagoya approvals that a third-party facilitator cannot inherit.
+5. Ethics approval reference(s), if any — the notice (PIS v16, section 15)
+   reports a Nagoya approval covering students from Nagoya and Caen, which a
+   third-party facilitator cannot inherit, and says that the Caen committee has
+   not reviewed the study.
 6. ~~The SMTP provider~~ — no longer applicable: the platform sends no email
    (the `sendQueuedMail` function was removed 2026-09-24). Kept so the items
    below keep their numbers.

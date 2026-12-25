@@ -325,9 +325,9 @@ If someone just handed you the keys:
 4. Skim the audit-status section near the bottom of `README.md` —
    it's the running list of "what's hardened, what's pending".
 5. Open `docs/Third_session/PBL_platform/privacy.html` and check the
-   six operator-specific placeholders are filled (controller addresses,
-   IRB numbers, DPO email, retention period). If they're still
-   placeholders, fill them before the next live session.
+   operator-specific details are right (controller name and address, DPO
+   contact, retention periods, and section 15: Nagoya approval 2025-0273, no
+   Caen approval). Correct them before the next live session.
 
 ---
 
