@@ -119,3 +119,17 @@ test("a reveal and a team-name save wait for the claim too", () => {
   assert.ok(tCapture !== -1 && tCapture < tWait, "the team-name save must capture its room before waiting");
   assert.match(team.slice(tWait), /refTeamName && myRoom === room \? refTeamName\.set\(v\)/);
 });
+
+test("the patient chat starts after the claim, and only for the room still open", () => {
+  /* Its listener READS roomChat/, which the rules open to the claim holder:
+     attached earlier it is refused and never comes back. Behaviour:
+     tests-e2e/emulator/chat-first-entry.spec.js. */
+  const body = code(bodyOf(SCRIPT, "startRoom"));
+  const chain = body.slice(body.indexOf("const entered = refStage;"));
+  assert.ok(chain.length > 100 && chain.length < body.length, "the chat's start was not found in startRoom()");
+  const at = (s) => { const i = chain.indexOf(s); assert.ok(i >= 0, s + " not found"); return i; };
+  assert.ok(at("_ld.ensureModALlm()") < at("return roomClaimSettled;"), "scripts, then the claim");
+  assert.ok(at("return roomClaimSettled;") < at("if (!myRoom || refStage !== entered) return;"), "the claim, then the room check");
+  assert.ok(at("if (!myRoom || refStage !== entered) return;") < at("window.modALLMInit();"), "the room check, then the chat");
+  assert.strictEqual(code(SCRIPT).split("window.modALLMInit()").length - 1, 1, "the chat is started in one place only");
+});
