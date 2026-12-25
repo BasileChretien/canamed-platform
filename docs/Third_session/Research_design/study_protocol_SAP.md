@@ -14,7 +14,10 @@ Session 3.
 **Error in the participant notice:** up to and including PIS v15, the notice
 said that the Caen committee had approved the study. That was wrong, and PIS v16
 (2026-12) corrects it. The version each participant accepted is in
-their consent record (`consent.version`).
+their consent record (`consent.version`). The platform deletes that record
+about 30 days after a session closes, and its last backup about 120 days after.
+Keep it with the research dataset, or note how many participants accepted each
+version before then.
 **Companion documents:** `questionnaire_template.md` (locked 18 Likert + 6 open items),
 `participation_equity_analysis.md` (offline equity measure), `case-content.js`
 (the 3 scenarios + their `PRETEST_*` / `POSTTEST_*` MCQ banks).

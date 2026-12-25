@@ -607,17 +607,18 @@ gaps are documents, approvals and Firebase-Console settings.
   the live leaderboard and the cross-cultural roleplay (Module B), as checked
   by the study's owner on 2026-12-25. Check again before adding a feature that
   changes what students do or what is collected.
-- ✅ **Caen University's position**: it accepts the Nagoya approval for its own
-  students. The Caen committee has not reviewed the study. See "Research with
-  students from Caen" in `docs/STATUS.md`.
+- ⚠ **Caen University's position**: it accepts the Nagoya approval for its own
+  students. Its written agreement must be on file before a research workshop
+  with them opens. The Caen committee has not reviewed the study. See "Research
+  with students from Caen" in `docs/STATUS.md`.
 - ✅ **Data controller**: Basile Chrétien personally, for the sessions the
   project runs (`privacy.html`, section 1).
-- ⚠ **Joint-controller question** (GDPR Art. 26): the owner decided to be the
+- 🟥 **Joint-controller question** (GDPR Art. 26): the owner decided to be the
   sole controller, but the facts decide, not the declaration, and Nagoya
   University may count as a controller too (`legal/FILL-DECISIONS.md`, §1). The
-  project has no data protection officer of its own: ask Caen University's. If
-  either university is a joint controller, sign an agreement and correct the
-  notice before the next session.
+  project has no data protection officer of its own: ask Caen University's
+  before the next session. If either university is a joint controller, sign an
+  agreement and correct the notice first.
 - 🟥 **Accept the Firebase Data Processing Addendum**: Firebase Console →
   Project Settings → Privacy & Security → Data processing terms → Accept.
   Migrate the project off a personal Google account onto an institutional

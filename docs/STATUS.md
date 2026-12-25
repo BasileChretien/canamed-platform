@@ -251,8 +251,9 @@ still runs every tick.
   creating a research workshop.
 - **Before opening such a workshop:** have Caen University's written agreement
   on file (analysis plan, §16 item 7).
-- **Still open:** whether either university is a joint controller. Ask Caen
-  University's data protection officer (README, "Approvals + agreements").
+- **Still open, to ask before the next session:** whether either university is a
+  joint controller. Ask Caen University's data protection officer (README,
+  "Approvals + agreements").
 - The Caen research ethics committee has not reviewed the study, and section 15
   of the notice (PIS v16) says so. No application is planned: that committee
   does not accept studies that have already started.
