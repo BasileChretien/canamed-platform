@@ -3,10 +3,13 @@
 **Status:** pre-registration-ready draft. Lock this document (git tag + OSF
 registration) **before Session 3 data collection opens**.
 **Version:** SAP-v1.1 (2026-12-25; SAP-v1 drafted 2026-05-21), bound to questionnaire `form_version = S3-v1`.
-**Amendment, 2026-12-25 (v1 → v1.1), before Session 3 data collection:** ethics
-approvals only (§14, §15, §16). v1 asked for an approval number from both Caen
-and Nagoya. The study runs under the Nagoya approval alone, which covers
-students from both sites. Design, outcomes and analysis are unchanged.
+**Amendment, 2026-12-25 (v1 → v1.1), AFTER Session 3 data had been collected:**
+ethics approvals only (§14, §15, §16). v1 asked for an approval number from both
+Caen and Nagoya before Session 3 opened. There was no Caen approval. The study
+runs under the Nagoya approval alone, which covers students from both sites.
+Design, outcomes and analysis are unchanged. Report this as a change made after
+data collection. A registration made now cannot be described as prior to
+Session 3.
 **Companion documents:** `questionnaire_template.md` (locked 18 Likert + 6 open items),
 `participation_equity_analysis.md` (offline equity measure), `case-content.js`
 (the 3 scenarios + their `PRETEST_*` / `POSTTEST_*` MCQ banks).
