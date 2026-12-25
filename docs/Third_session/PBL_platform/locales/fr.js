@@ -552,6 +552,8 @@
   "modA.chat.fallbackNotice": "Point d'accès patient indisponible — une réponse de secours est utilisée pour que l'équipe puisse continuer.",
   "modA.chat.error": "Une erreur est survenue — essayez une autre question.",
   "modA.chat.closed": "Cette session est terminée — la discussion est fermée.",
+  "modA.chat.connecting": "Connexion en cours… Votre question sera envoyée dans un instant.",
+  "modA.chat.unreadable": "Cette conversation n'a pas pu être chargée. Rechargez la page pour la voir.",
   "modA.chat.save-failed": "Votre message n'a pas pu être enregistré — la session est peut-être terminée. Rechargez la page pour vérifier.",
   "modA.chat.score.awardSub": "Bonne question — points ajoutés à votre équipe.",
   "modA.chat.score.penaltySub": "Cela a coûté des points à votre équipe — voyez pourquoi dans le panneau de score.",

@@ -5757,8 +5757,16 @@ function startRoom() {
     var _ld = window.CanamedLoader;
     if (_ld && typeof _ld.modALLMFlagOn === "function" && _ld.modALLMFlagOn() &&
         typeof _ld.ensureModALlm === "function") {
+      /* The chat is mounted at once and given the claim's promise: its READ
+         needs the claim, like the writes in _afterClaim. The scripts can
+         outlast the visit (a room switch, back to the dashboard): start the
+         chat only for the room entry that asked for it. */
+      const entered = refStage;
       _ld.ensureModALlm()
-        .then(function () { if (typeof window.modALLMInit === "function") window.modALLMInit(); })
+        .then(function () {
+          if (!myRoom || refStage !== entered) return;
+          if (typeof window.modALLMInit === "function") window.modALLMInit(roomClaimSettled);
+        })
         .catch(function (e) { console.warn("[modA LLM] lazy-load failed:", e); });
     }
   } catch (e) {
