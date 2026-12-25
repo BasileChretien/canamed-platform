@@ -5,6 +5,9 @@
  * been submitted. The lobby summary repeated it in eight languages by
  * announcing "the ethics-committee approvals".
  *
+ * The Nagoya approval, 2025-0273, covers students from both universities: the
+ * study's owner confirmed that from the approval document on 2026-12-25.
+ *
  * This holds the notice to the state recorded here. When the Caen committee
  * gives a favourable opinion, set CAEN_OPINION to its reference, exactly as
  * printed on the opinion, rewrite section 15 to quote it, and bump the notice.
@@ -34,31 +37,35 @@ function section(lang, n) {
 
 const PENDING = {
   en: {
-    noOpinion: "The research ethics committee in Caen has not yet given its opinion",
-    noData: "No research data will be collected from students in Caen until it has given a favourable opinion",
+    approved: "The bioethics committee of Nagoya University has approved this study (approval no. 2025-0273)",
+    covers: "The approval covers students from both Nagoya and Caen",
+    noOpinion: "The research ethics committee in Caen has not given an opinion",
     corrected: "PIS v15 and earlier versions said that the Caen committee had approved the study. That was wrong.",
   },
   fr: {
-    noOpinion: "Le comité d'éthique de la recherche de Caen n'a pas encore rendu son avis",
-    noData: "Aucune donnée de recherche ne sera recueillie auprès des étudiant·es de Caen avant un avis favorable de ce comité",
+    approved: "Le comité de bioéthique de l'université de Nagoya a approuvé cette étude (approbation n° 2025-0273)",
+    covers: "Cette approbation couvre les étudiant·es de Nagoya et de Caen",
+    noOpinion: "Le comité d'éthique de la recherche de Caen n'a pas rendu d'avis",
     corrected: "La version PIS v15 et les précédentes indiquaient que le comité de Caen avait approuvé l'étude. C'était inexact.",
   },
   ja: {
-    noOpinion: "カーン側の研究倫理委員会は、本研究についてまだ意見を出していません",
-    noData: "同委員会が承認の意見を出すまで、カーンの学生から研究用のデータを収集することはありません",
+    approved: "名古屋大学の生命倫理委員会は、本研究を承認しています（承認番号：2025-0273）",
+    covers: "この承認は、名古屋大学の学生とカーンの学生の両方を対象としています",
+    noOpinion: "カーン側の研究倫理委員会は、本研究について意見を出していません",
     corrected: "PIS v15までの版には、カーン側の委員会が本研究を承認したと書かれていました。これは誤りでした。",
   },
 };
 
 for (const [lang, want] of Object.entries(PENDING)) {
-  test("section 15 states where the Caen review stands (" + lang + ")", () => {
+  test("section 15 states the Nagoya approval and where the Caen review stands (" + lang + ")", () => {
     const s15 = section(lang, 15);
+    assert.ok(s15.includes(want.approved), s15);
+    assert.ok(s15.includes(want.covers), s15);
     if (CAEN_OPINION) {
       assert.ok(s15.includes(CAEN_OPINION), "section 15 does not quote the opinion's reference");
       return;
     }
     assert.ok(s15.includes(want.noOpinion), s15);
-    assert.ok(s15.includes(want.noData), s15);
   });
 
   test("section 16 records the correction (" + lang + ")", () => {

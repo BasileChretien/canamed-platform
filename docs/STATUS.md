@@ -243,14 +243,15 @@ still runs every tick.
 ### ⛔ No Caen ethics opinion yet (2026-12-25)
 
 - The application to the Caen research ethics committee has not been submitted.
-  Notice PIS v16 section 15 says there is no opinion yet, and that no research
-  data is collected from students in Caen until there is a favourable one.
-- **The platform does not enforce that.** Until the opinion arrives, a session
-  with students from Caen must be created as a course activity, not as a
-  research workshop.
-- When it arrives: set `CAEN_OPINION` in `tests/ethics-review-notice.test.js`,
+- The Nagoya approval (2025-0273) covers students from both universities: the
+  study's owner confirmed that from the approval document on 2026-12-25. The
+  document itself is not in this repository. Notice PIS v16 section 15 says so,
+  and says that the Caen committee has not given an opinion.
+- Before PIS v16 is live, participants are still told that Caen approved the
+  study. Do not open a research workshop with students from Caen before then.
+- When the Caen opinion arrives: set `CAEN_OPINION` in `tests/ethics-review-notice.test.js`,
   quote the reference in section 15 (EN, FR, JA) and bump the notice.
-- `Verify:` `curl -s https://canamed-69785.web.app/privacy.html | grep -c "has not yet"`
+- `Verify:` `curl -s https://canamed-69785.web.app/privacy.html | grep -c "approval no. 2025-0273"`
   is 1 or more once PIS v16 is live, 0 before.
 
 ### Anonymous-account retention (issue #347) — SCHEDULED + ARMED with PIS v12 (2026-10); confirm a live run before quoting it
