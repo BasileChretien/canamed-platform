@@ -603,17 +603,17 @@ gaps are documents, approvals and Firebase-Console settings.
 - ✅ **Nagoya University bioethics-committee approval**: no. 2025-0273. It
   covers students from Nagoya and Caen, as confirmed by the study's owner on
   2026-12-25.
-- 🟥 **What that approval covers on the platform**: check that the protocol
-  the committee approved includes the competitive scoring, the live
-  leaderboard and the cross-cultural roleplay (Module B). Any application to
-  the Caen committee must describe them too.
-- 🟥 **Caen University's position**: the Caen committee has not reviewed the
-  study. Before the first research workshop with students from Caen, confirm
-  that the university accepts the Nagoya approval alone for them. See
-  "No Caen ethics opinion yet" in `docs/STATUS.md`.
-- 🟥 **Joint-controller agreement** (GDPR Art. 26) between Caen and Nagoya,
-  naming Caen as the EU-rights single point of contact and Nagoya as the
-  Japanese-side co-controller / joint user. Signed by both PIs.
+- ✅ **What that approval covers on the platform**: the competitive scoring,
+  the live leaderboard and the cross-cultural roleplay (Module B), as checked
+  by the study's owner on 2026-12-25. Check again before adding a feature that
+  changes what students do or what is collected.
+- ✅ **Caen University's position**: it accepts the Nagoya approval for its own
+  students. The Caen committee has not reviewed the study. See "Research with
+  students from Caen" in `docs/STATUS.md`.
+- ✅ **Data controller**: Basile Chrétien personally, for the sessions the
+  project runs (`privacy.html`, section 1). No joint-controller agreement
+  (GDPR Art. 26) is needed while neither university decides why and how the
+  data is used. If that changes, sign one and correct the notice first.
 - 🟥 **Accept the Firebase Data Processing Addendum**: Firebase Console →
   Project Settings → Privacy & Security → Data processing terms → Accept.
   Migrate the project off a personal Google account onto an institutional
