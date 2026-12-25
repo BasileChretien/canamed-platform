@@ -600,12 +600,13 @@ gaps are documents, approvals and Firebase-Console settings.
 
 ### Approvals + agreements
 
-- 🟥 **Caen ethics-committee approval** (CER UNICAEN or CER UCN) before next
-  data-collecting session. Include the platform's competitive scoring +
-  live leaderboard + cross-cultural roleplay (Module B) in the protocol.
-- 🟥 **Nagoya University bioethics-review-committee approval / opinion**.
-  Required by Nagoya's research-ethics framework; the Caen approval does
-  not substitute.
+- ✅ **Nagoya University bioethics-committee approval**: no. 2025-0273. It
+  covers students from Nagoya and Caen, as confirmed by the study's owner on
+  2026-12-25.
+- 🟥 **Caen University's position**: the Caen committee has not reviewed the
+  study. Before the first research workshop with students from Caen, confirm
+  that the university accepts the Nagoya approval alone for them. See
+  "No Caen ethics opinion yet" in `docs/STATUS.md`.
 - 🟥 **Joint-controller agreement** (GDPR Art. 26) between Caen and Nagoya,
   naming Caen as the EU-rights single point of contact and Nagoya as the
   Japanese-side co-controller / joint user. Signed by both PIs.

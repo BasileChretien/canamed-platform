@@ -39,19 +39,19 @@ const PENDING = {
   en: {
     approved: "The bioethics committee of Nagoya University has approved this study (approval no. 2025-0273)",
     covers: "The approval covers students from both Nagoya and Caen",
-    noOpinion: "The research ethics committee in Caen has not given an opinion",
+    noOpinion: "The research ethics committee in Caen has not reviewed this study",
     corrected: "PIS v15 and earlier versions said that the Caen committee had approved the study. That was wrong.",
   },
   fr: {
     approved: "Le comité de bioéthique de l'université de Nagoya a approuvé cette étude (approbation n° 2025-0273)",
     covers: "Cette approbation couvre les étudiant·es de Nagoya et de Caen",
-    noOpinion: "Le comité d'éthique de la recherche de Caen n'a pas rendu d'avis",
+    noOpinion: "Le comité d'éthique de la recherche de Caen n'a pas examiné cette étude",
     corrected: "La version PIS v15 et les précédentes indiquaient que le comité de Caen avait approuvé l'étude. C'était inexact.",
   },
   ja: {
     approved: "名古屋大学の生命倫理委員会は、本研究を承認しています（承認番号：2025-0273）",
     covers: "この承認は、名古屋大学の学生とカーンの学生の両方を対象としています",
-    noOpinion: "カーン側の研究倫理委員会は、本研究について意見を出していません",
+    noOpinion: "カーン側の研究倫理委員会は、本研究を審査していません",
     corrected: "PIS v15までの版には、カーン側の委員会が本研究を承認したと書かれていました。これは誤りでした。",
   },
 };
@@ -63,6 +63,7 @@ for (const [lang, want] of Object.entries(PENDING)) {
     assert.ok(s15.includes(want.covers), s15);
     if (CAEN_OPINION) {
       assert.ok(s15.includes(CAEN_OPINION), "section 15 does not quote the opinion's reference");
+      assert.ok(!s15.includes(want.noOpinion), "section 15 still says that Caen has not reviewed the study");
       return;
     }
     assert.ok(s15.includes(want.noOpinion), s15);

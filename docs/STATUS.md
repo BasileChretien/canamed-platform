@@ -246,9 +246,13 @@ still runs every tick.
 - The Nagoya approval (2025-0273) covers students from both universities: the
   study's owner confirmed that from the approval document on 2026-12-25. The
   document itself is not in this repository. Notice PIS v16 section 15 says so,
-  and says that the Caen committee has not given an opinion.
+  and says that the Caen committee has not reviewed the study.
 - Before PIS v16 is live, participants are still told that Caen approved the
   study. Do not open a research workshop with students from Caen before then.
+- **Open question, to settle before the first such workshop:** does Caen
+  University accept the Nagoya approval alone for its own students?
+  `Research_design/study_protocol_SAP.md` (sections 14 and 16) still asks for
+  both approval numbers before a session opens: amend it or follow it.
 - When the Caen opinion arrives: set `CAEN_OPINION` in `tests/ethics-review-notice.test.js`,
   quote the reference in section 15 (EN, FR, JA) and bump the notice.
 - `Verify:` `curl -s https://canamed-69785.web.app/privacy.html | grep -c "approval no. 2025-0273"`

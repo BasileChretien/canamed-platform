@@ -164,8 +164,11 @@ must be chosen by the operator, not invented. Ask before filling.
 ## 7. Still unresolved after these decisions
 
 - **Ethics committee / research-project name.** The research export needs an
-  ethics approval reference. None is recorded. Until one exists, either obtain it
-  or **disable the research export** — do not describe research use as approved.
+  ethics approval reference. One is recorded: Nagoya University, no. 2025-0273,
+  covering students from Nagoya and Caen (notice PIS v16, section 15). The Caen
+  committee has not reviewed the study: do not describe research use as approved
+  by Caen. An organiser outside this study cannot rely on the Nagoya approval:
+  they obtain their own reference or **disable the research export**.
 - **DPIA.** Not done. Arguably not mandatory for an individual controller at this
   scale, but the processing involves students (a recognised power imbalance) and
   an AI component. Record the reasoning either way.
