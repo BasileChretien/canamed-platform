@@ -44,8 +44,14 @@ async function useEmulator(page) {
     });
     pin("CANAMED_RECAPTCHA_SITE_KEY", null);   // App Check OFF
     /* firebase-config.js names the LIVE language-model proxy: a chat question
-       asked here would go to production. Without it the stub patient answers. */
+       asked here would go to production. Without it the chat calls the
+       `hfPatient` Cloud Function, which no emulator serves, so the Functions
+       SDK's entry point goes too. Then the stub patient answers. */
     pin("CANAMED_LLM_PROXY", null);
+    document.addEventListener("DOMContentLoaded", () => {
+      // @ts-ignore: the SDK's global
+      if (window.firebase) delete window.firebase.functions;
+    });
     window.CANAMED_SUPERADMIN_KEY = "e2e-emulator-super-admin";
     try {
       // Suppress tours so overlays don't cover the controls under test.

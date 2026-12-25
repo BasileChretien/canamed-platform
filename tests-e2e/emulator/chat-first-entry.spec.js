@@ -22,7 +22,8 @@
  * THE SLOW CONNECTION (second test). The client stops waiting for the claim
  * after ten seconds. A claim that lands later must still bring the
  * conversation on screen, and until then the participant has the chat panel,
- * not the click-button workup it replaces. The page routes its own database
+ * not the click-button workup it replaces. A question the participant sends
+ * meanwhile waits, and is saved once the claim has landed. The page routes its own database
  * WebSocket and holds the one frame that writes roomOf/<uid>.
  *
  * Each participant is a browser CONTEXT of their own (a second page in one
@@ -34,6 +35,7 @@
 const { test, expect, useEmulator, dbReadAsOwner } = require("./fixtures.js");
 
 const QUESTION = "Where exactly does it hurt?";
+const EARLY_QUESTION = "Any fever?";
 
 async function confirmIfAsked(page) {
   const ok = page.locator("#canamed-modal[open] #canamed-modal-confirm");
@@ -46,7 +48,7 @@ async function joinWaitingRoom(browser, code, name, university, holdClaimMs = 0)
   await useEmulator(page);
   const held = [];
   const liveCalls = [];
-  page.on("request", (r) => { if (/scw\.cloud/.test(r.url())) liveCalls.push(r.url()); });
+  page.on("request", (r) => { if (/scw\.cloud|cloudfunctions\.net/.test(r.url())) liveCalls.push(r.url()); });
   if (holdClaimMs) {
     await page.routeWebSocket((url) => url.port === "9000", (ws) => {
       const server = ws.connectToServer();
@@ -123,7 +125,7 @@ async function askAndSave(session, asker) {
     async () => Object.values((await dbReadAsOwner(chatPath)) || {}).map((t) => t.role).sort(),
     { message: "the question and the reply are saved", timeout: 20_000 }
   ).toEqual(["assistant", "user"]);
-  expect(asker.liveCalls, "the question never went to the live language-model proxy").toEqual([]);
+  expect(asker.liveCalls, "the question went to no outside language model").toEqual([]);
 }
 
 /* The SCREEN: one question, one reply, with no reload. toHaveText on a locator
@@ -159,9 +161,24 @@ test("a room claim that lands after the ten-second wait still brings the convers
   await mate.page.waitForTimeout(11_000);   // past the client's own ten seconds
   expect(await claim(), "fixture: still no claim, past the client's wait").toBeNull();
   await expect(mate.page.locator("#modA-chat-transcript .moda-chat-bub"), "the rules still refuse the conversation").toHaveCount(0);
+  await mate.page.locator("#modA-chat-panel .moda-chat-consent-btn").click();
+  await mate.page.locator("#modA-chat-input").fill(EARLY_QUESTION);
+  await mate.page.locator("#modA-chat-send").click();
+  await expect(mate.page.locator("#modA-chat-status")).toContainText("Connecting…");
+  expect(await claim(), "fixture: the question was sent before the claim").toBeNull();
 
   await expect.poll(async () => ((await claim()) || {}).room, { message: "the claim lands", timeout: 30_000 }).toBe("Room 1");
-  await seesBothTurns("the late one", mate);
+  const chatPath = "roomChat/" + session + "/Room 1";
+  await expect.poll(
+    async () => Object.values((await dbReadAsOwner(chatPath)) || {}).map((t) => t.role).sort(),
+    { message: "the early question and its reply are saved, once", timeout: 20_000 }
+  ).toEqual(["assistant", "assistant", "user", "user"]);
+  for (const [who, p] of /** @type {const} */ ([["the late one", mate], ["the asker", asker]])) {
+    const chat = p.page.locator("#modA-chat-transcript");
+    await expect(chat.locator(".moda-chat-bub-user"), who + " sees both questions").toHaveText([QUESTION, EARLY_QUESTION], { timeout: 10_000 });
+    await expect(chat.locator(".moda-chat-bub-assistant"), who + " sees both replies").toHaveText([/\S/, /\S/], { timeout: 10_000 });
+  }
+  expect(mate.liveCalls, "the question went to no outside language model").toEqual([]);
   await asker.ctx.close();
   await mate.ctx.close();
 });

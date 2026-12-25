@@ -818,6 +818,8 @@
     function _onChatChild(snap) {
       var t = snap.val();
       if (!t || !t.role || !t.content) return;
+      // Already here: a listener that was refused later on is replayed whole.
+      if (turns.some(function (x) { return x.__key === snap.key; })) return;
       t.__key = snap.key;   // so child_removed can take it out of this cache
       turns.push(t);
       // Another section's conversation: kept for when the student walks there,
@@ -871,29 +873,66 @@
        facilitator). A listener attached before the claim exists is REFUSED, and
        the SDK drops it for good: turns were saved and nobody saw one until they
        reloaded. So wait for the claim, and because that wait gives up after ten
-       seconds (startRoom), listen again when refused. What a refused listener
-       showed was this browser's own unsaved turn: cleared, then replayed from
-       the store. */
+       seconds (startRoom), listen again when refused. The retries end after
+       nearly five minutes, and the chat then says so. What is on screen stays:
+       a replayed turn is recognised by its key (_onChatChild).
+
+       A question waits too. The rules and the model's proxy refuse it for as
+       long as they refuse the read, and it would be lost: it stays in the box
+       and goes once the conversation has been read. */
     var LISTEN_RETRY_MS = 1000, LISTEN_RETRY_MAX_MS = 5000, LISTEN_TRIES = 60;
     var destroyed = false, relistenTimer = null, listenTries = 0;
+    var readable = false;
+    var held = null;   // { id, slot }: who the waiting question is for
     function _onChatRefused(err) {
       if (destroyed) return;
+      readable = false;
       refs.chat.off("child_removed", _onChatRemoved);
       listenTries += 1;
       if (listenTries >= LISTEN_TRIES) {
         console.warn("[modA LLM] the conversation cannot be read:", (err && err.code) || err);
+        _releaseQuestion();
+        _sayUnreadable();
         return;
       }
-      relistenTimer = setTimeout(function () {
-        turns.length = 0;
-        _rebuildForSlot();
-        _listenToChat();
-      }, Math.min(LISTEN_RETRY_MS * listenTries, LISTEN_RETRY_MAX_MS));
+      relistenTimer = setTimeout(_listenToChat, Math.min(LISTEN_RETRY_MS * listenTries, LISTEN_RETRY_MAX_MS));
     }
     function _listenToChat() {
       if (destroyed) return;
       refs.chat.on("child_added", _onChatChild, _onChatRefused);
       refs.chat.on("child_removed", _onChatRemoved);
+      // Answered from the listener above; a refusal reaches _onChatRefused.
+      refs.chat.once("value").then(_onChatReadable, function () {});
+    }
+    function _onChatReadable() {
+      if (destroyed) return;
+      readable = true;
+      listenTries = 0;
+      var to = _releaseQuestion();
+      // Turned to someone else meanwhile: the question stays in the box.
+      if (to && to.id === activeId && to.slot === activeSlotId) _onSubmit();
+    }
+    function _sayUnreadable() {
+      if (window.CANAMED_SESSION_CLOSED) return;   // the chat already says why
+      _setStatus(statusEl, _t("modA.chat.unreadable",
+        "This conversation could not be loaded. Reload the page to see it."), "error");
+    }
+    function _holdQuestion() {
+      if (listenTries >= LISTEN_TRIES) { _sayUnreadable(); return; }
+      held = { id: activeId, slot: activeSlotId };
+      inputEl.disabled = true;
+      sendEl.disabled = true;
+      _setStatus(statusEl, _t("modA.chat.connecting",
+        "Connecting… Your question will be sent in a moment."), "pending");
+    }
+    function _releaseQuestion() {
+      var to = held;
+      held = null;
+      if (!to || window.CANAMED_SESSION_CLOSED) return null;
+      inputEl.disabled = false;
+      sendEl.disabled = false;
+      _setStatus(statusEl, "", "");
+      return to;
     }
     if (claimSettled && typeof claimSettled.then === "function") claimSettled.then(_listenToChat);
     else _listenToChat();
@@ -1270,6 +1309,7 @@
       if (window.CANAMED_SESSION_CLOSED) { _applyClosedState(); return; }
       var text = (inputEl.value || "").trim();
       if (!text) return;
+      if (!readable) { _holdQuestion(); return; }
       inputEl.value = "";
       inputEl.disabled = true;
       sendEl.disabled = true;
@@ -1344,6 +1384,7 @@
       // A turn may still be pending, and its ticker must not outlive the
       // wiring it writes into.
       try { _stopWaiting(); } catch (_) {}
+      _releaseQuestion();   // the panel is reused: don't leave its input locked
       Object.keys(awardedSubs).forEach(function (k) {
         try { awardedSubs[k].ref.off("value", awardedSubs[k].handler); } catch (_) {}
       });

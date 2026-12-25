@@ -517,3 +517,167 @@ test.describe("Module A chat — waiting for a reply", () => {
     await student.close();
   });
 });
+
+/* ── A chat that cannot be read yet (PR #539) ─────────────────────────────────
+   The rules open the conversation to the holder of the room claim. Until that
+   claim lands they refuse the listener AND every write, so a question sent then
+   was lost for good. LOCAL mode has no rules: refuseChat() makes the room's
+   conversation refuse its readers the way the SDK does (the listener dropped,
+   its cancel callback called), and starts the chat again under it. The real
+   rules are exercised in tests-e2e/emulator/chat-first-entry.spec.js. */
+async function refuseChat(student) {
+  await student.evaluate(() => {
+    const w = /** @type {any} */ (window);
+    const chat = w.db.ref(w.roomChatPath(w.sessionNum, w.myRoom));
+    const proto = Object.getPrototypeOf(chat);
+    const real = { on: proto.on, once: proto.once };
+    const denied = () => ({ code: "PERMISSION_DENIED" });
+    const g = w.__chatGate = { open: false, listens: 0, cancels: [] };
+    proto.on = function (event, cb, cancel) {
+      if (this._path !== chat._path) return real.on.apply(this, arguments);
+      if (event === "child_added") g.listens += 1;
+      if (g.open) {
+        if (cancel) g.cancels.push(() => { this.off(event, cb); cancel(denied()); });
+        return real.on.call(this, event, cb);
+      }
+      if (cancel) setTimeout(() => cancel(denied()), 0);
+    };
+    proto.once = function () {
+      if (this._path === chat._path && !g.open) return Promise.reject(denied());
+      return real.once.apply(this, arguments);
+    };
+    w.modALLMInit(Promise.resolve());
+  });
+}
+const openChat = (student) => student.evaluate(() => { /** @type {any} */ (window).__chatGate.open = true; });
+const savedTurns = (student) => student.evaluate(async () => {
+  const w = /** @type {any} */ (window);
+  const snap = await w.db.ref("roomChat").once("value");
+  const find = (o) => (o && typeof o === "object")
+    ? (o.role && o.content ? [o.role + ": " + o.content] : Object.values(o).flatMap(find)) : [];
+  return find(snap.val());
+});
+const publishCast = (student) => student.evaluate(({ cast, caseObj }) => {
+  const w = /** @type {any} */ (window);
+  w.CURRENT_SCENARIO_CHARACTERS = cast;
+  w.CASE = caseObj;
+  window.dispatchEvent(new CustomEvent("canamed:castchange"));
+}, { cast: CAST, caseObj: CASE });
+
+test.describe("Module A chat — the conversation cannot be read yet", () => {
+  test.beforeEach(async ({ page }) => {
+    page.on("dialog", (d) => { try { d.accept(); } catch (_) {} });
+    await page.addInitScript(() => {
+      try { localStorage.setItem("canamed_tour_admin_done", "v1"); } catch (e) {}
+      document.addEventListener("DOMContentLoaded", () => setInterval(() => {
+        const dlg = /** @type {any} */ (document.getElementById("canamed-modal"));
+        const ok = document.getElementById("canamed-modal-confirm");
+        if (dlg && dlg.open && ok) ok.click();
+      }, 200));
+    });
+  });
+
+  test("a question sent too early waits, then is asked and saved once", async ({ page, context }) => {
+    test.setTimeout(120_000);
+    const student = await reachStage1(page, context);
+    await refuseChat(student);
+    const input = student.locator("#modA-chat-input");
+    const status = student.locator("#modA-chat-status");
+    const transcript = student.locator("#modA-chat-transcript");
+
+    await input.fill("Where exactly does it hurt?");
+    await tap(student.locator("#modA-chat-send"));
+    await expect(status).toContainText("Connecting…");
+    await expect(input, "one question at a time").toBeDisabled();
+    await expect(input, "the question is still on screen").toHaveValue("Where exactly does it hurt?");
+    expect(await savedTurns(student), "nothing is written while it would be refused").toEqual([]);
+
+    await openChat(student);
+    await expect(transcript.locator(".moda-chat-bub-user")).toHaveText("Where exactly does it hurt?", { timeout: 15_000 });
+    await expect(transcript.locator(".moda-chat-bub-assistant")).toHaveText(/\S/, { timeout: 10_000 });
+    await expect(input).toBeEnabled();
+    await expect(input).toHaveValue("");
+    await expect(status).not.toContainText("Connecting…");
+    expect((await savedTurns(student)).map((t) => t.split(":")[0])).toEqual(["user", "assistant"]);
+    await student.close();
+  });
+
+  test("a waiting question is not put to another character", async ({ page, context }) => {
+    test.setTimeout(120_000);
+    const student = await reachStage1(page, context);
+    await publishCast(student);
+    await refuseChat(student);
+    const input = student.locator("#modA-chat-input");
+    const chips = student.locator("#modA-chat-cast .moda-chat-chip");
+    await expect(chips).toHaveCount(2);
+
+    await input.fill("How are you sleeping?");
+    await tap(student.locator("#modA-chat-send"));
+    await expect(input).toBeDisabled();
+    await tap(chips.nth(1));
+    await expect(chips.nth(1)).toHaveAttribute("aria-pressed", "true");
+    await openChat(student);
+    await expect(input).toBeEnabled({ timeout: 15_000 });
+    await expect(input, "kept for the student to send").toHaveValue("How are you sleeping?");
+    expect(await savedTurns(student)).toEqual([]);
+    await student.close();
+  });
+
+  test("a chat that stays closed says so, and keeps the question", async ({ page, context }) => {
+    test.setTimeout(120_000);
+    const student = await reachStage1(page, context);
+    /* The retries span nearly five minutes: run their pauses at once. */
+    await student.evaluate(() => {
+      const real = window.setTimeout;
+      // @ts-ignore
+      window.setTimeout = (fn, ms, ...a) => real(fn, ms >= 1000 && ms <= 5000 ? 1 : ms, ...a);
+    });
+    await refuseChat(student);
+    const input = student.locator("#modA-chat-input");
+    const status = student.locator("#modA-chat-status");
+    await expect(status).toContainText("could not be loaded", { timeout: 20_000 });
+    await expect(status).toHaveAttribute("data-kind", "error");
+    await input.fill("Any fever?");
+    await tap(student.locator("#modA-chat-send"));
+    await expect(status).toContainText("could not be loaded");
+    await expect(input).toBeEnabled();
+    await expect(input).toHaveValue("Any fever?");
+    expect(await savedTurns(student)).toEqual([]);
+    await student.close();
+  });
+
+  test("access lost and regained: the conversation stays, shows once, and the keyboard keeps its place", async ({ page, context }) => {
+    test.setTimeout(120_000);
+    const student = await reachStage1(page, context);
+    await publishCast(student);
+    await refuseChat(student);
+    await openChat(student);
+    const input = student.locator("#modA-chat-input");
+    const bubbles = student.locator("#modA-chat-transcript .moda-chat-bub");
+    await input.fill("How are you sleeping?");
+    await tap(student.locator("#modA-chat-send"));
+    await expect(bubbles).toHaveCount(2, { timeout: 15_000 });
+    await expect(input).toBeEnabled();
+
+    const chip = student.locator("#modA-chat-cast .moda-chat-chip").nth(1);
+    await chip.focus();
+    const listens = () => student.evaluate(() => /** @type {any} */ (window).__chatGate.listens);
+    const before = await listens();
+    await student.evaluate(() => {
+      const g = /** @type {any} */ (window).__chatGate;
+      g.open = false;
+      g.cancels.pop()();
+    });
+    await expect.poll(listens, { timeout: 15_000 }).toBeGreaterThanOrEqual(before + 2);
+    await expect(bubbles, "what was read stays on screen").toHaveCount(2);
+    await expect(chip, "the character buttons are not rebuilt").toBeFocused();
+
+    await openChat(student);
+    const refused = await listens();
+    await expect.poll(listens, { timeout: 15_000 }).toBeGreaterThan(refused);
+    await input.fill("Since when?");
+    await tap(student.locator("#modA-chat-send"));
+    await expect(bubbles, "the replay adds no second copy").toHaveCount(4, { timeout: 15_000 });
+    await student.close();
+  });
+});

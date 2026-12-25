@@ -140,7 +140,11 @@ test("the chat listens after the claim, listens again when refused, and stops wi
   assert.strictEqual(init.split('refs.chat.on("child_added"').length - 1, 1, "one listener, inside _listenToChat()");
   const refused = init.slice(init.indexOf("function _onChatRefused("), init.indexOf("function _listenToChat("));
   assert.match(refused, /if \(destroyed\) return;/);
-  assert.match(refused, /turns\.length = 0;\n\s*_rebuildForSlot\(\);\n\s*_listenToChat\(\);/, "cleared before the replay, or a turn shows twice");
+  assert.match(refused, /setTimeout\(_listenToChat, /);
+  assert.doesNotMatch(refused, /turns\.length = 0|_rebuildForSlot/, "what was read stays on screen");
+  assert.match(init, /if \(turns\.some\(function \(x\) \{ return x\.__key === snap\.key; \}\)\) return;/, "a replayed turn is not shown twice");
+  const submit = init.slice(init.indexOf("function _onSubmit("), init.indexOf("bridge.submit(text)"));
+  assert.match(submit, /if \(!readable\) \{ _holdQuestion\(\); return; \}\n\s*inputEl\.value = "";/, "a question the rules would refuse is held, not lost");
   const destroy = init.slice(init.indexOf("function destroy("), init.indexOf("window.modALLMRuntime = {"));
   assert.match(destroy, /destroyed = true;\s*clearTimeout\(relistenTimer\);/);
 });
