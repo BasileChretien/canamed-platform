@@ -19,6 +19,12 @@
  * once, before a claim can have made its round trip. Left to chance, a slow
  * script download would let the broken client pass.
  *
+ * THE SLOW CONNECTION (second test). The client stops waiting for the claim
+ * after ten seconds. A claim that lands later must still bring the
+ * conversation on screen, and until then the participant has the chat panel,
+ * not the click-button workup it replaces. The page routes its own database
+ * WebSocket and holds the one frame that writes roomOf/<uid>.
+ *
  * Each participant is a browser CONTEXT of their own (a second page in one
  * context is the same anonymous account). The database is asserted before the
  * screen: a missing turn and an invisible one are different faults.
@@ -34,10 +40,27 @@ async function confirmIfAsked(page) {
   if (await ok.waitFor({ state: "visible", timeout: 3_000 }).then(() => true, () => false)) await ok.click();
 }
 
-async function joinWaitingRoom(browser, code, name, university) {
+async function joinWaitingRoom(browser, code, name, university, holdClaimMs = 0) {
   const ctx = await browser.newContext();
   const page = await ctx.newPage();
   await useEmulator(page);
+  const held = [];
+  const liveCalls = [];
+  page.on("request", (r) => { if (/scw\.cloud/.test(r.url())) liveCalls.push(r.url()); });
+  if (holdClaimMs) {
+    await page.routeWebSocket((url) => url.port === "9000", (ws) => {
+      const server = ws.connectToServer();
+      ws.onMessage((m) => {
+        if (typeof m === "string" && /"a":"p"/.test(m) && /\/roomOf\//.test(m)) {
+          held.push(m.length);
+          setTimeout(() => server.send(m), holdClaimMs);
+        } else {
+          server.send(m);
+        }
+      });
+      server.onMessage((m) => ws.send(m));
+    });
+  }
   await page.goto("/");
   await page.locator("#splash-code").fill(code);
   await page.locator("#splash-enter").click();
@@ -53,12 +76,12 @@ async function joinWaitingRoom(browser, code, name, university) {
   await page.evaluate(() => /** @type {any} */ (window).CanamedLoader.ensureModALlm());
   expect(await page.evaluate(() => typeof (/** @type {any} */ (window).modALLMInit)),
     "fixture: the chat scripts are loaded before the room is entered").toBe("function");
-  return { ctx, page, uid: await page.evaluate(() => firebase.auth().currentUser.uid) };
+  return { ctx, page, held, liveCalls, uid: await page.evaluate(() => firebase.auth().currentUser.uid) };
 }
 
-test("the patient chat shows on a FIRST entry, to the one who asked and to a teammate", async ({ page, browser }) => {
-  test.setTimeout(120_000);
-
+/* One room, two participants, everyone on Module A. The mate's claim can be
+   held back. */
+async function roomOnModuleA(page, browser, mateHoldMs = 0) {
   await page.goto("/");
   await page.locator("#splash-go-create").click();
   await page.locator("#splash-create-name").fill("Emu Fac");
@@ -72,7 +95,7 @@ test("the patient chat shows on a FIRST entry, to the one who asked and to a tea
   await expect(page.locator("#admin-prestart")).toBeVisible({ timeout: 15_000 });
 
   const asker = await joinWaitingRoom(browser, code, "Asker", "Caen");
-  const mate = await joinWaitingRoom(browser, code, "Mate", "Nagoya");
+  const mate = await joinWaitingRoom(browser, code, "Mate", "Nagoya", mateHoldMs);
   expect(asker.uid, "two participants, two accounts").not.toBe(mate.uid);
 
   await expect(page.locator("#prestart-count")).toContainText("2", { timeout: 15_000 });
@@ -84,28 +107,61 @@ test("the patient chat shows on a FIRST entry, to the one who asked and to a tea
   await confirmIfAsked(page);
   for (const p of [asker, mate]) {
     await expect(p.page.locator("#stage-indicator")).toContainText("Stage 2", { timeout: 20_000 });
-    await expect(p.page.locator("#modA-chat-panel")).toBeVisible({ timeout: 15_000 });
   }
+  return { session: code.toLowerCase(), asker, mate };
+}
 
+/* Asks, and checks in the DATABASE that both turns were saved. */
+async function askAndSave(session, asker) {
+  await expect(asker.page.locator("#modA-chat-panel")).toBeVisible({ timeout: 15_000 });
   await asker.page.locator("#modA-chat-panel .moda-chat-consent-btn").click();
   await asker.page.locator("#modA-chat-input").fill(QUESTION);
   await asker.page.locator("#modA-chat-send").click();
 
-  /* The DATABASE: both turns were saved. */
-  const chatPath = "roomChat/" + code.toLowerCase() + "/Room 1";
+  const chatPath = "roomChat/" + session + "/Room 1";
   await expect.poll(
     async () => Object.values((await dbReadAsOwner(chatPath)) || {}).map((t) => t.role).sort(),
     { message: "the question and the reply are saved", timeout: 20_000 }
   ).toEqual(["assistant", "user"]);
+  expect(asker.liveCalls, "the question never went to the live language-model proxy").toEqual([]);
+}
 
-  /* The SCREEN: both participants see both turns, with no reload. */
-  for (const p of [asker, mate]) {
-    const who = p === asker ? "the asker" : "the teammate";
-    const chat = p.page.locator("#modA-chat-transcript");
-    await expect(chat.locator(".moda-chat-bub-user"), who + " sees the question").toHaveText(QUESTION, { timeout: 10_000 });
-    await expect(chat.locator(".moda-chat-bub-assistant"), who + " sees the reply").toHaveText(/\S/, { timeout: 10_000 });
-  }
+/* The SCREEN: one question, one reply, with no reload. toHaveText on a locator
+   that matches two bubbles fails, so a doubled turn is caught too. */
+async function seesBothTurns(who, p) {
+  const chat = p.page.locator("#modA-chat-transcript");
+  await expect(chat.locator(".moda-chat-bub-user"), who + " sees the question").toHaveText(QUESTION, { timeout: 10_000 });
+  await expect(chat.locator(".moda-chat-bub-assistant"), who + " sees the reply").toHaveText(/\S/, { timeout: 10_000 });
+}
 
+test("the patient chat shows on a FIRST entry, to the one who asked and to a teammate", async ({ page, browser }) => {
+  test.setTimeout(120_000);
+  const { session, asker, mate } = await roomOnModuleA(page, browser);
+  await askAndSave(session, asker);
+  await seesBothTurns("the asker", asker);
+  await seesBothTurns("the teammate", mate);
+  await asker.ctx.close();
+  await mate.ctx.close();
+});
+
+test("a room claim that lands after the ten-second wait still brings the conversation, and the chat panel is there meanwhile", async ({ page, browser }) => {
+  test.setTimeout(150_000);
+  const { session, asker, mate } = await roomOnModuleA(page, browser, 25_000);
+  const claim = () => dbReadAsOwner("sessions/" + session + "/roomOf/" + mate.uid);
+
+  /* Meanwhile: the chat, not the buttons it replaces. */
+  await expect(mate.page.locator("#modA-chat-panel"), "the chat panel does not wait for the claim").toBeVisible({ timeout: 2_000 });
+  await expect(mate.page.locator("#group-history"), "the click-button history is hidden").toBeHidden();
+  expect(mate.held.length, "fixture: the claim's write was held").toBe(1);
+  expect(await claim(), "fixture: no claim in the database yet").toBeNull();
+
+  await askAndSave(session, asker);
+  await mate.page.waitForTimeout(11_000);   // past the client's own ten seconds
+  expect(await claim(), "fixture: still no claim, past the client's wait").toBeNull();
+  await expect(mate.page.locator("#modA-chat-transcript .moda-chat-bub"), "the rules still refuse the conversation").toHaveCount(0);
+
+  await expect.poll(async () => ((await claim()) || {}).room, { message: "the claim lands", timeout: 30_000 }).toBe("Room 1");
+  await seesBothTurns("the late one", mate);
   await asker.ctx.close();
   await mate.ctx.close();
 });

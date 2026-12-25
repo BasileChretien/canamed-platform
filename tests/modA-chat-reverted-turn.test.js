@@ -36,7 +36,7 @@ const fnOf = (name, len) => {
 };
 
 test("child_removed is subscribed next to child_added, and detached in destroy() (idempotency invariant)", () => {
-  assert.match(INIT, /refs\.chat\.on\("child_added", _onChatChild\);\s*refs\.chat\.on\("child_removed", _onChatRemoved\);/);
+  assert.match(INIT, /refs\.chat\.on\("child_added", _onChatChild, _onChatRefused\);\s*refs\.chat\.on\("child_removed", _onChatRemoved\);/);
   assert.match(fnOf("destroy", 1600), /refs\.chat\.off\("child_removed", _onChatRemoved\);/,
     "a re-init without this would stack removal handlers, like the 2026-06-22 double-render");
 });

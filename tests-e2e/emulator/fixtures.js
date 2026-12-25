@@ -43,6 +43,9 @@ async function useEmulator(page) {
       host: cfg.host, dbPort: cfg.dbPort, authPort: cfg.authPort
     });
     pin("CANAMED_RECAPTCHA_SITE_KEY", null);   // App Check OFF
+    /* firebase-config.js names the LIVE language-model proxy: a chat question
+       asked here would go to production. Without it the stub patient answers. */
+    pin("CANAMED_LLM_PROXY", null);
     window.CANAMED_SUPERADMIN_KEY = "e2e-emulator-super-admin";
     try {
       // Suppress tours so overlays don't cover the controls under test.

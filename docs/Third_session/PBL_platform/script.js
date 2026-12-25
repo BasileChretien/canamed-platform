@@ -5757,17 +5757,15 @@ function startRoom() {
     var _ld = window.CanamedLoader;
     if (_ld && typeof _ld.modALLMFlagOn === "function" && _ld.modALLMFlagOn() &&
         typeof _ld.ensureModALlm === "function") {
-      /* The chat's READ needs the room claim, like the writes in _afterClaim:
-         a listener attached before the claim is refused, and the SDK drops it
-         for good, so nobody saw a turn until they reloaded. The wait can
+      /* The chat is mounted at once and given the claim's promise: its READ
+         needs the claim, like the writes in _afterClaim. The scripts can
          outlast the visit (a room switch, back to the dashboard): start the
          chat only for the room entry that asked for it. */
       const entered = refStage;
       _ld.ensureModALlm()
-        .then(function () { return roomClaimSettled; })
         .then(function () {
           if (!myRoom || refStage !== entered) return;
-          if (typeof window.modALLMInit === "function") window.modALLMInit();
+          if (typeof window.modALLMInit === "function") window.modALLMInit(roomClaimSettled);
         })
         .catch(function (e) { console.warn("[modA LLM] lazy-load failed:", e); });
     }

@@ -510,7 +510,9 @@
 
   /* ------------- public init() ------------- */
 
-  function init() {
+  /* `claimSettled` (optional): a promise to wait for before the conversation is
+     read. Only the reading waits; the panel is mounted and wired at once. */
+  function init(claimSettled) {
     if (!_flagOn()) return false;
     if (!window.modALLMBridge || !window.modAQuestionScoring || !window.modALLMPrompts) {
       return false;
@@ -865,8 +867,36 @@
         if (el.getAttribute("data-turn-key") === key && el.parentNode) el.parentNode.removeChild(el);
       }
     }
-    refs.chat.on("child_added", _onChatChild);
-    refs.chat.on("child_removed", _onChatRemoved);
+    /* The rules open roomChat/ to the holder of the room claim (and the
+       facilitator). A listener attached before the claim exists is REFUSED, and
+       the SDK drops it for good: turns were saved and nobody saw one until they
+       reloaded. So wait for the claim, and because that wait gives up after ten
+       seconds (startRoom), listen again when refused. What a refused listener
+       showed was this browser's own unsaved turn: cleared, then replayed from
+       the store. */
+    var LISTEN_RETRY_MS = 1000, LISTEN_RETRY_MAX_MS = 5000, LISTEN_TRIES = 60;
+    var destroyed = false, relistenTimer = null, listenTries = 0;
+    function _onChatRefused(err) {
+      if (destroyed) return;
+      refs.chat.off("child_removed", _onChatRemoved);
+      listenTries += 1;
+      if (listenTries >= LISTEN_TRIES) {
+        console.warn("[modA LLM] the conversation cannot be read:", (err && err.code) || err);
+        return;
+      }
+      relistenTimer = setTimeout(function () {
+        turns.length = 0;
+        _rebuildForSlot();
+        _listenToChat();
+      }, Math.min(LISTEN_RETRY_MS * listenTries, LISTEN_RETRY_MAX_MS));
+    }
+    function _listenToChat() {
+      if (destroyed) return;
+      refs.chat.on("child_added", _onChatChild, _onChatRefused);
+      refs.chat.on("child_removed", _onChatRemoved);
+    }
+    if (claimSettled && typeof claimSettled.then === "function") claimSettled.then(_listenToChat);
+    else _listenToChat();
 
     /* Show another slot's conversations: drop every thread and badge, replay
        that slot's cached turns (no badges — a replay is not news), and let the
@@ -1309,8 +1339,10 @@
     // instead of stacking a second copy of every turn. Called by the next
     // modALLMInit() (idempotency, above) and by teardownRoom() on room exit.
     function destroy() {
-      // First: a turn may still be pending, and its ticker must not outlive
-      // the wiring it writes into.
+      destroyed = true;   // a listener still waiting for the claim must not start
+      clearTimeout(relistenTimer);
+      // A turn may still be pending, and its ticker must not outlive the
+      // wiring it writes into.
       try { _stopWaiting(); } catch (_) {}
       Object.keys(awardedSubs).forEach(function (k) {
         try { awardedSubs[k].ref.off("value", awardedSubs[k].handler); } catch (_) {}
