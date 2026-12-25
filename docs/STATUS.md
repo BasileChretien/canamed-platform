@@ -246,8 +246,13 @@ still runs every tick.
   (2025-0273) covers students from both universities, and Caen University
   accepts it for its own students. The study's owner confirmed both on
   2026-12-25; neither document is in this repository.
-- The data controller is Basile Chrétien personally, as section 1 of the notice
-  says. Leave the prefilled name when creating a research workshop.
+- For the project's own sessions, the data controller is Basile Chrétien
+  personally, as section 1 of the notice says. Leave the prefilled name when
+  creating a research workshop.
+- **Before opening such a workshop:** have Caen University's written agreement
+  on file (analysis plan, §16 item 7).
+- **Still open:** whether either university is a joint controller. Ask Caen
+  University's data protection officer (README, "Approvals + agreements").
 - The Caen research ethics committee has not reviewed the study, and section 15
   of the notice (PIS v16) says so. No application is planned: that committee
   does not accept studies that have already started.

@@ -132,7 +132,7 @@ billing account before flipping to Blaze.
 | Role | Contact | Responsibility |
 |------|---------|----------------|
 | Data Protection Officer (Caen) | `[to be added]` | Advice on GDPR data-subject requests and breach notifications |
-| Data controller | Basile Chrétien (`privacy.html`, section 1) | Why and how the data is used; data-subject requests; breach notifications |
+| Data controller, for the project's own sessions | Basile Chrétien (`privacy.html`, section 1). When an institution runs its own course activity, that institution is the controller: pass requests and breaches on to it | Why and how the data is used; data-subject requests; breach notifications |
 | Study contact (Caen) | `[to be added]` | Liaison with Caen University |
 | Study contact (Nagoya) | `[to be added]` | APPI compliance, Japanese ethics committee |
 | Platform engineering lead | `[to be added]` | Code reviews, deployment authorization, on-call |
@@ -507,5 +507,8 @@ and no path, because its log is public.
 ## 7. Document version
 
 **v1 · 2026-05** — initial publication.
+
+**2026-12-25** — section 3: one data controller and two study contacts replace
+the two joint-controller contacts.
 
 Subsequent versions tracked here with a change-log entry per material edit.
