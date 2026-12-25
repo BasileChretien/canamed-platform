@@ -611,9 +611,10 @@ gaps are documents, approvals and Firebase-Console settings.
   students. The Caen committee has not reviewed the study. See "Research with
   students from Caen" in `docs/STATUS.md`.
 - ✅ **Data controller**: Basile Chrétien personally, for the sessions the
-  project runs (`privacy.html`, section 1). No joint-controller agreement
-  (GDPR Art. 26) is needed while neither university decides why and how the
-  data is used. If that changes, sign one and correct the notice first.
+  project runs (`privacy.html`, section 1).
+- 🟥 **Joint-controller question** (GDPR Art. 26): the study team works at both
+  universities. Ask the data protection officer whether either one is a joint
+  controller. If so, sign an agreement and correct the notice first.
 - 🟥 **Accept the Firebase Data Processing Addendum**: Firebase Console →
   Project Settings → Privacy & Security → Data processing terms → Accept.
   Migrate the project off a personal Google account onto an institutional
