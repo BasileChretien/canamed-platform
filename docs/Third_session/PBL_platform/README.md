@@ -593,16 +593,20 @@ gaps are documents, approvals and Firebase-Console settings.
 - ✅ **Layered privacy notice** — short summary in the lobby with a link to
   the full [`privacy.html`](privacy.html) covering every GDPR Art. 13 + APPI
   Art. 17/21/27(5)/28 disclosure item.
-- 🟥 **Fill in the placeholders in `privacy.html`**: controller addresses,
-  PI names, DPO email, contact mailbox (e.g. `canamed-ethics@unicaen.fr`),
-  Caen + Nagoya ethics-committee approval numbers + dates. Search the file
-  for `placeholder` to find them all.
+- 🟥 **Check the operator details in `privacy.html`**: controller name and
+  address, contact mailbox, DPO contact. No `placeholder` text is left in the
+  file. Section 15 gives the Nagoya approval number; there is no Caen approval
+  to add.
 
 ### Approvals + agreements
 
 - ✅ **Nagoya University bioethics-committee approval**: no. 2025-0273. It
   covers students from Nagoya and Caen, as confirmed by the study's owner on
   2026-12-25.
+- 🟥 **What that approval covers on the platform**: check that the protocol
+  the committee approved includes the competitive scoring, the live
+  leaderboard and the cross-cultural roleplay (Module B). Any application to
+  the Caen committee must describe them too.
 - 🟥 **Caen University's position**: the Caen committee has not reviewed the
   study. Before the first research workshop with students from Caen, confirm
   that the university accepts the Nagoya approval alone for them. See

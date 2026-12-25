@@ -251,7 +251,7 @@ still runs every tick.
   study. Do not open a research workshop with students from Caen before then.
 - **Open question, to settle before the first such workshop:** does Caen
   University accept the Nagoya approval alone for its own students?
-  `Research_design/study_protocol_SAP.md` (sections 14 and 16) still asks for
+  `Research_design/study_protocol_SAP.md` (sections 14, 15 and 16) still asks for
   both approval numbers before a session opens: amend it or follow it.
 - When the Caen opinion arrives: set `CAEN_OPINION` in `tests/ethics-review-notice.test.js`,
   quote the reference in section 15 (EN, FR, JA) and bump the notice.

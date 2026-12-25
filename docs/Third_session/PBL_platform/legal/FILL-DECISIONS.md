@@ -72,8 +72,9 @@ institutional email + doctoral framing) is the strongest available evidence
 **Action for the operator:** tell the supervisor / department that this platform
 and this notice exist and use the department's address. This is not a formality
 — if Nagoya is a controller in fact, it carries obligations the university
-cannot discharge without knowing. It also unlocks the two items still blocked
-below (an ethics reference, and the university's real privacy contact).
+cannot discharge without knowing. It also unlocks the item still blocked
+below (the university's real privacy contact). The ethics reference, blocked
+when this was written, is now recorded in §7.
 
 ## 3. Independent contact — DECIDED
 
