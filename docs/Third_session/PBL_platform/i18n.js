@@ -775,9 +775,11 @@
       // post-test on the Wrap-up stage.
       "test.pre.title": "Quick pre-session knowledge check",
       "test.pre.intro": "Before today's workshop starts, your facilitator has set up a short multiple-choice check on the scenario you're about to discuss. It's optional and your answers do not affect your grade; your answers are linked to you for the CaNaMED study.",
+      "test.pre.intro-teaching": "Before today's session starts, your facilitator has set up a short multiple-choice check on the scenario you're about to discuss. You can skip it. The platform records your answers and your score, and the facilitators can see them.",
       "test.pre.start": "Start the pre-test",
       "test.post.title": "Quick post-session knowledge check",
       "test.post.intro": "Now that the workshop is finished, a short multiple-choice check helps us see what changed during today's session. It's optional and your answers do not affect your grade; your answers are linked to you for the CaNaMED study.",
+      "test.post.intro-teaching": "Now that the session is finished, a short multiple-choice check helps us see what changed during it. The platform records your answers and your score, and the facilitators can see them.",
       "test.post.start": "Start the post-test",
       "test.question": "Question {n} of {total}",
       "test.submit": "Submit answer",
@@ -790,6 +792,7 @@
       "test.complete": "Test complete",
       "test.score-line": "You scored {n} out of {total}.",
       "test.thanks": "Thank you — your answers help us improve the workshop. They are linked to you and used for the CaNaMED study.",
+      "test.thanks-teaching": "Thank you for taking the test.",
       "test.skipped": "You skipped the test. You can take it now if you change your mind.",
       "test.already-done": "You have already taken this test today. Thank you!",
       "test.error-save": "We could not save your answer right now — your in-session points are not affected.",
@@ -1004,7 +1007,7 @@
   // v10s cover DISJOINT locale changes: a browser holding main's v10 would
   // never refetch and would miss the picker's strings entirely. The union
   // therefore needs a number neither side has used.
-  const LOCALE_VERSION = "v37";  // PIS v16 label; lobby no longer announces ethics approvals (v36 is taken by #536)
+  const LOCALE_VERSION = "v38";  // teaching texts of the test cards
   const _localeLoads = {}; // lang -> Promise<table>; de-dupes concurrent loads
 
   function dispatchLangChange(lang) {

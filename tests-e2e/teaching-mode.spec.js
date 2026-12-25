@@ -162,6 +162,46 @@ async function showPostTest(page) {
   await expect(page.locator("#posttest-start-btn")).toBeVisible({ timeout: 15_000 });
 }
 
+/** Join as a student with nothing but what the session asks for, then read both
+ *  test cards as they are ON SCREEN, and the line under the post-test's score. */
+async function readTestCards(page, code, research) {
+  await openLobby(page, code);
+  await page.locator("#name-input").fill("Aiko");
+  await page.locator("#uni-input").selectOption("Caen");
+  if (research) {
+    await page.locator("#year-input").selectOption({ index: 1 });
+    await page.locator("#english-input").selectOption({ index: 1 });
+    await page.locator("#consent-workshop").check();
+  }
+  await page.locator("#join-btn").dispatchEvent("click");
+  await expect(page.locator("#waiting")).toBeVisible({ timeout: 15_000 });
+
+  await showPostTest(page);
+  const shown = {};
+  const post = page.locator("#posttest-card-intro");
+  await expect(post).toBeVisible();
+  shown.post = await post.innerText();
+  /* A language change repaints every data-i18n node: the text must survive it. */
+  await page.evaluate(() => window.setLang("fr"));
+  await page.waitForFunction(() => window.getLang() === "fr");
+  await page.evaluate(() => window.setLang("en"));
+  await expect(post).toHaveText(shown.post);
+
+  await page.waitForFunction(() => Array.isArray(window.PRETEST) && window.PRETEST.length > 0);
+  await showWelcomeStage(page);
+  await expect(page.locator("#pretest-start-btn")).toBeVisible({ timeout: 15_000 });
+  const pre = page.locator("#pretest-card-intro");
+  await expect(pre).toBeVisible();
+  shown.pre = await pre.innerText();
+  /* The card fits the screen it is read on. */
+  expect(await pre.evaluate((n) => n.scrollWidth - n.clientWidth)).toBeLessThanOrEqual(0);
+
+  await showPostTest(page);
+  await finishPostTest(page);
+  shown.result = await page.locator("#posttest-body .test-result").innerText();
+  return shown;
+}
+
 /** The Welcome stage of the room the participant is in (after showPostTest). */
 async function showWelcomeStage(page) {
   await page.evaluate(() => {
@@ -327,6 +367,18 @@ test.describe("Teaching session (a course activity)", () => {
     await expect(page.locator("#join-btn")).toBeEnabled();
   });
 
+  test("the pre- and post-test cards make no study, linkage or grade claim", async ({ page }) => {
+    await pinGateway(page, false);
+    const shown = await readTestCards(page, await createSession(page, "teaching"), false);
+    for (const [where, text] of Object.entries(shown)) {
+      expect(text, where).not.toMatch(/study|research|linked|CaNaMED|anonym|grade|optional/i);
+    }
+    for (const text of [shown.pre, shown.post]) {
+      expect(text).toContain("The platform records your answers and your score, and the facilitators can see them.");
+    }
+    expect(shown.result).toContain("Thank you for taking the test.");
+  });
+
   test("launched from an LMS: joined without consent, and the finished post-test is reported to the gateway", async ({ page }) => {
     await pinGateway(page, true);
     const posts = await stubGateway(page);
@@ -480,6 +532,14 @@ test.describe("Research session — unchanged by teaching mode", () => {
     await showWelcomeStage(page);
     await expect(page.locator("#stage-0 .grade-note")).toBeVisible();
     await expect(page.locator("#stage-0 .grade-note")).toContainText("Your grade and your standing are not affected");
+  });
+
+  test("the pre- and post-test cards still say the answers are linked for the study", async ({ page }) => {
+    await pinGateway(page, false);
+    const shown = await readTestCards(page, await createSession(page), true);
+    expect(shown.pre).toBe("Before today's workshop starts, your facilitator has set up a short multiple-choice check on the scenario you're about to discuss. It's optional and your answers do not affect your grade; your answers are linked to you for the CaNaMED study.");
+    expect(shown.post).toBe("Now that the workshop is finished, a short multiple-choice check helps us see what changed during today's session. It's optional and your answers do not affect your grade; your answers are linked to you for the CaNaMED study.");
+    expect(shown.result).toContain("They are linked to you and used for the CaNaMED study.");
   });
 
   test("the facilitator's research exports are available, with no notice", async ({ page }) => {
