@@ -1,8 +1,23 @@
 # CaNaMED Session 3 — Study Protocol & Statistical Analysis Plan (SAP)
 
-**Status:** pre-registration-ready draft. Lock this document (git tag + OSF
-registration) **before Session 3 data collection opens**.
-**Version:** SAP-v1 (drafted 2026-05-21), bound to questionnaire `form_version = S3-v1`.
+**Status:** draft. v1 was meant to be locked (git tag + OSF registration) before
+Session 3 data collection opened. This repository records no tag and no
+registration, and Session 3 data has now been collected.
+**Version:** SAP-v1.1 (2026-12-25; SAP-v1 drafted 2026-05-21), bound to questionnaire `form_version = S3-v1`.
+**Amendment, 2026-12-25 (v1 → v1.1), AFTER Session 3 data had been collected:**
+ethics approvals only (§14, §15, §16). v1 asked for an approval number from both
+Caen and Nagoya before Session 3 opened. There was no Caen approval. The study
+runs under the Nagoya approval alone, which covers students from both sites.
+Design, outcomes and analysis are unchanged. Report this as a change made after
+data collection. A registration made now cannot be described as prior to
+Session 3.
+**Error in the participant notice:** up to and including PIS v15, the notice
+said that the Caen committee had approved the study. That was wrong, and PIS v16
+(2026-12) corrects it. The version each participant accepted is in
+their consent record (`consent.version`). The platform deletes that record
+about 30 days after a session closes, and its last backup about 120 days after.
+Keep it with the research dataset, or note how many participants accepted each
+version before then.
 **Companion documents:** `questionnaire_template.md` (locked 18 Likert + 6 open items),
 `participation_equity_analysis.md` (offline equity measure), `case-content.js`
 (the 3 scenarios + their `PRETEST_*` / `POSTTEST_*` MCQ banks).
@@ -355,12 +370,20 @@ post-only descriptive item, not as gain.)
   agreement is tied to a specific policy text. The platform's per-participant
   JSON self-export and pseudonymised on-demand archive are genuine GDPR / APPI
   strengths and are cited as such.
-- **Approvals.** Record the IRB / ethics-committee approval numbers for **both**
-  Caen and Nagoya before the session opens.
+- **Approvals.** One ethics approval covers both sites: bioethics committee of
+  Nagoya University, no. **2025-0273**, for students from Nagoya and Caen. The
+  Caen research ethics committee has not reviewed the study; Caen University
+  accepts the Nagoya approval for its students. State both facts in any
+  publication, and state that participants who accepted PIS v15 or earlier were
+  told, wrongly, that the Caen committee had approved the study. Keep the
+  approval and Caen University's written agreement on file.
 
 ---
 
 ## 15. Pre-registration checklist (OSF)
+
+> Written before Session 3. For Session 3 the deadline has passed (see the
+> status note at the top); the list still applies to later sessions.
 
 Register on OSF (free, timestamped, embargoable) **before** Session 3 data
 collection. Even a registration after Session 2 (labelled pilot) but before
@@ -381,13 +404,16 @@ Session 3 is a large credibility gain.
 - [ ] Qualitative: ≥ 2 coders + Krippendorff's α + frozen codebook (§11).
 - [ ] Feasibility / precision framing; not powered for confirmation (§12).
 - [ ] EDN-competency map (§13).
-- [ ] Ethics: versioned consent + both IRB numbers (§14).
+- [ ] Ethics: versioned consent + Nagoya approval 2025-0273 (§14).
 - [ ] `form_version = S3-v1` + `scenarioId` + schema version pinned on every
       export stream.
 
 ---
 
 ## 16. What to lock before Session 3 opens
+
+> Written before Session 3. Item 1 can no longer be met for Session 3. Apply the
+> list before any later session.
 
 1. **This SAP** — git-tag it and OSF-register it **before** data collection.
 2. **Questionnaire** — `form_version = S3-v1`, header = item `id` (not a number),
@@ -402,6 +428,7 @@ Session 3 is a large credibility gain.
    deterministic.
 6. **Codebook + second coder** — name the second coder and freeze the codebook
    before any open-item is read.
-7. **Ethics** — both IRB approval numbers on file.
+7. **Ethics** — Nagoya approval 2025-0273 and Caen University's written agreement
+   on file.
 8. **Export stamps** — `form_version`, `scenarioId`, schema version on the
    questionnaire, per-test, and events exports.
