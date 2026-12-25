@@ -240,6 +240,19 @@ start — an undeployable function enforces nothing — but it is uncheckable
 again until Blaze returns. The **RTDB** canary in item 1 is unaffected and
 still runs every tick.
 
+### ⛔ No Caen ethics opinion yet (2026-12-25)
+
+- The application to the Caen research ethics committee has not been submitted.
+  Notice PIS v16 section 15 says there is no opinion yet, and that no research
+  data is collected from students in Caen until there is a favourable one.
+- **The platform does not enforce that.** Until the opinion arrives, a session
+  with students from Caen must be created as a course activity, not as a
+  research workshop.
+- When it arrives: set `CAEN_OPINION` in `tests/ethics-review-notice.test.js`,
+  quote the reference in section 15 (EN, FR, JA) and bump the notice.
+- `Verify:` `curl -s https://canamed-69785.web.app/privacy.html | grep -c "has not yet"`
+  is 1 or more once PIS v16 is live, 0 before.
+
 ### Anonymous-account retention (issue #347) — SCHEDULED + ARMED with PIS v12 (2026-10); confirm a live run before quoting it
 
 `signInAnonymously()` gives every visitor an Auth account before any consent
