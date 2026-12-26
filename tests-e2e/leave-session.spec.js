@@ -252,10 +252,17 @@ test.describe("Splash has a visible 'start fresh' affordance when a saved sessio
     const clearBtn = page.locator("#splash-saved-session-clear");
     await expect(clearBtn).toBeVisible();
     await expect(clearBtn).toBeEnabled();
+    // Firefox may have put the last student's name back in the join form.
+    await page.evaluate(() => {
+      const name = /** @type {HTMLInputElement} */ (document.getElementById("name-input"));
+      name.value = "Saved User";
+      addEventListener("pagehide", () => sessionStorage.setItem("e2e_left", name.value));
+    });
     await clearBtn.click();
 
     await expect(page.locator("#splash")).toBeVisible({ timeout: 10_000 });
     await expect(banner).toBeHidden();
+    expect(await page.evaluate(() => sessionStorage.getItem("e2e_left")), "clear must empty the join form").toBe("");
     const resume = await page.evaluate(() => localStorage.getItem("canamed_resume"));
     expect(resume, "clear must remove canamed_resume").toBeNull();
   });

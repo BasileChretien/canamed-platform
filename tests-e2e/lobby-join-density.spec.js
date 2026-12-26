@@ -29,7 +29,7 @@ async function createSession(page) {
   return (await codeNode.textContent()).trim();
 }
 
-async function openParticipantLobby(context, code) {
+async function openParticipantLobby(context, code, beforeEnter = async (_tab) => {}) {
   const tab = await context.newPage();
   await tab.addInitScript(() => {
     try {
@@ -45,10 +45,74 @@ async function openParticipantLobby(context, code) {
     window.CANAMED_SUPERADMIN_KEY = "e2e-super-admin";
   });
   await tab.goto("/");
+  await beforeEnter(tab);
   await tab.locator("#splash-code").fill(code);
   await tab.locator("#splash-enter").click();
   await expect(tab.locator("#name-input")).toBeVisible({ timeout: 15_000 });
   return tab;
+}
+
+/* The form shows while the session's case is still loading, and the case's
+   arrival rebuilds the university menu. Found by the live rehearsals of
+   2026-12-26: a university chosen in between was forgotten. */
+test("a university chosen while the session is still loading is kept", async ({ page, context }) => {
+  const code = await createSession(page);
+  const tab = await openParticipantLobby(context, code, (t) => t.evaluate(() => {
+    const w = /** @type {any} */ (window), real = w.loadSessionScenario;
+    w.loadSessionScenario = (...a) => new Promise((r) => { w.__caseArrives = r; }).then(() => real(...a));
+  }));
+  const uni = tab.locator("#uni-input");
+  await uni.selectOption("Nagoya");
+  await tab.locator("#name-input").fill("Quick Student");
+  await expect(tab.locator("#lobby-mode"), "fixture: the lobby is not set up yet").not.toHaveText(/Single-device/);
+  await tab.evaluate(() => /** @type {any} */ (window).__caseArrives());
+  await expect(tab.locator("#lobby-mode"), "fixture: the lobby is set up").toHaveText(/Single-device/);
+  await expect(uni).toHaveValue("Nagoya");
+  await tab.locator("#consent-workshop").check();
+  await tab.locator("#join-btn").click();
+  await expect(tab.locator("#waiting")).toBeVisible({ timeout: 15_000 });
+  await tab.close();
+});
+
+/* Lab machines are shared. A browser may put a form's values back after a
+   reload (Firefox does), so every way out empties the join form first. The
+   values are read as the page goes, which shows it in any browser; what the
+   next student then sees is checked too. */
+for (const [door, button, joinFirst] of /** @type {[string, string, boolean][]} */ ([
+  ["Leave", "#waiting-leave", true],
+  ["Use a different session", "#lobby-switch-session-btn", false],
+])) {
+  test(`${door}: the next student does not find the last one's answers in the join form`, async ({ page, context }) => {
+    const code = await createSession(page);
+    const tab = await openParticipantLobby(context, code);
+    tab.on("dialog", (d) => d.accept());
+    const inputs = ["name-input", "uni-input", "year-input", "english-input"];
+    const read = () => tab.evaluate((ids) => ids.map((i) =>
+      /** @type {HTMLInputElement} */ (document.getElementById(i)).value), inputs);
+    const untouched = await read();
+    await tab.locator("#name-input").fill("First Student");
+    await tab.locator("#uni-input").selectOption("Nagoya");
+    await tab.locator("#year-input").selectOption("5");
+    await tab.locator("#english-input").selectOption("C1");
+    expect(await read()).toEqual(["First Student", "Nagoya", "5", "C1"]);
+    if (joinFirst) {
+      await tab.locator("#consent-workshop").check();
+      await tab.locator("#join-btn").click();
+      await expect(tab.locator("#waiting")).toBeVisible({ timeout: 15_000 });
+    }
+    await tab.evaluate((ids) => addEventListener("pagehide", () => sessionStorage.setItem("e2e_left",
+      JSON.stringify(ids.map((i) => /** @type {HTMLInputElement} */ (document.getElementById(i)).value)))), inputs);
+    await tab.locator(button).click();
+    await expect(tab.locator("#splash")).toBeVisible({ timeout: 15_000 });
+    expect(await tab.evaluate(() => JSON.parse(sessionStorage.getItem("e2e_left") || "null")),
+      "the form as the page was left").toEqual(untouched);
+
+    await tab.locator("#splash-code").fill(code);
+    await tab.locator("#splash-enter").click();
+    await expect(tab.locator("#name-input")).toBeVisible({ timeout: 15_000 });
+    expect(await read(), "the form the next student gets").toEqual(untouched);
+    await tab.close();
+  });
 }
 
 test.describe("Lobby join density — collapsed legal walls, consent still first-paint", () => {
