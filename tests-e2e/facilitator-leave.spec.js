@@ -37,6 +37,8 @@ async function openDashboard(page) {
 const keysWithName = (page) => page.evaluate((name) => [localStorage, sessionStorage].flatMap((s) =>
   Object.keys(s).filter((k) => !k.startsWith("canamed_localdb") && (s.getItem(k) || "").includes(name))), NAME);
 
+const lastWorkshop = (page) => page.evaluate(() => JSON.parse(localStorage.getItem("canamed_last_workshop") || "null"));
+
 const fillBoxes = (page) => page.evaluate(() => {
   const all = [...document.querySelectorAll("#admin-app textarea, #admin-app input[type=text], #admin-app input[type=password], #admin-app input[type=url]")];
   all.forEach((n) => { /** @type {any} */ (n).value = "LEFTOVER"; });
@@ -52,7 +54,15 @@ test.beforeEach(({ page }) => page.addInitScript(() => {
 test("Leave on the dashboard: the next visitor finds neither the facilitator's name nor typed text", async ({ page }) => {
   page.on("dialog", (d) => { d.accept().catch(() => {}); });
   const code = await openDashboard(page);
-  expect(await keysWithName(page), "fixture: the name is kept while the dashboard is open").toContain("canamed_name");
+  // Before v223 the "Clone last workshop" record held the name as well.
+  await page.evaluate((n) => {
+    const w = JSON.parse(localStorage.getItem("canamed_last_workshop") || "null");
+    localStorage.setItem("canamed_last_workshop", JSON.stringify({ ...w, facilitatorName: n }));
+  }, NAME);
+  const record = await lastWorkshop(page);
+  expect(record.label, "fixture: a record of this workshop").toBe("facilitator leave");
+  expect(await keysWithName(page), "fixture: the name is kept while the dashboard is open")
+    .toEqual(expect.arrayContaining(["canamed_name", "canamed_last_workshop"]));
   expect(await fillBoxes(page), "fixture: the dashboard has text boxes").toBeGreaterThan(2);
   await page.evaluate(() => addEventListener("pagehide", () =>
     sessionStorage.setItem("e2e_boxes", JSON.stringify(/** @type {any} */ (window).e2eLeft()))));
@@ -62,12 +72,25 @@ test("Leave on the dashboard: the next visitor finds neither the facilitator's n
   await expect(page.locator("#admin-app")).toBeHidden({ timeout: 15_000 });
   await expect(page.locator("#name-input")).toBeVisible({ timeout: 15_000 });
   expect(await keysWithName(page)).toEqual([]);
+  delete record.facilitatorName;
+  expect(await lastWorkshop(page), "the rest of the record, its date included, is for the next workshop").toEqual(record);
   await expect(page.locator("#name-input")).toHaveValue("");
   expect(await page.evaluate(() => JSON.parse(sessionStorage.getItem("e2e_boxes") || "null")),
     "text boxes still filled as the page was left").toEqual([]);
   expect(await leftovers(page), "nor put back by the browser").toEqual([]);
   expect((await page.evaluate(() => localStorage.getItem("canamed_session")) || "").toLowerCase(),
     "the lobby of the same session, as the question says").toBe(code);
+});
+
+test("Leave works in a tab opened before the page had clearVisitorInput()", async ({ page }) => {
+  // script-admin.js is loaded on demand: a tab still on an older script.js gets the new one.
+  page.on("dialog", (d) => { d.accept().catch(() => {}); });
+  await openDashboard(page);
+  await page.evaluate(() => { /** @type {any} */ (window).clearVisitorInput = undefined; });
+  await page.locator("#admin-leave-btn").click();
+  await expect(page.locator("#admin-app")).toBeHidden({ timeout: 15_000 });
+  await expect(page.locator("#name-input")).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator("#name-input")).toHaveValue("");
 });
 
 test("Leave on the dashboard, answered No, changes nothing", async ({ page }) => {
