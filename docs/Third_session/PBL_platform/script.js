@@ -10293,19 +10293,23 @@ function setHeaderBadge() {
   }
   e.className = MODE === "shared" ? "mode-badge shared" : "mode-badge solo";
 }
-/* Back to an untouched join form, before the reload that ends a visit. Lab
-   machines are shared, and Firefox puts a form's values back after a reload:
-   the next student would find the last one's name and university. */
-function clearJoinForm() {
+/* What a visitor typed that outlives the reload ending the visit: lab machines
+   are shared, and the next student may use the same tab. The join form, whose
+   values Firefox puts back, and the observer's notes, which are kept in
+   sessionStorage so that a refresh does not lose them (initObserverChecklist). */
+function clearVisitorInput() {
   ["name-input", "uni-input", "year-input", "english-input"].forEach(id => {
     const n = el(id);
     if (!n) return;
     if (n.options) n.selectedIndex = Math.max(0, [...n.options].findIndex(o => o.defaultSelected));
     else n.value = "";
   });
+  document.querySelectorAll("#observer-checklist input").forEach(b => { b.checked = false; });
+  document.querySelectorAll("#observer-checklist textarea").forEach(n => { n.value = ""; });
+  try { sessionStorage.removeItem("canamed_obs_spikes"); } catch (e) { /* blocked: nothing stored */ }
 }
 function leaveAndReload() {
-  clearJoinForm();
+  clearVisitorInput();
   try {
     // clear everything identifying - lab machines are shared between students
     localStorage.removeItem(RESUME_KEY);
@@ -11441,7 +11445,7 @@ function paintLobbySwitchSession() {
  * splash banner's equivalent button), but kept as a separate symbol so
  * each entry point is greppable and easy to test. */
 function switchSession() {
-  clearJoinForm();
+  clearVisitorInput();
   try {
     localStorage.removeItem(RESUME_KEY);
     localStorage.removeItem("canamed_name");
@@ -11633,7 +11637,7 @@ function paintSavedSessionBanner() {
  * refs (we're on the splash — no active session refs to detach). After
  * clearing, reload so initEntry() sees a clean slate and shows the splash. */
 function forgetSavedSession() {
-  clearJoinForm();
+  clearVisitorInput();
   try {
     localStorage.removeItem(RESUME_KEY);
     localStorage.removeItem("canamed_name");
