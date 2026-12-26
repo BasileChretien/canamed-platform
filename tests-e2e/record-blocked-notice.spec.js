@@ -132,6 +132,36 @@ test.describe("answers that cannot be saved are said so, in the card", () => {
   });
 });
 
+/* The card shows while the participant's own record is still being read; until
+   then its buttons did nothing (live rehearsals of 2026-12-26: 4 presses of 8). */
+for (const [card, render] of [["pretest", "renderPreTest"], ["posttest", "renderPostTest"], ["survey", "renderSurvey"]]) {
+  test(card + ": Start and Skip are off until they work, and the first press counts", async ({ page }) => {
+    await inRoom(page);
+    const off = (which) => page.evaluate((id) => /** @type {any} */ (document.getElementById(id)).disabled, card + "-" + which + "-btn");
+    await page.evaluate(({ bank, fn }) => {
+      const w = /** @type {any} */ (window);
+      w.POSTTEST = bank;
+      w.ensureOwnMapping = () => new Promise((r) => { w.__recordRead = () => r("ok"); });
+      w[fn]();
+    }, { bank: BANK, fn: render });
+    expect(await hidden(page, card + "-card"), "fixture: the card is shown").toBe(false);
+    expect(await off("start")).toBe(true);
+    expect(await off("skip")).toBe(true);
+    expect(await page.evaluate((id) => Number(getComputedStyle(document.getElementById(id)).opacity), card + "-start-btn"),
+      "and looks off").toBeLessThan(1);
+
+    await page.evaluate(() => /** @type {any} */ (window).__recordRead());
+    await expect.poll(() => off("start")).toBe(false);
+    expect(await off("skip")).toBe(false);
+    // A later repaint of the stage does not switch working buttons off again.
+    await page.evaluate((fn) => /** @type {any} */ (window)[fn](), render);
+    expect(await off("start")).toBe(false);
+    await page.evaluate((id) => document.getElementById(id).click(), card + "-start-btn");
+    expect(await hidden(page, card + "-body"), "one press opens it").toBe(false);
+    expect(await page.evaluate((id) => document.getElementById(id).children.length, card + "-body")).toBeGreaterThan(0);
+  });
+}
+
 test("dashboard: a cancelled rooms read shows one notice asking to reload", async ({ page }) => {
   await page.goto("/");
   await page.evaluate(() => window.CanamedLoader.ensureAdminApp());

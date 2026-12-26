@@ -732,6 +732,8 @@
         chips[j].classList.toggle("is-active", on);
       }
       _clearChipBadge(id);
+      // A question was waiting for someone else: it goes back to the student.
+      if (held && (held.id !== id || held.slot !== activeSlotId)) _releaseQuestion();
       if (!inputEl.disabled) inputEl.setAttribute("placeholder", _placeholderFor(id));
       var host = _scrollHost(transcriptEl);
       host.scrollTop = host.scrollHeight;
@@ -904,13 +906,16 @@
       // Answered from the listener above; a refusal reaches _onChatRefused.
       refs.chat.once("value").then(_onChatReadable, function () {});
     }
-    function _onChatReadable() {
+    function _onChatReadable(snap) {
       if (destroyed) return;
       readable = true;
       listenTries = 0;
-      var to = _releaseQuestion();
-      // Turned to someone else meanwhile: the question stays in the box.
-      if (to && to.id === activeId && to.slot === activeSlotId) _onSubmit();
+      // Taken back or removed while nothing listened: off the screen too.
+      var stored = snap.val() || {};
+      turns.slice().forEach(function (t) {
+        if (!Object.prototype.hasOwnProperty.call(stored, t.__key)) _onChatRemoved({ key: t.__key });
+      });
+      if (_releaseQuestion()) _onSubmit();
     }
     function _sayUnreadable() {
       if (window.CANAMED_SESSION_CLOSED) return;   // the chat already says why
@@ -925,14 +930,15 @@
       _setStatus(statusEl, _t("modA.chat.connecting",
         "Connecting… Your question will be sent in a moment."), "pending");
     }
+    /* Unlocks the box, the question still in it. True when one was waiting. */
     function _releaseQuestion() {
-      var to = held;
+      var was = held;
       held = null;
-      if (!to || window.CANAMED_SESSION_CLOSED) return null;
+      if (!was || window.CANAMED_SESSION_CLOSED) return false;
       inputEl.disabled = false;
       sendEl.disabled = false;
       _setStatus(statusEl, "", "");
-      return to;
+      return true;
     }
     if (claimSettled && typeof claimSettled.then === "function") claimSettled.then(_listenToChat);
     else _listenToChat();
@@ -1360,6 +1366,7 @@
         if (window.CANAMED_SESSION_CLOSED) { _applyClosedState(); return; }
         inputEl.disabled = false;
         sendEl.disabled = false;
+        inputEl.setAttribute("placeholder", _placeholderFor(activeId));   // they may have turned to another character
         inputEl.focus();
       });
     }
@@ -1384,7 +1391,10 @@
       // A turn may still be pending, and its ticker must not outlive the
       // wiring it writes into.
       try { _stopWaiting(); } catch (_) {}
-      _releaseQuestion();   // the panel is reused: don't leave its input locked
+      // The panel is reused: leave neither its input locked nor "could not be
+      // loaded" over a conversation that then loads.
+      _releaseQuestion();
+      if (listenTries >= LISTEN_TRIES && !window.CANAMED_SESSION_CLOSED) _setStatus(statusEl, "", "");
       Object.keys(awardedSubs).forEach(function (k) {
         try { awardedSubs[k].ref.off("value", awardedSubs[k].handler); } catch (_) {}
       });

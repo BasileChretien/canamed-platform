@@ -226,6 +226,8 @@ a.wrapup-download-btn { display: inline-block; text-decoration: none; }
 
 
 .prompt-next:disabled { opacity: 0.45; cursor: not-allowed; }
+/* Start / Skip of the test and survey cards, until they work (script.js) */
+.pretest-actions button:disabled, .posttest-actions button:disabled, .survey-actions button:disabled { opacity: 0.45; cursor: default; }
 
 
 
