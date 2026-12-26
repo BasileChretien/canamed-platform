@@ -10297,8 +10297,10 @@ function setHeaderBadge() {
    form's values back, and the observer's notes are kept in sessionStorage so
    that a refresh does not lose them (initObserverChecklist). Lab machines are
    shared: an answer left unsent would be saved under the next student's name. */
+/* Not a saved answer open for editing: an empty one is deleted when its box loses
+   focus (editAnswer), and Firefox still sends that blur as the page goes. */
 function clearTextBoxes(scope) {
-  scope.querySelectorAll("textarea, input:not([type=checkbox]):not([type=radio])")
+  scope.querySelectorAll("textarea, input:not([type=checkbox]):not([type=radio]):not(.answer-edit)")
     .forEach(n => { n.value = n.defaultValue; });
 }
 function clearRoomInput() {

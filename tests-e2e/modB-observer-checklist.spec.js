@@ -84,6 +84,17 @@ test.describe("Module B observer SPIKES checklist", () => {
         JSON.stringify([...document.querySelectorAll("textarea, input")]
           .filter((n) => /** @type {any} */ (n).value === "LEFTOVER").map((n) => n.id)))));
 
+      // A saved answer open for editing is saved when its box loses focus, and an
+      // empty box deletes it. Firefox sends that blur after pagehide.
+      await page.evaluate(() => {
+        const li = document.createElement("li");
+        li.innerHTML = '<span class="answer-text">saved answer</span>';
+        /** @type {any} */ (document.getElementById("app")).append(li);
+        /** @type {any} */ (window).editAnswer("moduleA", { id: "a1", text: "saved answer" }, li);
+        addEventListener("pagehide", () => sessionStorage.setItem("e2e_edit",
+          /** @type {HTMLInputElement} */ (li.querySelector(".answer-edit")).value));
+      });
+
       // Read as the page goes: a browser may put the fields back after a reload (Firefox does).
       await page.evaluate(() => addEventListener("pagehide", () => sessionStorage.setItem("e2e_left",
         JSON.stringify([...document.querySelectorAll("#observer-checklist input, #observer-checklist textarea")]
@@ -99,6 +110,8 @@ test.describe("Module B observer SPIKES checklist", () => {
         "the pad as the page was left").toEqual([false, false, false, false, false, false, "", ""]);
       expect(await page.evaluate(() => JSON.parse(sessionStorage.getItem("e2e_boxes") || "null")),
         "text boxes still filled as the page was left").toEqual([]);
+      expect(await page.evaluate(() => sessionStorage.getItem("e2e_edit")),
+        "a saved answer being edited is not emptied, which would delete it").toBe("saved answer");
       expect(await page.evaluate(() => sessionStorage.getItem("canamed_obs_spikes"))).toBeNull();
       await revealModuleB(page);
       await expect(page.locator('#observer-spikes-list input[data-obs="k"]')).not.toBeChecked();
