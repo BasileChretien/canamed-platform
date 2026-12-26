@@ -10293,7 +10293,19 @@ function setHeaderBadge() {
   }
   e.className = MODE === "shared" ? "mode-badge shared" : "mode-badge solo";
 }
+/* Back to an untouched join form, before the reload that ends a visit. Lab
+   machines are shared, and Firefox puts a form's values back after a reload:
+   the next student would find the last one's name and university. */
+function clearJoinForm() {
+  ["name-input", "uni-input", "year-input", "english-input"].forEach(id => {
+    const n = el(id);
+    if (!n) return;
+    if (n.options) n.selectedIndex = Math.max(0, [...n.options].findIndex(o => o.defaultSelected));
+    else n.value = "";
+  });
+}
 function leaveAndReload() {
+  clearJoinForm();
   try {
     // clear everything identifying - lab machines are shared between students
     localStorage.removeItem(RESUME_KEY);
@@ -11429,6 +11441,7 @@ function paintLobbySwitchSession() {
  * splash banner's equivalent button), but kept as a separate symbol so
  * each entry point is greppable and easy to test. */
 function switchSession() {
+  clearJoinForm();
   try {
     localStorage.removeItem(RESUME_KEY);
     localStorage.removeItem("canamed_name");
@@ -11620,6 +11633,7 @@ function paintSavedSessionBanner() {
  * refs (we're on the splash — no active session refs to detach). After
  * clearing, reload so initEntry() sees a clean slate and shows the splash. */
 function forgetSavedSession() {
+  clearJoinForm();
   try {
     localStorage.removeItem(RESUME_KEY);
     localStorage.removeItem("canamed_name");
