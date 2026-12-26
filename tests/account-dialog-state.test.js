@@ -986,6 +986,8 @@ async function boot(stored) {
       /* enterUnlockedSession() sets the session's purpose (research | teaching)
          before it shows the lobby; not this file's subject. */
       setSessionPurpose() {},
+      /* Clears the last visitor's room input: modB-observer-checklist.spec. */
+      emptyRoomOfAnotherSession() {},
       tryConsumeDeepLink() {}, paintSavedSessionBanner() {}, paintMySessionsLink() {},
       loadLastWorkshop: () => null,
       initObserverChecklist() {}, wireReferenceToolbars() {}, wireBackToTop() {}

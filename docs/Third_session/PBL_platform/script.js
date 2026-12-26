@@ -10293,20 +10293,36 @@ function setHeaderBadge() {
   }
   e.className = MODE === "shared" ? "mode-badge shared" : "mode-badge solo";
 }
-/* What a visitor typed that outlives the reload ending the visit: lab machines
-   are shared, and the next student may use the same tab. The join form, whose
-   values Firefox puts back, and the observer's notes, which are kept in
-   sessionStorage so that a refresh does not lose them (initObserverChecklist). */
-function clearVisitorInput() {
-  ["name-input", "uni-input", "year-input", "english-input"].forEach(id => {
-    const n = el(id);
-    if (!n) return;
-    if (n.options) n.selectedIndex = Math.max(0, [...n.options].findIndex(o => o.defaultSelected));
-    else n.value = "";
-  });
+/* What a visitor typed outlives the reload that ends the visit: Firefox puts a
+   form's values back, and the observer's notes are kept in sessionStorage so
+   that a refresh does not lose them (initObserverChecklist). Lab machines are
+   shared: an answer left unsent would be saved under the next student's name. */
+function clearTextBoxes(scope) {
+  scope.querySelectorAll("textarea, input:not([type=checkbox]):not([type=radio])")
+    .forEach(n => { n.value = n.defaultValue; });
+}
+function clearRoomInput() {
+  const room = el("app");
+  if (room) clearTextBoxes(room);
   document.querySelectorAll("#observer-checklist input").forEach(b => { b.checked = false; });
-  document.querySelectorAll("#observer-checklist textarea").forEach(n => { n.value = ""; });
   try { sessionStorage.removeItem("canamed_obs_spikes"); } catch (e) { /* blocked: nothing stored */ }
+}
+function clearVisitorInput() {
+  clearTextBoxes(document);
+  ["uni-input", "year-input", "english-input"].forEach(id => {
+    const n = el(id);
+    if (n) n.selectedIndex = Math.max(0, [...n.options].findIndex(o => o.defaultSelected));
+  });
+  clearRoomInput();
+}
+/* Nobody has to press Leave: a tab that enters another session than its last
+   one starts with an empty room. The same session again is a refresh. */
+function emptyRoomOfAnotherSession(code) {
+  try {
+    if (sessionStorage.getItem("canamed_tab_session") === code) return;
+    sessionStorage.setItem("canamed_tab_session", code);
+  } catch (e) { /* blocked: the notes are not stored either */ }
+  clearRoomInput();
 }
 function leaveAndReload() {
   clearVisitorInput();
@@ -10589,6 +10605,7 @@ function sessionStatus(code, probeOnly) {
 
 function setUnlockedSession(code) {
   sessionNum = code;
+  emptyRoomOfAnotherSession(code);
   try { localStorage.setItem("canamed_session", code); } catch (e) {}
   const splash = el("splash");
   if (splash) splash.classList.add("hidden");
