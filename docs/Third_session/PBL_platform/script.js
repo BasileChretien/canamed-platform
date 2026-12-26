@@ -10293,19 +10293,39 @@ function setHeaderBadge() {
   }
   e.className = MODE === "shared" ? "mode-badge shared" : "mode-badge solo";
 }
-/* Back to an untouched join form, before the reload that ends a visit. Lab
-   machines are shared, and Firefox puts a form's values back after a reload:
-   the next student would find the last one's name and university. */
-function clearJoinForm() {
-  ["name-input", "uni-input", "year-input", "english-input"].forEach(id => {
+/* What a visitor typed outlives the reload that ends the visit: Firefox puts a
+   form's values back, and the observer's notes are kept in sessionStorage so
+   that a refresh does not lose them (initObserverChecklist). Lab machines are
+   shared: an answer left unsent would be saved under the next student's name. */
+function clearTextBoxes(scope) {
+  scope.querySelectorAll("textarea, input:not([type=checkbox]):not([type=radio])")
+    .forEach(n => { n.value = n.defaultValue; });
+}
+function clearRoomInput() {
+  const room = el("app");
+  if (room) clearTextBoxes(room);
+  document.querySelectorAll("#observer-checklist input").forEach(b => { b.checked = false; });
+  try { sessionStorage.removeItem("canamed_obs_spikes"); } catch (e) { /* blocked: nothing stored */ }
+}
+function clearVisitorInput() {
+  clearTextBoxes(document);
+  ["uni-input", "year-input", "english-input"].forEach(id => {
     const n = el(id);
-    if (!n) return;
-    if (n.options) n.selectedIndex = Math.max(0, [...n.options].findIndex(o => o.defaultSelected));
-    else n.value = "";
+    if (n) n.selectedIndex = Math.max(0, [...n.options].findIndex(o => o.defaultSelected));
   });
+  clearRoomInput();
+}
+/* Nobody has to press Leave: a tab that enters another session than its last
+   one starts with an empty room. The same session again is a refresh. */
+function emptyRoomOfAnotherSession(code) {
+  try {
+    if (sessionStorage.getItem("canamed_tab_session") === code) return;
+    sessionStorage.setItem("canamed_tab_session", code);
+  } catch (e) { /* blocked: the notes are not stored either */ }
+  clearRoomInput();
 }
 function leaveAndReload() {
-  clearJoinForm();
+  clearVisitorInput();
   try {
     // clear everything identifying - lab machines are shared between students
     localStorage.removeItem(RESUME_KEY);
@@ -10585,6 +10605,7 @@ function sessionStatus(code, probeOnly) {
 
 function setUnlockedSession(code) {
   sessionNum = code;
+  emptyRoomOfAnotherSession(code);
   try { localStorage.setItem("canamed_session", code); } catch (e) {}
   const splash = el("splash");
   if (splash) splash.classList.add("hidden");
@@ -11441,7 +11462,7 @@ function paintLobbySwitchSession() {
  * splash banner's equivalent button), but kept as a separate symbol so
  * each entry point is greppable and easy to test. */
 function switchSession() {
-  clearJoinForm();
+  clearVisitorInput();
   try {
     localStorage.removeItem(RESUME_KEY);
     localStorage.removeItem("canamed_name");
@@ -11633,7 +11654,7 @@ function paintSavedSessionBanner() {
  * refs (we're on the splash — no active session refs to detach). After
  * clearing, reload so initEntry() sees a clean slate and shows the splash. */
 function forgetSavedSession() {
-  clearJoinForm();
+  clearVisitorInput();
   try {
     localStorage.removeItem(RESUME_KEY);
     localStorage.removeItem("canamed_name");

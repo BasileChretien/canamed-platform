@@ -4,7 +4,12 @@
  * a per-tab private scratchpad. Tick a step + type a note, reload, and
  * confirm the state restored from sessionStorage (no Firebase).
  *
- * Mode: LOCAL (forceLocalMode). Runs on the desktop browser matrix.
+ * Lab machines are shared, and the next student may use the same tab: the three
+ * buttons out of a session, and entering another session, empty the pad and the
+ * room's text boxes.
+ *
+ * Mode: LOCAL (forceLocalMode). Runs on the desktop browser matrix and, via the
+ * testMatch entries in playwright.config.js, on the three mobile projects.
  */
 
 // @ts-check
@@ -54,4 +59,103 @@ test.describe("Module B observer SPIKES checklist", () => {
     // A step we never ticked stays unchecked.
     await expect(page.locator('#observer-spikes-list input[data-obs="s"]')).not.toBeChecked();
   });
+
+  /* Lab machines are shared, and sessionStorage outlives the reload that ends
+     a visit. The buttons behind these three are pressed in leave-session.spec. */
+  for (const wayOut of ["leaveAndReload", "switchSession", "forgetSavedSession"]) {
+    test(`${wayOut}: the next student does not find the last observer's notes`, async ({ page }) => {
+      await page.goto("/");
+      await revealModuleB(page);
+      await page.locator('#observer-spikes-list input[data-obs="k"]').check();
+      await page.locator("#observer-note-win").fill("Alice let the silence last");
+      await page.locator("#observer-note-hard").fill("Bruno gave the number too early");
+      expect(await page.evaluate(() => sessionStorage.getItem("canamed_obs_spikes")),
+        "fixture: the notes are stored").toContain("Bruno");
+
+      // An answer typed but not sent would be saved under the next student's name.
+      const boxes = await page.evaluate(() => {
+        const all = [...document.querySelectorAll("textarea, input[type=text], input[type=password], input[type=email]")];
+        all.filter((n) => !n.closest("#observer-checklist")).forEach((n) => { /** @type {any} */ (n).value = "LEFTOVER"; });
+        return all.map((n) => n.id);
+      });
+      expect(boxes, "fixture: the room's boxes are among them").toEqual(expect.arrayContaining(
+        ["name-input", "team-name-input", "hypothesis-input", "answer-input-moduleA-diagnosis", "answer-input-moduleB-practice-change"]));
+      await page.evaluate(() => addEventListener("pagehide", () => sessionStorage.setItem("e2e_boxes",
+        JSON.stringify([...document.querySelectorAll("textarea, input")]
+          .filter((n) => /** @type {any} */ (n).value === "LEFTOVER").map((n) => n.id)))));
+
+      // Read as the page goes: a browser may put the fields back after a reload (Firefox does).
+      await page.evaluate(() => addEventListener("pagehide", () => sessionStorage.setItem("e2e_left",
+        JSON.stringify([...document.querySelectorAll("#observer-checklist input, #observer-checklist textarea")]
+          .map((n) => (/** @type {HTMLInputElement} */ (n).type === "checkbox"
+            ? /** @type {HTMLInputElement} */ (n).checked : /** @type {HTMLTextAreaElement} */ (n).value))))));
+      await Promise.all([
+        page.waitForEvent("load"),
+        page.evaluate((f) => { setTimeout(() => /** @type {any} */ (window)[f](), 0); }, wayOut),
+      ]);
+      await expect(page.locator("#splash")).toBeVisible({ timeout: 15_000 });
+
+      expect(await page.evaluate(() => JSON.parse(sessionStorage.getItem("e2e_left") || "null")),
+        "the pad as the page was left").toEqual([false, false, false, false, false, false, "", ""]);
+      expect(await page.evaluate(() => JSON.parse(sessionStorage.getItem("e2e_boxes") || "null")),
+        "text boxes still filled as the page was left").toEqual([]);
+      expect(await page.evaluate(() => sessionStorage.getItem("canamed_obs_spikes"))).toBeNull();
+      await revealModuleB(page);
+      await expect(page.locator('#observer-spikes-list input[data-obs="k"]')).not.toBeChecked();
+      await expect(page.locator("#observer-note-win")).toHaveValue("");
+      await expect(page.locator("#observer-note-hard")).toHaveValue("");
+    });
+  }
+
+  /** @param {import("@playwright/test").Page} page */
+  async function createSession(page) {
+    await page.goto("/");
+    await page.locator("#splash-go-create").click();
+    await page.locator("#splash-create-name").fill("E2E Fac");
+    await page.locator("#splash-create-pass").fill("e2e-observer-pw");
+    await page.locator("#splash-create-submit").click();
+    const code = page.locator("#splash-shown-code");
+    await expect(code).toHaveText(/^[A-Z0-9]{3}-[A-Z0-9]{3}$/i, { timeout: 15_000 });
+    return ((await code.textContent()) || "").trim().toLowerCase();
+  }
+  const pad = (page) => page.evaluate(() => sessionStorage.getItem("canamed_obs_spikes"));
+
+  /* Nobody pressed Leave: the student walked away. */
+  for (const route of ["the session was closed and a new code is typed", "a link to another session is opened"]) {
+    test(`${route}: the last observer's notes are gone, and a refresh before that keeps them`, async ({ page }) => {
+      test.slow();   // two sessions created, then four page loads
+      const first = await createSession(page), second = await createSession(page);
+      await page.evaluate((c) => localStorage.setItem("canamed_session", c), first);
+      await page.goto("/");
+      await expect(page.locator("#name-input")).toBeVisible({ timeout: 15_000 });
+      await revealModuleB(page);
+      await page.locator('#observer-spikes-list input[data-obs="k"]').check();
+      await page.locator("#observer-note-win").fill("Alice let the silence last");
+
+      await page.reload();
+      await expect(page.locator("#name-input")).toBeVisible({ timeout: 15_000 });
+      expect(await pad(page), "same session: a refresh keeps the notes").toContain("Alice");
+      await expect(page.locator("#observer-note-win")).toHaveValue("Alice let the silence last");
+
+      if (route.startsWith("the session was closed")) {
+        await page.evaluate(() => /** @type {any} */ (window).eval('db.ref(sPath("closed")).set({ at: Date.now(), by: "E2E Fac" })'));
+        await page.reload();
+        await expect(page.locator("#splash-code")).toBeVisible({ timeout: 15_000 });
+        // What Firefox does by itself after a reload.
+        await page.evaluate(() => { /** @type {any} */ (document.getElementById("hypothesis-input")).value = "LEFTOVER"; });
+        await page.locator("#splash-code").fill(second);
+        await page.locator("#splash-enter").click();
+      } else {
+        await page.goto("/?s=" + second);
+      }
+      await expect(page.locator("#name-input")).toBeVisible({ timeout: 15_000 });
+      expect((await page.evaluate(() => localStorage.getItem("canamed_session")) || "").toLowerCase(),
+        "fixture: the tab is in the second session").toBe(second);
+      expect(await pad(page)).toBeNull();
+      await revealModuleB(page);
+      await expect(page.locator('#observer-spikes-list input[data-obs="k"]')).not.toBeChecked();
+      await expect(page.locator("#observer-note-win")).toHaveValue("");
+      await expect(page.locator("#hypothesis-input")).toHaveValue("");
+    });
+  }
 });
