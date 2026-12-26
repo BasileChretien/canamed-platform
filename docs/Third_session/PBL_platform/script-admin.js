@@ -190,7 +190,11 @@ function enterAdminApp() {
   focusHeading("admin-app");
 
   el("admin-leave-btn").addEventListener("click", () => {
-    if (confirm("Leave the admin dashboard? You will return to the lobby.")) location.reload();
+    if (!confirm("Leave the admin dashboard? You will return to the lobby.")) return;
+    // Back to this session's lobby, where the next person here may join.
+    clearVisitorInput();
+    try { localStorage.removeItem("canamed_name"); } catch (e) { /* blocked: nothing stored */ }
+    location.reload();
   });
   // Download archive (CSV / JSON) — replaces the old plain-text "Download all
   // group answers" button + its Markdown variant (2026-06-25, user request).

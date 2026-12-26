@@ -1,0 +1,83 @@
+/* tests-e2e/facilitator-leave.spec.js
+ *
+ * The dashboard's own Leave button on a shared machine: whoever comes next in
+ * that tab must find neither the facilitator's name nor what was typed there.
+ * The button only reloaded the page, so the name came back in the lobby's join
+ * form (from localStorage, every browser) and typed text did in Firefox.
+ *
+ * It returns to the lobby of the same session, as its question says; the
+ * participants' ways out are in leave-session.spec and modB-observer-checklist.
+ *
+ * Mode: LOCAL (fixtures.js), on every device project.
+ */
+
+// @ts-check
+const { test, expect } = require("./fixtures.js");
+
+const NAME = "Zebulon Fac";
+
+/** @param {import("@playwright/test").Page} page */
+async function openDashboard(page) {
+  await page.goto("/");
+  await page.locator("#splash-go-create").click();
+  await page.locator("#splash-create-name").fill(NAME);
+  await page.locator("#splash-create-label").fill("facilitator leave");
+  await page.locator("#splash-create-pass").fill("e2e-fac-leave-pw");
+  await page.locator("#splash-create-submit").click();
+  const code = page.locator("#splash-shown-code");
+  await expect(code).toHaveText(/^[A-Z0-9]{3}-[A-Z0-9]{3}$/i, { timeout: 15_000 });
+  const c = ((await code.textContent()) || "").trim().toLowerCase();
+  await page.locator("#splash-go-admin").click();
+  await expect(page.locator("#admin-app")).toBeVisible({ timeout: 15_000 });
+  return c;
+}
+
+/* Every key of this browser's storage that holds the name, but for LocalDB's
+   own: that one stands in for the server. */
+const keysWithName = (page) => page.evaluate((name) => [localStorage, sessionStorage].flatMap((s) =>
+  Object.keys(s).filter((k) => !k.startsWith("canamed_localdb") && (s.getItem(k) || "").includes(name))), NAME);
+
+const fillBoxes = (page) => page.evaluate(() => {
+  const all = [...document.querySelectorAll("#admin-app textarea, #admin-app input[type=text], #admin-app input[type=password], #admin-app input[type=url]")];
+  all.forEach((n) => { /** @type {any} */ (n).value = "LEFTOVER"; });
+  return all.length;
+});
+const leftovers = (page) => page.evaluate(() => /** @type {any} */ (window).e2eLeft());
+
+test.beforeEach(({ page }) => page.addInitScript(() => {
+  /** @type {any} */ (window).e2eLeft = () => [...document.querySelectorAll("textarea, input")]
+    .filter((n) => /** @type {any} */ (n).value === "LEFTOVER").map((n) => n.id);
+}));
+
+test("Leave on the dashboard: the next visitor finds neither the facilitator's name nor typed text", async ({ page }) => {
+  page.on("dialog", (d) => { d.accept().catch(() => {}); });
+  const code = await openDashboard(page);
+  expect(await keysWithName(page), "fixture: the name is kept while the dashboard is open").toContain("canamed_name");
+  expect(await fillBoxes(page), "fixture: the dashboard has text boxes").toBeGreaterThan(2);
+  await page.evaluate(() => addEventListener("pagehide", () =>
+    sessionStorage.setItem("e2e_boxes", JSON.stringify(/** @type {any} */ (window).e2eLeft()))));
+
+  await page.locator("#admin-leave-btn").click();
+
+  await expect(page.locator("#admin-app")).toBeHidden({ timeout: 15_000 });
+  await expect(page.locator("#name-input")).toBeVisible({ timeout: 15_000 });
+  expect(await keysWithName(page)).toEqual([]);
+  await expect(page.locator("#name-input")).toHaveValue("");
+  expect(await page.evaluate(() => JSON.parse(sessionStorage.getItem("e2e_boxes") || "null")),
+    "text boxes still filled as the page was left").toEqual([]);
+  expect(await leftovers(page), "nor put back by the browser").toEqual([]);
+  expect((await page.evaluate(() => localStorage.getItem("canamed_session")) || "").toLowerCase(),
+    "the lobby of the same session, as the question says").toBe(code);
+});
+
+test("Leave on the dashboard, answered No, changes nothing", async ({ page }) => {
+  const asked = [];
+  page.on("dialog", (d) => { asked.push(d.message()); d.dismiss().catch(() => {}); });
+  await openDashboard(page);
+  const n = await fillBoxes(page);
+  await page.locator("#admin-leave-btn").click();
+  expect(asked.join()).toContain("Leave the admin dashboard?");
+  await expect(page.locator("#admin-app")).toBeVisible();
+  expect((await leftovers(page)).length).toBe(n);
+  expect(await keysWithName(page)).toContain("canamed_name");
+});
