@@ -278,6 +278,7 @@ test.describe("Module A chat — waiting for a reply", () => {
     await expect(student.locator('#modA-chat-cast .moda-chat-chip[data-character="mother"] .moda-chat-chip-badge'))
       .toHaveText("1");
     await expect(input).toBeEnabled();
+    await expect(input, "the box invites a question to the character now chosen").toHaveAttribute("placeholder", /Mayumi(?!'s Mother)/);
 
     // The panel torn down mid-wait (a room switch, a re-entry): the dots and
     // the count come down with it, and no interval keeps writing the line.
@@ -616,10 +617,20 @@ test.describe("Module A chat — the conversation cannot be read yet", () => {
     await expect(input).toBeDisabled();
     await tap(chips.nth(1));
     await expect(chips.nth(1)).toHaveAttribute("aria-pressed", "true");
+    // The question no longer waits: nothing promises to send it, and the box is
+    // the student's again, addressed to the character now chosen.
+    await expect(student.locator("#modA-chat-status")).not.toContainText("will be sent");
+    await expect(input).toBeEnabled();
+    await expect(input).toHaveAttribute("placeholder", /Mayumi's Mother/);
+    const listens = () => student.evaluate(() => /** @type {any} */ (window).__chatGate.listens);
+    const refused = await listens();
     await openChat(student);
-    await expect(input).toBeEnabled({ timeout: 15_000 });
+    await expect.poll(listens, { timeout: 15_000 }).toBeGreaterThan(refused);
     await expect(input, "kept for the student to send").toHaveValue("How are you sleeping?");
     expect(await savedTurns(student)).toEqual([]);
+    await tap(student.locator("#modA-chat-send"));
+    await expect(student.locator('#modA-chat-transcript .moda-chat-thread[data-character="mother"] .moda-chat-bub-user'))
+      .toHaveText("How are you sleeping?", { timeout: 10_000 });
     await student.close();
   });
 
@@ -643,6 +654,13 @@ test.describe("Module A chat — the conversation cannot be read yet", () => {
     await expect(input).toBeEnabled();
     await expect(input).toHaveValue("Any fever?");
     expect(await savedTurns(student)).toEqual([]);
+
+    // Leaving and re-entering the room mounts the chat again, in the same panel.
+    await openChat(student);
+    await student.evaluate(() => { /** @type {any} */ (window).modALLMInit(Promise.resolve()); });
+    await expect(status, "a chat that loads does not say it could not").not.toContainText("could not be loaded");
+    await tap(student.locator("#modA-chat-send"));
+    await expect(student.locator("#modA-chat-transcript .moda-chat-bub-user")).toHaveText("Any fever?", { timeout: 10_000 });
     await student.close();
   });
 
@@ -672,12 +690,21 @@ test.describe("Module A chat — the conversation cannot be read yet", () => {
     await expect(bubbles, "what was read stays on screen").toHaveCount(2);
     await expect(chip, "the character buttons are not rebuilt").toBeFocused();
 
+    // A turn that leaves the store meanwhile: nobody is listening to say so.
+    await student.evaluate(async () => {
+      const w = /** @type {any} */ (window);
+      const path = w.roomChatPath(w.sessionNum, w.myRoom);
+      const at = path.lastIndexOf("/");
+      const rooms = (await w.db.ref(path.slice(0, at)).once("value")).val();
+      const turns = rooms[path.slice(at + 1)];
+      await w.db.ref(path + "/" + Object.keys(turns).find((k) => turns[k].role === "user")).remove();
+    });
+    await expect(bubbles).toHaveCount(2);
     await openChat(student);
-    const refused = await listens();
-    await expect.poll(listens, { timeout: 15_000 }).toBeGreaterThan(refused);
+    await expect(bubbles, "once readable, the screen shows what is stored").toHaveCount(1, { timeout: 15_000 });
     await input.fill("Since when?");
     await tap(student.locator("#modA-chat-send"));
-    await expect(bubbles, "the replay adds no second copy").toHaveCount(4, { timeout: 15_000 });
+    await expect(bubbles, "the replay adds no second copy").toHaveCount(3, { timeout: 15_000 });
     await student.close();
   });
 });

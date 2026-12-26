@@ -3201,6 +3201,9 @@ function applyBranding() {
   // the university dropdown is the cohorts list - never hard-coded
   const sel = el("uni-input");
   if (sel && COHORTS.length) {
+    /* The form shows while the session's case is still loading: keep a
+       university already chosen. */
+    const chosen = sel.value;
     sel.innerHTML = "";
     const ph = document.createElement("option");
     ph.value = ""; ph.selected = true; ph.disabled = true;
@@ -3212,6 +3215,7 @@ function applyBranding() {
       o.textContent = c.label || c.id;
       sel.appendChild(o);
     });
+    if (COHORT_IDS.includes(chosen)) sel.value = chosen;
   }
 }
 
@@ -4261,6 +4265,16 @@ function testTextKey(key) {
   return sessionPurpose === "teaching" ? key + "-teaching" : key;
 }
 
+/* A card shows while the participant's own record is still being read, and its
+   buttons work only after that: off until then, so no press is lost. */
+function _buttonsOffUntilBound(...ids) {
+  ids.map(el).forEach(b => { if (b && !b.dataset.bound) b.disabled = true; });
+}
+function _markBound(btn) {
+  btn.dataset.bound = "1";
+  btn.disabled = false;
+}
+
 function _renderTestCard(which) {
   const cardId = which === "pre" ? "pretest-card" : "posttest-card";
   const startBtnId = which === "pre" ? "pretest-start-btn" : "posttest-start-btn";
@@ -4284,6 +4298,7 @@ function _renderTestCard(which) {
     introNode.dataset.i18n = introKey;
     introNode.textContent = _tFmt(introKey);
   }
+  _buttonsOffUntilBound(startBtnId, skipBtnId);
   card.classList.remove("hidden");
   const again = () => _renderTestCard(which);
   const blocked = why => {
@@ -4324,7 +4339,7 @@ function _renderTestCard(which) {
     // wire (idempotent — re-binding is fine because we replace listeners
     // by cloning); use a marker attribute so we only bind once per card.
     if (!startBtn.dataset.bound) {
-      startBtn.dataset.bound = "1";
+      _markBound(startBtn);
       startBtn.addEventListener("click", () => {
         _saveTestStart(which).then(ok => ok || blocked());
         startBtn.classList.add("hidden");
@@ -4334,7 +4349,7 @@ function _renderTestCard(which) {
       });
     }
     if (!skipBtn.dataset.bound) {
-      skipBtn.dataset.bound = "1";
+      _markBound(skipBtn);
       skipBtn.addEventListener("click", () => {
         _saveTestSkipped(which).then(ok => ok || blocked());
         startBtn.classList.remove("hidden");
@@ -4588,6 +4603,7 @@ function renderSurvey() {
   if (!myRoom) { card.classList.add("hidden"); return; }
   // Post-test gate dropped 2026-06-16 (PI request): the questionnaire now always
   // shows for students at wrap-up, independent of the post-test.
+  _buttonsOffUntilBound("survey-start-btn", "survey-skip-btn");
   card.classList.remove("hidden");
   const blocked = why => {
     ["survey-start-btn", "survey-skip-btn", "survey-body"].forEach(id => { const n = el(id); if (n) n.classList.add("hidden"); });
@@ -4619,7 +4635,7 @@ function renderSurvey() {
       skipBtn.classList.remove("hidden");
     }
     if (!startBtn.dataset.bound) {
-      startBtn.dataset.bound = "1";
+      _markBound(startBtn);
       startBtn.addEventListener("click", () => {
         _saveSurveyStart().then(ok => ok || blocked());
         startBtn.classList.add("hidden");
@@ -4628,7 +4644,7 @@ function renderSurvey() {
       });
     }
     if (!skipBtn.dataset.bound) {
-      skipBtn.dataset.bound = "1";
+      _markBound(skipBtn);
       skipBtn.addEventListener("click", () => {
         _saveSurveySkipped().then(ok => ok || blocked());
         startBtn.classList.remove("hidden");

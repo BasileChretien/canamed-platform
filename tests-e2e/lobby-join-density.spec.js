@@ -29,7 +29,7 @@ async function createSession(page) {
   return (await codeNode.textContent()).trim();
 }
 
-async function openParticipantLobby(context, code) {
+async function openParticipantLobby(context, code, beforeEnter = async (_tab) => {}) {
   const tab = await context.newPage();
   await tab.addInitScript(() => {
     try {
@@ -45,11 +45,34 @@ async function openParticipantLobby(context, code) {
     window.CANAMED_SUPERADMIN_KEY = "e2e-super-admin";
   });
   await tab.goto("/");
+  await beforeEnter(tab);
   await tab.locator("#splash-code").fill(code);
   await tab.locator("#splash-enter").click();
   await expect(tab.locator("#name-input")).toBeVisible({ timeout: 15_000 });
   return tab;
 }
+
+/* The form shows while the session's case is still loading, and the case's
+   arrival rebuilds the university menu. Found by the live rehearsals of
+   2026-12-26: a university chosen in between was forgotten. */
+test("a university chosen while the session is still loading is kept", async ({ page, context }) => {
+  const code = await createSession(page);
+  const tab = await openParticipantLobby(context, code, (t) => t.evaluate(() => {
+    const w = /** @type {any} */ (window), real = w.loadSessionScenario;
+    w.loadSessionScenario = (...a) => new Promise((r) => { w.__caseArrives = r; }).then(() => real(...a));
+  }));
+  const uni = tab.locator("#uni-input");
+  await uni.selectOption("Nagoya");
+  await tab.locator("#name-input").fill("Quick Student");
+  await expect(tab.locator("#lobby-mode"), "fixture: the lobby is not set up yet").not.toHaveText(/Single-device/);
+  await tab.evaluate(() => /** @type {any} */ (window).__caseArrives());
+  await expect(tab.locator("#lobby-mode"), "fixture: the lobby is set up").toHaveText(/Single-device/);
+  await expect(uni).toHaveValue("Nagoya");
+  await tab.locator("#consent-workshop").check();
+  await tab.locator("#join-btn").click();
+  await expect(tab.locator("#waiting")).toBeVisible({ timeout: 15_000 });
+  await tab.close();
+});
 
 test.describe("Lobby join density — collapsed legal walls, consent still first-paint", () => {
   test("privacy wall is collapsed by default; consent still renders on first paint", async ({ page, context }) => {
