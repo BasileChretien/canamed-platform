@@ -271,16 +271,16 @@ test("after half an hour, a tap where the dialog's buttons appear does not answe
 });
 
 /* Beatrix opens her own tab, is not the saved student, and joins. */
-async function secondStudent(context) {
+async function secondStudent(context, name = "Beatrix") {
   const tab = await newTab(context);
   await expect(asked(tab)).toBeVisible({ timeout: 15_000 });
   await no(tab);
   await expectBlankLobby(tab);
-  await joinAsBeatrix(tab);
+  await joinAs(tab, name);
   return tab;
 }
-async function joinAsBeatrix(tab) {
-  await tab.locator("#name-input").fill("Beatrix");
+async function joinAs(tab, name) {
+  await tab.locator("#name-input").fill(name);
   await tab.locator("#uni-input").selectOption("Nagoya");
   await tab.locator("#consent-workshop").check();
   await tab.locator("#join-btn").dispatchEvent("click");
@@ -345,6 +345,38 @@ for (const leaver of ["nobody", "the first", "the second"]) {
   });
 }
 
+test("two students of the same name: the first one's room does not take the second one's identifier", async ({ page, context }) => {
+  await join(page, "same-name");
+  const tab = await secondStudent(context, NAME);
+  await page.evaluate(() => /** @type {any} */ (window).saveResume("Room 1"));
+  expect(await tab.evaluate(() => localStorage.getItem("canamed_stable_id") === stableId)).toBe(true);
+});
+
+test("Join pressed with a box still empty, then a refresh: not asked", async ({ page }) => {
+  await seedSession(page, "too-early");
+  await enterCode(page, "too-early");
+  await page.locator("#name-input").fill(NAME);
+  await page.locator("#consent-workshop").check();
+  for (let i = 0; i < 2; i++) {
+    await page.locator("#join-btn").dispatchEvent("click");
+    await expect(page.locator("#lobby-hint")).not.toBeEmpty();
+    await page.reload();
+    await expect(page.locator("#name-input")).toHaveValue(NAME, { timeout: 15_000 });
+    await page.waitForTimeout(1000);
+    await expect(asked(page)).toHaveCount(0);
+    await page.locator("#consent-workshop").check();
+    await page.locator("#join-btn").dispatchEvent("click");   // and twice in one page
+  }
+});
+
+test("Leave removes the student's name, also after an account was signed out in another tab", async ({ page }) => {
+  await join(page, "signed-out");
+  await page.evaluate(() => localStorage.setItem("canamed_stable_id", "s0000000000000001"));   // resetStableId(), there
+  await page.locator("#waiting-leave").dispatchEvent("click");
+  await expect(page.locator("#splash")).toBeVisible({ timeout: 15_000 });
+  expect(await keysWithName(page)).toEqual([]);
+});
+
 test("two tabs opened before anyone joined: a refresh is not taken for the other student", async ({ page, context }) => {
   await seedSession(page, "both-open");
   await enterCode(page, "both-open");
@@ -355,7 +387,16 @@ test("two tabs opened before anyone joined: a refresh is not taken for the other
   await page.locator("#consent-workshop").check();
   await page.locator("#join-btn").dispatchEvent("click");
   await expect(page.locator("#waiting")).toBeVisible({ timeout: 15_000 });
-  await joinAsBeatrix(tab);
+  // The second one presses Join too early, and refreshes: not the first one.
+  await tab.locator("#name-input").fill("Beatrix");
+  await tab.locator("#consent-workshop").check();
+  await tab.locator("#join-btn").dispatchEvent("click");
+  await tab.reload();
+  await expect(asked(tab)).toBeVisible({ timeout: 15_000 });
+  await expect(tab.locator("#waiting")).toBeHidden();
+  await no(tab);
+  await expectBlankLobby(tab);
+  await joinAs(tab, "Beatrix");
   await page.reload();
   await expect(asked(page)).toBeVisible({ timeout: 15_000 });
   await expect(page.locator("#canamed-modal-message")).toContainText("Beatrix");

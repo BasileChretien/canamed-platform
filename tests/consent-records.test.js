@@ -165,7 +165,7 @@ function wireUpSaveSource() {
 
 /* Everything a page runs, as one program. */
 const PAGE_SOURCE =
-  ["storedVisitor", "thisVisitor", "othersStored", "saveResume", "autoResume", "_sessionPrefix", "oPath", "sPath", "withdrawalPath",
+  ["othersStored", "saveResume", "autoResume", "_sessionPrefix", "oPath", "sPath", "withdrawalPath",
     "consentBasePath", "withdrawResearchConsent"].map((n) => extractFn(SCRIPT, n)).join("\n") +
   "\nfunction joinParticipant() {\n" + joinSource() + "\njoins++;\n}\n";
 

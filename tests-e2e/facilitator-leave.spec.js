@@ -82,6 +82,17 @@ test("Leave on the dashboard: the next visitor finds neither the facilitator's n
     "the lobby of the same session, as the question says").toBe(code);
 });
 
+test("a refresh of a dashboard in use does not ask 'Is this you?'", async ({ page }) => {
+  await openDashboard(page);
+  // Also with a student's details of an earlier session left in the browser.
+  await page.evaluate(() => localStorage.setItem("canamed_resume", JSON.stringify({ sessionNum: "old-class", name: "Beatrix" })));
+  await page.locator("#admin-app").dispatchEvent("click");
+  await page.reload();
+  await expect(page.locator("#name-input")).toHaveValue(NAME, { timeout: 15_000 });
+  await page.waitForTimeout(1000);
+  await expect(page.locator("#canamed-modal[open]")).toHaveCount(0);
+});
+
 test("Leave works in a tab opened before the page had clearVisitorInput()", async ({ page }) => {
   // script-admin.js is loaded on demand: a tab still on an older script.js gets the new one.
   page.on("dialog", (d) => { d.accept().catch(() => {}); });

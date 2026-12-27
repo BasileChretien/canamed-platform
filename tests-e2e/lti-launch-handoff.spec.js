@@ -230,6 +230,24 @@ test.describe("LTI launch hand-off", () => {
     expect((await joinState(page)).leaked).toEqual([]);
   });
 
+  test("a link to a session that has ended, another code typed, and No: that session's empty form", async ({ page }) => {
+    const code = await createSession(page, "LTI outdated link");
+    await page.evaluate(() => Promise.all(["created", "closed"].map((k) =>
+      db.ref("sessions/old-link/" + k).set({ at: Date.now(), by: "E2E" }))));
+    await seedIdentity(page, code, "A");
+    await page.evaluate(() => sessionStorage.clear());
+    await page.goto("/?s=old-link#lti=" + ticket("old-link", { name: "B" }));
+    await expect(page.locator("#splash-hint")).toContainText("ended", { timeout: 15_000 });
+    await page.locator("#splash-code").fill(code);
+    await page.locator("#splash-enter").dispatchEvent("click");
+    await expect(page.locator("#canamed-modal[open]")).toBeVisible({ timeout: 15_000 });
+    await page.locator("#canamed-modal-cancel").dispatchEvent("click");
+    await expect(page.locator("#canamed-modal[open]")).toHaveCount(0);
+    await expect(page.locator("#name-input")).toBeVisible({ timeout: 15_000 });
+    await expect(page.locator("#name-input")).toHaveValue("", { timeout: 15_000 });
+    await expect(page.locator("#splash")).toBeHidden();
+  });
+
   test("a code typed without its dash keeps the hand-off", async ({ page }) => {
     // The gateway passes the code on as the teacher typed it in the LMS; the
     // splash enters "ABCDEF" as "abc-def". Name and grant must follow.

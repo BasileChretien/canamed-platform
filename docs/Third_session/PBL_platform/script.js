@@ -65,6 +65,7 @@ function applyLtiHandoff(code) {
   const h = _ltiHandoff;
   _ltiHandoff = null;
   _ltiPendingGrant = null;
+  if (h && h.code !== ltiCanonCode(code)) _ltiFragment = "";   // for another session
   if (!h || h.code !== ltiCanonCode(code)) return false;
   ltiUi("arrival", h);
   if (h.grant) _ltiPendingGrant = { code: sanitizeCode(code), grant: h.grant };
@@ -2289,21 +2290,20 @@ try { localStorage.removeItem("canamed_client"); } catch (e) {}
 const RESUME_KEY = "canamed_resume";
 let resumeData = null;
 try { resumeData = sanitizeResume(JSON.parse(localStorage.getItem(RESUME_KEY))); } catch (e) {}
-/* Whose details are stored: the last student's who joined in this browser, in
-   whichever tab. "" when nobody's are. */
-function storedVisitor() {
+/* What is stored is the last student's who joined in this browser, in whichever
+   tab. True when that is not this tab's: by name, and `byId` for two of the same
+   name (not to erase: signing out elsewhere changes the id, not the student). */
+function othersStored(byId) {
   try {
     const r = JSON.parse(localStorage.getItem(RESUME_KEY));
-    return r && r.name ? localStorage.getItem(STABLE_ID_KEY) + " " + r.name : "";
-  } catch (e) { return ""; }
+    return !!r && (r.name !== myName || (byId && localStorage.getItem(STABLE_ID_KEY) !== stableId));
+  } catch (e) { return false; }
 }
-function thisVisitor() { return stableId + " " + (myName || ""); }
-function othersStored() { return ![thisVisitor(), ""].includes(storedVisitor()); }
 /* On joining, and again on entering a room: by then someone else may have joined
    in another tab, and what is stored stays theirs. Name and stableId go with the
    record, or it could be read as another student's. */
 function saveResume(room, joining) {
-  if (!joining && othersStored()) return;
+  if (!joining && othersStored(true)) return;
   try {
     localStorage.setItem("canamed_name", myName);
     localStorage.setItem(STABLE_ID_KEY, stableId);
@@ -3461,7 +3461,7 @@ function readName(hintId) {
   // localStorage can throw on Safari private mode + quota-exceeded; never
   // let a persistence failure break the join flow.
   try { localStorage.setItem("canamed_name", n); } catch (e) {}
-  stampVisitor();
+  stampVisitor(n);
   return n;
 }
 function readSession(hintId) {
@@ -3850,7 +3850,6 @@ function _joinParticipantWireUp() {
   // phone would eject the student from their room. (The cancel() above clears
   // a removal armed by an older build.)
   saveResume(resumeRoom, true);
-  stampVisitor();
 
   refRoomCount.on("value", snap => {
     roomCount = snap.val() || 4;
@@ -10399,15 +10398,20 @@ function unknownVisitor() {
   try { sessionStorage.removeItem("canamed_tab_seen"); } catch (e) {}
 }
 if (_reopened) unknownVisitor();
-/* And who it was: another tab's student may have replaced this one's details. */
-let _visitorWas = storedVisitor() || thisVisitor();
+let _visitorWas = "";        // and who that was: stableId and name
 try {
   const [, at, who] = /^(\d+) (.*)/.exec(sessionStorage.getItem("canamed_tab_seen"));
-  if (who === _visitorWas) _visitorSeen = +at;
+  _visitorSeen = +at;
+  _visitorWas = who;
 } catch (e) { /* none, or blocked */ }
-function visitorKnown() { return Date.now() - _visitorSeen < VISITOR_IDLE_MS; }
-function stampVisitor(who) {
-  who = who || thisVisitor();
+/* `name`: whom the page is about to rejoin. Another tab's student may have
+   replaced this one's details. */
+function visitorKnown(name) {
+  if (name && _visitorWas !== stableId + " " + name) return false;
+  return Date.now() - _visitorSeen < VISITOR_IDLE_MS;
+}
+function stampVisitor(name) {
+  const who = stableId + " " + name;
   const now = Date.now();   // this tab's own clock
   if (Math.abs(now - _visitorSeen) < 30000 && who === _visitorWas) return;
   _visitorSeen = now;
@@ -10424,7 +10428,7 @@ function askVisitor(name) {
     lang: keys.map(k => k && CanamedI18n.langOf(k)), mustAnswer: true
   }).then(yes => {
     _visitorAsked = false;
-    if (yes) stampVisitor(!joined && storedVisitor());
+    if (yes) stampVisitor(name);
     return yes;
   });
 }
@@ -10438,7 +10442,7 @@ function checkVisitor(e) {
   const stop = () => { e.preventDefault(); e.stopImmediatePropagation(); };
   if (_visitorAsked && e && e.repeat) stop();   // that key, still held down
   if (!joined || _visitorAsked) return;
-  if (role !== "participant" || visitorKnown()) { if (e) stampVisitor(); return; }
+  if (role !== "participant" || visitorKnown()) { if (e) stampVisitor(myName); return; }
   if (e) {
     if (e.type === "pointerdown") return;
     stop();
@@ -10833,10 +10837,10 @@ function renderFacilitatorPresenceBanner() {
 }
 
 function autoResume(confirmFirst) {
-  if (!confirmFirst && !visitorKnown()) {
+  if (!confirmFirst) {
     let who = resumeData && resumeData.sessionNum === sessionNum && resumeData.name;
     try { who = who || localStorage.getItem("canamed_name"); } catch (e) {}
-    if (who) {
+    if (who && !visitorKnown(who)) {
       askVisitor(who).then(yes => {
         if (yes) return autoResume();
         forgetVisitor();   // back to this session's lobby, with an empty form

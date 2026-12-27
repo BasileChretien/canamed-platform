@@ -330,7 +330,6 @@
       "lobby.superadmin.bad-recovery": "That recovery code doesn’t match this session. Check the code you saved when the session was created.",
       "lobby.superadmin.db-error": "Could not reach the session database.",
       "lobby.save-pass-btn": "Save password & open dashboard",
-      // join-form validation messages (shown in the lobby hint line)
 
       // lobby — privacy / data-use notice (GDPR Art. 13/14 information notice).
       // Keys carry small inline <strong> / <em> tags via data-i18n-html so that

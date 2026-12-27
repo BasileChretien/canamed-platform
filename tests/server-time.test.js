@@ -304,7 +304,7 @@ const DEVICE_CLOCK_ALLOWED = {
   "script.js": [
     { has: "firebase.database.ServerValue.TIMESTAMP) || Date.now();", n: 1,
       why: "the fallback of the password reset's placeholder (R3-D1), reached only without the SDK" },
-    { has: "function visitorKnown() { return Date.now() - _visitorSeen < VISITOR_IDLE_MS; }", n: 1,
+    { has: "return Date.now() - _visitorSeen < VISITOR_IDLE_MS;", n: 1,
       why: "is this you?: how long this tab has been idle, by its own clock" },
     { has: "const now = Date.now();   // this tab's own clock", n: 1,
       why: "stampVisitor(): the same, kept in this tab's sessionStorage" },
