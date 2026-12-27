@@ -1016,6 +1016,11 @@ const TTI_LIMIT_MS = onCI ? 6000 : 3000;
 //     still unsaved, and a refusal that a later landed write overtook
 //     ignored: 157.21 -> 157.30 KB (+0.09 KB, script.js). Round 3: a landed
 //     write clears only its own session's notice: 157.31 KB. MARGIN ~1.69 KB.
+//   2026-12-27: CAP UNCHANGED (159). "Is this you?" on a shared computer, one
+//     cleanup for every way out, the 8 s notice of the test cards (shell v224).
+//     Measured as deployed, v223 -> v224: 158.19 -> 159.16 KB, over the cap;
+//     the texts and styles of the end poll and the observer button (both removed
+//     2026-06) and two functions nothing called went: 158.63 KB. MARGIN ~0.37 KB.
 const FIRST_PARTY_BYTES_LIMIT_KB = 159;
 
 test.describe("Perf budget — splash", () => {

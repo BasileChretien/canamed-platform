@@ -990,6 +990,8 @@ async function boot(stored) {
       emptyRoomOfAnotherSession() {},
       /* What Firefox put back in the join form: account-dialog-state.spec, E. */
       clearJoinForm() {},
+      /* Whose tab is this: is-this-you.spec. */
+      initVisitorCheck() {},
       tryConsumeDeepLink() {}, paintSavedSessionBanner() {}, paintMySessionsLink() {},
       loadLastWorkshop: () => null,
       initObserverChecklist() {}, wireReferenceToolbars() {}, wireBackToTop() {}

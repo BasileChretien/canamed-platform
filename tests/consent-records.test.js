@@ -238,6 +238,9 @@ function openPage(storage, o) {
     /* Set by setSessionPurpose() before the lobby is wired, on every way in. */
     sessionPurpose: o.purpose,
     RESUME_KEY: "canamed_resume",
+    /* The same person throughout. Asking when that is not sure, and what a "No"
+       erases, is tests-e2e/is-this-you.spec.js's. */
+    visitorKnown: () => true,
     /* As a freshly loaded page has them: in no session, nobody joined. */
     sessionNum: "", myName: null, myUniversity: null, myYear: null, myEnglish: null,
     myConsent: null, myRoom: null, resumeData: null,

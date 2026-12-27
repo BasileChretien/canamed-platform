@@ -201,9 +201,14 @@ test.describe("LTI launch hand-off", () => {
   test("without a grant, the saved identity still resumes on its own", async ({ page }) => {
     // The control for the test above: same device state, a ticket but no
     // grant. Nothing is at stake for the LMS, so the reload-survival path
-    // (autoResume) is left exactly as it was.
+    // (autoResume) is left exactly as it was - in the tab A is using. In any
+    // other the page asks first whether this is A: is-this-you.spec.js.
     const code = await createSession(page, "LTI resume control");
     await seedIdentity(page, code, "A");
+    await page.evaluate((c) => {
+      sessionStorage.setItem("canamed_tab_session", c);
+      sessionStorage.setItem("canamed_tab_seen", String(Date.now()));
+    }, norm(code));
     await page.goto("/?s=" + encodeURIComponent(code) + "#lti=" + ticket(code, { name: "B" }));
     await expect(page.locator("#waiting")).toBeVisible({ timeout: 15_000 });
     await expect(page.locator("#waiting-name")).toHaveText("A");

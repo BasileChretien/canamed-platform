@@ -86,7 +86,7 @@ test("Leave works in a tab opened before the page had clearVisitorInput()", asyn
   // script-admin.js is loaded on demand: a tab still on an older script.js gets the new one.
   page.on("dialog", (d) => { d.accept().catch(() => {}); });
   await openDashboard(page);
-  await page.evaluate(() => { /** @type {any} */ (window).clearVisitorInput = undefined; });
+  await page.evaluate(() => { for (const f of ["clearVisitorInput", "forgetVisitor", "reloadSignedOut"]) /** @type {any} */ (window)[f] = undefined; });
   await page.locator("#admin-leave-btn").click();
   await expect(page.locator("#admin-app")).toBeHidden({ timeout: 15_000 });
   await expect(page.locator("#name-input")).toBeVisible({ timeout: 15_000 });
@@ -103,4 +103,30 @@ test("Leave on the dashboard, answered No, changes nothing", async ({ page }) =>
   await expect(page.locator("#admin-app")).toBeVisible();
   expect((await leftovers(page)).length).toBe(n);
   expect(await keysWithName(page)).toContain("canamed_name");
+});
+
+test("Leave on the dashboard: nor by way of a participant's join, or an account, of the facilitator's own", async ({ page }) => {
+  const said = [];
+  page.on("dialog", (d) => { said.push(d.message()); d.accept().catch(() => {}); });
+  const code = await openDashboard(page);
+  await page.evaluate(({ c, n }) => {
+    // They had joined their own session as a participant, to try it.
+    localStorage.setItem("canamed_resume", JSON.stringify({ sessionNum: c, name: n, university: "Caen",
+      consent: { workshop: true, research: false, version: CONSENT_NOTICE_VERSION, at: Date.now() } }));
+    auth = { currentUser: null, signInAnonymously: () => new Promise(() => {}),
+      signOut() { sessionStorage.setItem("e2e_out", "1"); return Promise.resolve(); } };
+    currentUser = auth.currentUser = { uid: "u_z", email: "z@example.test", isAnonymous: false };
+    currentProfile = { name: "Zebulon Profile" };
+  }, { c: code, n: NAME });
+
+  await page.locator("#admin-leave-btn").click();
+
+  await expect(page.locator("#admin-app")).toBeHidden({ timeout: 15_000 });
+  await expect(page.locator("#name-input")).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator("#name-input")).toHaveValue("");
+  await expect(page.locator("#waiting"), "the next visitor is not joined as the facilitator").toBeHidden();
+  expect(await keysWithName(page)).toEqual([]);
+  expect(said.length).toBe(2);
+  expect(said[1]).toContain("Zebulon Profile");
+  expect(await page.evaluate(() => sessionStorage.getItem("e2e_out")), "signed out, as answered").toBe("1");
 });

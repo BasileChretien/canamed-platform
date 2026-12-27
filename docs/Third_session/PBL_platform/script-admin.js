@@ -192,14 +192,16 @@ function enterAdminApp() {
   el("admin-leave-btn").addEventListener("click", () => {
     if (!confirm("Leave the admin dashboard? You will return to the lobby.")) return;
     // Back to this session's lobby, where the next person here may join.
-    // typeof: a tab opened before v222 has no such function, and must still leave.
-    if (typeof clearVisitorInput === "function") clearVisitorInput();
+    // typeof: a tab opened before v224 (v222) has no such functions, and must still leave.
+    if (typeof forgetVisitor === "function") forgetVisitor();
+    else if (typeof clearVisitorInput === "function") clearVisitorInput();
     try {
-      localStorage.removeItem("canamed_name");
+      // Theirs as a participant too, if they tried their own session.
+      ["canamed_name", "canamed_resume"].forEach(k => localStorage.removeItem(k));
       const last = loadLastWorkshop();   // before v223 it held the name too
       if (last) localStorage.setItem(LAST_WORKSHOP_KEY, JSON.stringify({ ...last, facilitatorName: undefined }));
     } catch (e) { /* blocked: nothing stored */ }
-    location.reload();
+    if (typeof reloadSignedOut === "function") reloadSignedOut(); else location.reload();
   });
   // Download archive (CSV / JSON) — replaces the old plain-text "Download all
   // group answers" button + its Markdown variant (2026-06-25, user request).

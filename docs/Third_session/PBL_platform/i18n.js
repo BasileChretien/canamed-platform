@@ -76,6 +76,11 @@
       "splash.saved-session-in": "in session",
       "splash.saved-session-clear": "Not you? Disconnect & start fresh →",
       "lobby.switch-session": "← Use a different session",
+      "lobby.visitor-title": "Is this you?",
+      "lobby.visitor-message": "This browser was last used by {name}. If that is not you, choose No: their details will be removed from this computer.",
+      "lobby.visitor-yes": "Yes, it's me",
+      "lobby.visitor-no": "No, I'm someone else",
+      "lobby.visitor-sign-out": "You are still signed in as {name}. Sign out too? On a shared computer, choose OK.",
       "lobby.admin-default-name": "Facilitator",
       "lobby.admin-name-defaulted": "Joining as the default name — edit the name field above to put your own name on the audit trail.",
       "lobby.admin-name-prompt": "Type your name above first, then your admin password here.",
@@ -84,17 +89,6 @@
       "modA.bullet-progress.differ": "Differentials",
       "modA.bullet-progress.disagree": "Disagreements",
       "modA.bullet-progress.takehome": "Take-home",
-      "room.observer-btn": "I'm just observing",
-      "room.observer-btn-title": "Move into the observer role — you can still see everything but no one will ask you to commit.",
-      "room.observer-rejoin": "Rejoin actively",
-      "endpoll.title": "Quick reflection — 30 seconds",
-      "endpoll.intro": "Two questions before you close the tab. Optional but valuable — your facilitators read every answer to shape the next session.",
-      "endpoll.hardest-label": "What was the hardest moment today?",
-      "endpoll.hardest-placeholder": "A short sentence is enough.",
-      "endpoll.feeling-label": "One word that describes how you felt:",
-      "endpoll.feeling-placeholder": "e.g. focused / unsure / surprised / proud",
-      "endpoll.submit": "Send my reflection",
-      "endpoll.thanks": "Thank you — your reflection is in.",
       "answer.counter.placeholder": "Why do you see it differently?",
       "answer.counter.aria": "Counter-bullet to teammate's answer",
       "answer.counter.send": "Send counter-point",
@@ -1009,7 +1003,7 @@
   // v10s cover DISJOINT locale changes: a browser holding main's v10 would
   // never refetch and would miss the picker's strings entirely. The union
   // therefore needs a number neither side has used.
-  const LOCALE_VERSION = "v39";  // chat: connecting, unreadable
+  const LOCALE_VERSION = "v40";  // lobby.visitor-*: is this you?
   const _localeLoads = {}; // lang -> Promise<table>; de-dupes concurrent loads
 
   function dispatchLangChange(lang) {
