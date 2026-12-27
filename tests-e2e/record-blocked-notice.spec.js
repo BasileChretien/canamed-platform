@@ -554,3 +554,67 @@ test("entering the room while the new write is unanswered: the notice is already
   await expect.poll(async () => ((await localTree(tab)).rec || {}).research, { timeout: 10_000 }).toBe(true);
   await expect(anyConsentNotice(tab)).toHaveCount(0);
 });
+
+/* Without a connection the read never settles: Start and Skip stayed grey and
+   nothing said why (issue #542). */
+for (const [card, render] of [["pretest", "renderPreTest"], ["posttest", "renderPostTest"], ["survey", "renderSurvey"]]) {
+  test(card + ": no answer after about 8 s is said, and a late one still counts", async ({ page }) => {
+    await inRoom(page);
+    await page.evaluate(({ bank, fn }) => {
+      const w = /** @type {any} */ (window);
+      w.POSTTEST = bank;
+      w.ensureOwnMapping = () => new Promise((r) => { w.__recordRead = () => r("ok"); });
+      w[fn]();
+    }, { bank: BANK, fn: render });
+    expect(await notice(page, card + "-card"), "not at once").toBeNull();
+    await expect.poll(() => notice(page, card + "-card"), { timeout: 12_000 }).not.toBeNull();
+    const n = await notice(page, card + "-card");
+    expect(n.text).toMatch(/check your connection/i);
+    expect(n.button).toMatch(/try again/i);
+    expect(await hidden(page, card + "-start-btn")).toBe(true);
+
+    await page.evaluate(() => /** @type {any} */ (window).__recordRead());
+    await expect.poll(() => notice(page, card + "-card")).toBeNull();
+    await expect.poll(() => hidden(page, card + "-start-btn")).toBe(false);
+    expect(await page.evaluate((id) => /** @type {any} */ (document.getElementById(id)).disabled, card + "-start-btn")).toBe(false);
+  });
+}
+
+test("pretest: a card already in use gets no such notice", async ({ page }) => {
+  await inRoom(page);
+  await page.evaluate(() => {
+    const w = /** @type {any} */ (window);
+    w.ensureOwnMapping = () => Promise.resolve("ok");
+    w.renderPreTest();
+  });
+  await expect.poll(() => page.evaluate(() => /** @type {any} */ (document.getElementById("pretest-start-btn")).disabled)).toBe(false);
+  await page.evaluate(() => {
+    const w = /** @type {any} */ (window);
+    document.getElementById("pretest-start-btn").click();
+    w.ensureOwnMapping = () => new Promise(() => {});
+    w.renderPreTest();   // the card is drawn again, offline, mid-test
+  });
+  await page.waitForTimeout(9_000);
+  expect(await notice(page, "pretest-card")).toBeNull();
+  expect(await hidden(page, "pretest-body"), "the questions stay").toBe(false);
+});
+
+for (const [card, render, load] of [["pretest", "renderPreTest", "_loadTestStatus"], ["survey", "renderSurvey", "_loadSurveyStatus"]]) {
+  test(card + ": a card already completed gets no such notice either", async ({ page }) => {
+    await inRoom(page);
+    await page.evaluate(({ fn, read }) => {
+      const w = /** @type {any} */ (window);
+      w.ensureOwnMapping = () => Promise.resolve("ok");
+      w[read] = () => Promise.resolve({ completedAt: 1 });
+      w[fn]();
+    }, { fn: render, read: load });
+    await expect.poll(() => hidden(page, card + "-start-btn")).toBe(true);
+    await page.evaluate((fn) => {
+      const w = /** @type {any} */ (window);
+      w.ensureOwnMapping = () => new Promise(() => {});
+      w[fn]();   // drawn again, offline
+    }, render);
+    await page.waitForTimeout(9_000);
+    expect(await notice(page, card + "-card")).toBeNull();
+  });
+}

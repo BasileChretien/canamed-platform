@@ -886,6 +886,7 @@
     var destroyed = false, relistenTimer = null, listenTries = 0;
     var readable = false;
     var held = null;   // { id, slot }: who the waiting question is for
+    var pending = false;   // a question is out, and the box locked until it settles
     function _onChatRefused(err) {
       if (destroyed) return;
       readable = false;
@@ -1324,13 +1325,17 @@
       _setStatus(statusEl, _thinkingFor(askedId), "pending");
       transcriptEl.setAttribute("aria-busy", "true");
 
+      pending = true;
+
       var askedFamilies = _familiesNow();   // what submit() scores against — see _familiesNow
       var turn = bridge.submit(text);
       // AFTER submit(): it persists the question synchronously, so the
       // question's bubble is already in the thread and the dots go below it.
       _startWaiting(askedId);
+      // destroyed: the panel is another run's by now (the bridge saves the reply).
       turn.then(function (res) {
         _stopWaiting();
+        if (destroyed) return;
         if (res && res.fallback) {
           _fallbackStreak += 1;
           var msg = _t("modA.chat.fallbackNotice",
@@ -1353,12 +1358,15 @@
         _showScoreFeedback(res, activeSlotId === askedSlot ? _threadEl((res && res.character) || askedId) : null, askedFamilies);
       }).catch(function (err) {
         _stopWaiting();
+        if (destroyed) return;
         _setStatus(statusEl, _t("modA.chat.error",
           "Something went wrong — try a different question."), "error");
         if (typeof window.toast === "function") {
           window.toast(_t("modA.chat.error", "Chat error"), String(err && err.message || err));
         }
       }).then(function () {
+        if (destroyed) return;
+        pending = false;
         transcriptEl.setAttribute("aria-busy", "false");
         /* The session may have closed while the turn was out. Whatever the
            settle path above just wrote, a closed chat stays locked and keeps
@@ -1394,6 +1402,14 @@
       // The panel is reused: leave neither its input locked nor "could not be
       // loaded" over a conversation that then loads.
       _releaseQuestion();
+      if (pending) {
+        transcriptEl.setAttribute("aria-busy", "false");
+        if (!window.CANAMED_SESSION_CLOSED) {
+          inputEl.disabled = false;
+          sendEl.disabled = false;
+          _setStatus(statusEl, "", "");
+        }
+      }
       if (listenTries >= LISTEN_TRIES && !window.CANAMED_SESSION_CLOSED) _setStatus(statusEl, "", "");
       Object.keys(awardedSubs).forEach(function (k) {
         try { awardedSubs[k].ref.off("value", awardedSubs[k].handler); } catch (_) {}
