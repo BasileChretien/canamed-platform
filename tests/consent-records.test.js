@@ -159,13 +159,13 @@ function wireUpSaveSource() {
   const wire = extractFn(SCRIPT, "_joinParticipantWireUp");
   const room = wire.match(/const resumeRoom = [^;]+;/);
   assert.ok(room, "_joinParticipantWireUp() no longer derives resumeRoom");
-  assert.match(wire, /saveResume\(resumeRoom\);/);
-  return "{ " + room[0] + " saveResume(resumeRoom); }";
+  assert.match(wire, /saveResume\(resumeRoom, true\);/);
+  return "{ " + room[0] + " saveResume(resumeRoom, true); }";
 }
 
 /* Everything a page runs, as one program. */
 const PAGE_SOURCE =
-  ["saveResume", "autoResume", "_sessionPrefix", "oPath", "sPath", "withdrawalPath",
+  ["storedVisitor", "thisVisitor", "othersStored", "saveResume", "autoResume", "_sessionPrefix", "oPath", "sPath", "withdrawalPath",
     "consentBasePath", "withdrawResearchConsent"].map((n) => extractFn(SCRIPT, n)).join("\n") +
   "\nfunction joinParticipant() {\n" + joinSource() + "\njoins++;\n}\n";
 
@@ -237,7 +237,7 @@ function openPage(storage, o) {
     TEACHING_NOTICE_VERSION: o.teachNotice,
     /* Set by setSessionPurpose() before the lobby is wired, on every way in. */
     sessionPurpose: o.purpose,
-    RESUME_KEY: "canamed_resume",
+    RESUME_KEY: "canamed_resume", STABLE_ID_KEY: "canamed_stable_id", stableId: "s0ffee0000000001",
     /* The same person throughout. Asking when that is not sure, and what a "No"
        erases, is tests-e2e/is-this-you.spec.js's. */
     visitorKnown: () => true,

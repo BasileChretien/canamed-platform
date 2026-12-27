@@ -1020,7 +1020,9 @@ const TTI_LIMIT_MS = onCI ? 6000 : 3000;
 //     cleanup for every way out, the 8 s notice of the test cards (shell v224).
 //     Measured as deployed, v223 -> v224: 158.19 -> 159.16 KB, over the cap;
 //     the texts and styles of the end poll and the observer button (both removed
-//     2026-06) and two functions nothing called went: 158.79 KB. MARGIN ~0.21 KB.
+//     2026-06) and two functions nothing called went: 158.79 KB. Review round 2:
+//     each tab keeps to its own student, a few texts nothing shows went: 158.82 KB.
+//     MARGIN ~0.18 KB.
 const FIRST_PARTY_BYTES_LIMIT_KB = 159;
 
 test.describe("Perf budget — splash", () => {

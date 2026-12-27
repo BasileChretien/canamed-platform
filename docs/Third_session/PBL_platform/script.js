@@ -35,7 +35,7 @@ let _ltiFragment = "";         // put back if "Is this you?" ends in a reload
       const code = sanitizeCode(new URLSearchParams(window.location.search).get("s"));
       read = readLtiHandoff(fragment, code);
       if (code) _ltiHandoff = Object.assign(read, { code: ltiCanonCode(code) });
-      _ltiFragment = fragment;
+      _ltiFragment = window.location.search + fragment;   // with ?s=, which an entered link loses
     } catch (e) { _ltiHandoff = null; }
     window.history.replaceState(window.history.state, document.title,
       window.location.pathname + window.location.search);
@@ -1315,7 +1315,6 @@ function tFallback(key, en) {
   }
   return en;
 }
-const ENG_RANK = { A2: 0, B1: 1, B2: 2, C1: 3, C2: 4 };
 /* ===================== SCORING ===================== */
 /* Points reward good clinical reasoning, the ORDER decisions are taken, the
  * CHOICES made, and the KEY IDEAS the team writes in its answers - never speed.
@@ -2290,8 +2289,24 @@ try { localStorage.removeItem("canamed_client"); } catch (e) {}
 const RESUME_KEY = "canamed_resume";
 let resumeData = null;
 try { resumeData = sanitizeResume(JSON.parse(localStorage.getItem(RESUME_KEY))); } catch (e) {}
-function saveResume(room) {
+/* Whose details are stored: the last student's who joined in this browser, in
+   whichever tab. "" when nobody's are. */
+function storedVisitor() {
   try {
+    const r = JSON.parse(localStorage.getItem(RESUME_KEY));
+    return r && r.name ? localStorage.getItem(STABLE_ID_KEY) + " " + r.name : "";
+  } catch (e) { return ""; }
+}
+function thisVisitor() { return stableId + " " + (myName || ""); }
+function othersStored() { return ![thisVisitor(), ""].includes(storedVisitor()); }
+/* On joining, and again on entering a room: by then someone else may have joined
+   in another tab, and what is stored stays theirs. Name and stableId go with the
+   record, or it could be read as another student's. */
+function saveResume(room, joining) {
+  if (!joining && othersStored()) return;
+  try {
+    localStorage.setItem("canamed_name", myName);
+    localStorage.setItem(STABLE_ID_KEY, stableId);
     localStorage.setItem(RESUME_KEY, JSON.stringify({
       sessionNum: sessionNum, name: myName, university: myUniversity,
       year: myYear, english: myEnglish, room: room || null,
@@ -3834,7 +3849,8 @@ function _joinParticipantWireUp() {
   // Membership is persistent: no onDisconnect().remove() here, or locking a
   // phone would eject the student from their room. (The cancel() above clears
   // a removal armed by an older build.)
-  saveResume(resumeRoom);
+  saveResume(resumeRoom, true);
+  stampVisitor();
 
   refRoomCount.on("value", snap => {
     roomCount = snap.val() || 4;
@@ -10351,9 +10367,7 @@ function emptyRoomOfAnotherSession(code) {
 function forgetVisitor(codeToo) {
   clearVisitorInput();
   _visitorAsked = true;   // the page is going: ask nothing more
-  let r = null;
-  try { r = JSON.parse(localStorage.getItem(RESUME_KEY)); } catch (e) {}
-  if (!(joined && role === "participant" && r && r.name !== myName)) try {
+  if (!(joined && role === "participant" && othersStored())) try {
     [RESUME_KEY, "canamed_name", STABLE_ID_KEY].concat(codeToo ? "canamed_session" : [])
       .forEach(k => localStorage.removeItem(k));
   } catch (e) { /* blocked: nothing stored */ }
@@ -10385,17 +10399,20 @@ function unknownVisitor() {
   try { sessionStorage.removeItem("canamed_tab_seen"); } catch (e) {}
 }
 if (_reopened) unknownVisitor();
-/* With whose stableId: another tab's visitor may have replaced this one's name. */
+/* And who it was: another tab's student may have replaced this one's details. */
+let _visitorWas = storedVisitor() || thisVisitor();
 try {
-  const [at, id] = sessionStorage.getItem("canamed_tab_seen").split(" ");
-  if (id === stableId) _visitorSeen = +at;
+  const [, at, who] = /^(\d+) (.*)/.exec(sessionStorage.getItem("canamed_tab_seen"));
+  if (who === _visitorWas) _visitorSeen = +at;
 } catch (e) { /* none, or blocked */ }
 function visitorKnown() { return Date.now() - _visitorSeen < VISITOR_IDLE_MS; }
-function stampVisitor() {
+function stampVisitor(who) {
+  who = who || thisVisitor();
   const now = Date.now();   // this tab's own clock
-  if (Math.abs(now - _visitorSeen) < 30000) return;
+  if (Math.abs(now - _visitorSeen) < 30000 && who === _visitorWas) return;
   _visitorSeen = now;
-  try { sessionStorage.setItem("canamed_tab_seen", now + " " + stableId); } catch (e) {}
+  _visitorWas = who;
+  try { sessionStorage.setItem("canamed_tab_seen", now + " " + who); } catch (e) {}
 }
 /* Resolves true for "yes, it's me". Its strings follow the visitor's language. */
 function askVisitor(name) {
@@ -10407,7 +10424,7 @@ function askVisitor(name) {
     lang: keys.map(k => k && CanamedI18n.langOf(k)), mustAnswer: true
   }).then(yes => {
     _visitorAsked = false;
-    if (yes) stampVisitor();
+    if (yes) stampVisitor(!joined && storedVisitor());
     return yes;
   });
 }
@@ -10418,12 +10435,13 @@ function askVisitor(name) {
    to press "No". A tap raises it once the finger is up, or it could land on a
    button of the dialog. */
 function checkVisitor(e) {
+  const stop = () => { e.preventDefault(); e.stopImmediatePropagation(); };
+  if (_visitorAsked && e && e.repeat) stop();   // that key, still held down
   if (!joined || _visitorAsked) return;
   if (role !== "participant" || visitorKnown()) { if (e) stampVisitor(); return; }
   if (e) {
     if (e.type === "pointerdown") return;
-    e.preventDefault();
-    e.stopImmediatePropagation();
+    stop();
   }
   askVisitor(myName).then(yes => { if (!yes) leaveAndReload(); });
 }

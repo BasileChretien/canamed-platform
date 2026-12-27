@@ -240,8 +240,12 @@ for (const key of ["Enter", "Space"]) {
     });
     await wait31Minutes(page);
     await page.locator("#e2e-btn").focus();
-    await page.keyboard.press(key, { delay: 80 });
+    await page.keyboard.down(key);
     await expect(asked(page)).toBeVisible();
+    await page.waitForTimeout(500);
+    // Held, it repeats: into the dialog, whose OK has the focus by then.
+    for (let i = 0; i < 3; i++) await page.keyboard.down(key);
+    await page.keyboard.up(key);
     await page.waitForTimeout(500);
     await expect(asked(page), "still to be answered").toBeVisible();
     await expect(page.locator("#e2e-btn")).toHaveText("Send");
@@ -272,13 +276,18 @@ async function secondStudent(context) {
   await expect(asked(tab)).toBeVisible({ timeout: 15_000 });
   await no(tab);
   await expectBlankLobby(tab);
+  await joinAsBeatrix(tab);
+  return tab;
+}
+async function joinAsBeatrix(tab) {
   await tab.locator("#name-input").fill("Beatrix");
   await tab.locator("#uni-input").selectOption("Nagoya");
   await tab.locator("#consent-workshop").check();
   await tab.locator("#join-btn").dispatchEvent("click");
   await expect(tab.locator("#waiting")).toBeVisible({ timeout: 15_000 });
-  return tab;
 }
+const storedName = (page) => page.evaluate(() => [JSON.parse(localStorage.getItem("canamed_resume") || "{}").name || null,
+  localStorage.getItem("canamed_name")]);
 
 test("two tabs, two students: each is taken for themself only", async ({ page, context }) => {
   await join(page, "two-tabs");
@@ -306,6 +315,65 @@ test("a refresh does not rejoin as the student who joined in another tab since",
   await expect(asked(page)).toBeVisible({ timeout: 15_000 });
   await expect(page.locator("#canamed-modal-message")).toContainText("Beatrix");
   await expect(page.locator("#waiting")).toBeHidden();
+});
+
+/* The facilitator starts, and the first student's tab enters its room last:
+   entering saves the student again (enterRoom). */
+for (const leaver of ["nobody", "the first", "the second"]) {
+  test("two students, the first one's tab enters its room last; then " + leaver + " leaves", async ({ page, context }) => {
+    await join(page, "rooms-open");
+    const tab = await secondStudent(context);
+    await page.evaluate(() => /** @type {any} */ (window).saveResume("Room 1"));
+    expect(await storedName(tab), "still the last one who joined").toEqual(["Beatrix", "Beatrix"]);
+    if (leaver === "the second") {
+      await tab.locator("#waiting-leave").dispatchEvent("click");
+      await expect(tab.locator("#splash")).toBeVisible({ timeout: 15_000 });
+      expect(await storedName(tab), "nothing of theirs is left").toEqual([null, null]);
+      await page.evaluate(() => /** @type {any} */ (window).saveResume("Room 1"));
+      expect(await storedName(page), "and the first one's tab is saved again").toEqual([NAME, NAME]);
+      expect(await page.evaluate(() => localStorage.getItem("canamed_stable_id") === stableId), "with its own identifier").toBe(true);
+      return;
+    }
+    if (leaver === "the first") {
+      await page.locator("#waiting-leave").dispatchEvent("click");
+      await expect(asked(page)).toBeVisible({ timeout: 15_000 });
+      expect(await storedName(page)).toEqual(["Beatrix", "Beatrix"]);
+    }
+    await tab.reload();
+    await expect(tab.locator("#waiting-name"), "their refresh is theirs").toHaveText("Beatrix", { timeout: 15_000 });
+    await expect(asked(tab)).toHaveCount(0);
+  });
+}
+
+test("two tabs opened before anyone joined: a refresh is not taken for the other student", async ({ page, context }) => {
+  await seedSession(page, "both-open");
+  await enterCode(page, "both-open");
+  const tab = await newTab(context);
+  await expect(tab.locator("#name-input")).toBeVisible({ timeout: 15_000 });
+  await page.locator("#name-input").fill(NAME);
+  await page.locator("#uni-input").selectOption("Caen");
+  await page.locator("#consent-workshop").check();
+  await page.locator("#join-btn").dispatchEvent("click");
+  await expect(page.locator("#waiting")).toBeVisible({ timeout: 15_000 });
+  await joinAsBeatrix(tab);
+  await page.reload();
+  await expect(asked(page)).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator("#canamed-modal-message")).toContainText("Beatrix");
+  await tab.reload();
+  await expect(tab.locator("#waiting-name")).toHaveText("Beatrix", { timeout: 15_000 });
+});
+
+test("one student in two tabs is asked in the new one only", async ({ page, context }) => {
+  await join(page, "same-twice");
+  const tab = await newTab(context);
+  await expect(asked(tab)).toBeVisible({ timeout: 15_000 });
+  await yes(tab);
+  await expect(tab.locator("#waiting")).toBeVisible({ timeout: 15_000 });
+  for (const p of [page, tab]) {
+    await p.reload();
+    await expect(p.locator("#waiting-name")).toHaveText(NAME, { timeout: 15_000 });
+    await expect(asked(p)).toHaveCount(0);
+  }
 });
 
 /* ── An account that is still signed in ─────────────────────────────────── */

@@ -207,7 +207,7 @@ test.describe("LTI launch hand-off", () => {
     await seedIdentity(page, code, "A");
     await page.evaluate((c) => {
       sessionStorage.setItem("canamed_tab_session", c);
-      sessionStorage.setItem("canamed_tab_seen", Date.now() + " " + localStorage.getItem("canamed_stable_id"));
+      sessionStorage.setItem("canamed_tab_seen", Date.now() + " " + localStorage.getItem("canamed_stable_id") + " A");
     }, norm(code));
     await page.goto("/?s=" + encodeURIComponent(code) + "#lti=" + ticket(code, { name: "B" }));
     await expect(page.locator("#waiting")).toBeVisible({ timeout: 15_000 });
@@ -216,9 +216,10 @@ test.describe("LTI launch hand-off", () => {
     expect(await page.evaluate(() => location.hash)).toBe("");
   });
 
-  test("asked whether they are the saved student, and answering No: the LMS's name fills the empty form", async ({ page }) => {
+  for (const saved of ["this session", "another session"])
+  test("asked whether they are the student saved for " + saved + ", and answering No: the LMS's name fills the empty form", async ({ page }) => {
     const code = await createSession(page, "LTI answered No");
-    await seedIdentity(page, code, "A");
+    await seedIdentity(page, saved === "this session" ? code : "old-class", "A");
     await page.evaluate(() => sessionStorage.clear());   // a tab of B's own
     await page.goto("/?s=" + encodeURIComponent(code) + "#lti=" + ticket(code, { name: "B" }));
     await expect(page.locator("#canamed-modal[open]")).toBeVisible({ timeout: 15_000 });

@@ -85,10 +85,6 @@
       "lobby.admin-name-defaulted": "Joining as the default name — edit the name field above to put your own name on the audit trail.",
       "lobby.admin-name-prompt": "Type your name above first, then your admin password here.",
       "lobby.forgot-pass-link": "Need to set or recover the admin password? ›",
-      "modA.bullet-progress.plan": "Plan",
-      "modA.bullet-progress.differ": "Differentials",
-      "modA.bullet-progress.disagree": "Disagreements",
-      "modA.bullet-progress.takehome": "Take-home",
       "answer.counter.placeholder": "Why do you see it differently?",
       "answer.counter.aria": "Counter-bullet to teammate's answer",
       "answer.counter.send": "Send counter-point",
@@ -335,10 +331,6 @@
       "lobby.superadmin.db-error": "Could not reach the session database.",
       "lobby.save-pass-btn": "Save password & open dashboard",
       // join-form validation messages (shown in the lobby hint line)
-      "lobby.err.name-required": "Enter your name.",
-      "lobby.err.session-required": "Enter the session code.",
-      "lobby.err.consent-required": "Please read the data-use notice and tick the consent box above to take part.",
-      "lobby.err.university-required": "Please select your university.",
 
       // lobby — privacy / data-use notice (GDPR Art. 13/14 information notice).
       // Keys carry small inline <strong> / <em> tags via data-i18n-html so that
@@ -357,7 +349,6 @@
 
       // waiting room
       "waiting.title": "Waiting room",
-      "waiting.you-are": "You are",
       "waiting.leave": "Leave",
       "waiting.status-not-started": "You have joined. Waiting for a facilitator to start the session…",
       "waiting.status-starting": "The session has started — placing you in a room…",
@@ -478,13 +469,11 @@
       // admin dashboard primary buttons
       "admin.start-session": "Start session — place everyone in rooms",
       "admin.advance-all": "Advance all rooms →",
-      "admin.download-all": "Download all group answers",
       "admin.archive.label": "Download archive:",
       "admin.links.summary": "Session links — Teams & questionnaires",
       "admin.archive.csv": "CSV",
       "admin.archive.json": "JSON",
       "admin.more.tools": "More tools",
-      "admin.download-md": "Download as Markdown",
       "admin.end-session": "End session & download archive",
 
       // Module B stage heading
