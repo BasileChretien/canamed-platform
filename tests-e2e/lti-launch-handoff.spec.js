@@ -207,13 +207,26 @@ test.describe("LTI launch hand-off", () => {
     await seedIdentity(page, code, "A");
     await page.evaluate((c) => {
       sessionStorage.setItem("canamed_tab_session", c);
-      sessionStorage.setItem("canamed_tab_seen", String(Date.now()));
+      sessionStorage.setItem("canamed_tab_seen", Date.now() + " " + localStorage.getItem("canamed_stable_id"));
     }, norm(code));
     await page.goto("/?s=" + encodeURIComponent(code) + "#lti=" + ticket(code, { name: "B" }));
     await expect(page.locator("#waiting")).toBeVisible({ timeout: 15_000 });
     await expect(page.locator("#waiting-name")).toHaveText("A");
     expect(await grantsOf(page)).toEqual({});
     expect(await page.evaluate(() => location.hash)).toBe("");
+  });
+
+  test("asked whether they are the saved student, and answering No: the LMS's name fills the empty form", async ({ page }) => {
+    const code = await createSession(page, "LTI answered No");
+    await seedIdentity(page, code, "A");
+    await page.evaluate(() => sessionStorage.clear());   // a tab of B's own
+    await page.goto("/?s=" + encodeURIComponent(code) + "#lti=" + ticket(code, { name: "B" }));
+    await expect(page.locator("#canamed-modal[open]")).toBeVisible({ timeout: 15_000 });
+    await page.locator("#canamed-modal-cancel").dispatchEvent("click");
+    await expect(page.locator("#name-input")).toHaveValue("B", { timeout: 15_000 });
+    await expect(page.locator("#canamed-modal[open]")).toHaveCount(0);
+    expect(await page.evaluate(() => location.hash), "read once more, and removed").toBe("");
+    expect((await joinState(page)).leaked).toEqual([]);
   });
 
   test("a code typed without its dash keeps the hand-off", async ({ page }) => {

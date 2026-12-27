@@ -201,6 +201,11 @@ test.describe("Splash has a visible 'start fresh' affordance when a saved sessio
     }, code);
     await tab2.reload();
 
+    // Not the tab that student used: the page asks first (is-this-you.spec.js).
+    // "Yes" leads to their lobby; the notice they consented to is out of date.
+    await expect(tab2.locator("#canamed-modal[open]")).toBeVisible({ timeout: 10_000 });
+    await tab2.locator("#canamed-modal-confirm").dispatchEvent("click");
+
     // Lobby renders (#name-input lives inside #lobby).
     await expect(tab2.locator("#name-input")).toBeVisible({ timeout: 10_000 });
 

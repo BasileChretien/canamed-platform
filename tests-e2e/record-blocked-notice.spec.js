@@ -580,7 +580,7 @@ for (const [card, render] of [["pretest", "renderPreTest"], ["posttest", "render
   });
 }
 
-test("pretest: a card already in use, or already done, gets no such notice", async ({ page }) => {
+test("pretest: a card already in use gets no such notice", async ({ page }) => {
   await inRoom(page);
   await page.evaluate(() => {
     const w = /** @type {any} */ (window);
@@ -598,3 +598,23 @@ test("pretest: a card already in use, or already done, gets no such notice", asy
   expect(await notice(page, "pretest-card")).toBeNull();
   expect(await hidden(page, "pretest-body"), "the questions stay").toBe(false);
 });
+
+for (const [card, render, load] of [["pretest", "renderPreTest", "_loadTestStatus"], ["survey", "renderSurvey", "_loadSurveyStatus"]]) {
+  test(card + ": a card already completed gets no such notice either", async ({ page }) => {
+    await inRoom(page);
+    await page.evaluate(({ fn, read }) => {
+      const w = /** @type {any} */ (window);
+      w.ensureOwnMapping = () => Promise.resolve("ok");
+      w[read] = () => Promise.resolve({ completedAt: 1 });
+      w[fn]();
+    }, { fn: render, read: load });
+    await expect.poll(() => hidden(page, card + "-start-btn")).toBe(true);
+    await page.evaluate((fn) => {
+      const w = /** @type {any} */ (window);
+      w.ensureOwnMapping = () => new Promise(() => {});
+      w[fn]();   // drawn again, offline
+    }, render);
+    await page.waitForTimeout(9_000);
+    expect(await notice(page, card + "-card")).toBeNull();
+  });
+}

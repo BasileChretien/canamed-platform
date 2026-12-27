@@ -25,6 +25,7 @@
    in sessionStorage. Codes are compared in ltiCanonCode() form. */
 let _ltiHandoff = null;        // until the session is entered
 let _ltiPendingGrant = null;   // until the participant joins
+let _ltiFragment = "";         // put back if "Is this you?" ends in a reload
 (function captureLtiHandoff() {
   try {
     const fragment = String(window.location.hash || "");
@@ -34,6 +35,7 @@ let _ltiPendingGrant = null;   // until the participant joins
       const code = sanitizeCode(new URLSearchParams(window.location.search).get("s"));
       read = readLtiHandoff(fragment, code);
       if (code) _ltiHandoff = Object.assign(read, { code: ltiCanonCode(code) });
+      _ltiFragment = fragment;
     } catch (e) { _ltiHandoff = null; }
     window.history.replaceState(window.history.state, document.title,
       window.location.pathname + window.location.search);
@@ -4263,11 +4265,13 @@ function _buttonsOffUntilBound(...ids) {
   ids.map(el).forEach(b => { if (b && !b.dataset.bound) b.disabled = true; });
 }
 /* A read on a dropped connection never settles: a card still off after 8 s says
-   so. An answer that comes later clears the notice. Not a card already in use:
-   the notice takes the questions away. */
+   so. An answer that comes later clears the notice. Not a card already in use
+   (the notice takes the questions away), nor one already completed. */
 function _sayIfNoAnswer(startBtnId, blocked) {
-  const b = el(startBtnId);
-  return b && !b.dataset.bound ? setTimeout(blocked, 8000) : 0;
+  return setTimeout(() => {
+    const b = el(startBtnId);
+    if (b && !b.dataset.bound && !b.dataset.done) blocked();
+  }, 8000);
 }
 function _markBound(btn) {
   btn.dataset.bound = "1";
@@ -4322,6 +4326,7 @@ function _renderTestCard(which) {
     if (completed) {
       // already took it — hide intro/buttons, show a short "thanks" line
       if (intro) intro.textContent = _tFmt("test.already-done");
+      startBtn.dataset.done = "1";
       startBtn.classList.add("hidden");
       skipBtn.classList.add("hidden");
       body.classList.add("hidden");
@@ -4625,6 +4630,7 @@ function renderSurvey() {
     const skipped = rec && rec.skipped === true;
     if (completed) {
       if (intro) intro.textContent = _tFmt("survey.already-done");
+      startBtn.dataset.done = "1";
       startBtn.classList.add("hidden");
       skipBtn.classList.add("hidden");
       body.classList.add("hidden");
@@ -10339,12 +10345,16 @@ function emptyRoomOfAnotherSession(code) {
 /* Everything that says who the last visitor was - lab machines are shared.
    Every way out calls this, then reloads. The stableId goes too (R2-24/25): the
    next load mints one, so the next student is not linked to this one. The
-   session code is the caller's to remove: some lead back to its lobby. */
-function forgetVisitor() {
+   session code only if asked (`codeToo`): some ways lead back to its lobby.
+   Someone else may have joined in another tab since: what is stored is theirs
+   then, and stays. */
+function forgetVisitor(codeToo) {
   clearVisitorInput();
   _visitorAsked = true;   // the page is going: ask nothing more
-  try {
-    [RESUME_KEY, "canamed_name", "canamed_client", STABLE_ID_KEY]
+  let r = null;
+  try { r = JSON.parse(localStorage.getItem(RESUME_KEY)); } catch (e) {}
+  if (!(joined && role === "participant" && r && r.name !== myName)) try {
+    [RESUME_KEY, "canamed_name", STABLE_ID_KEY].concat(codeToo ? "canamed_session" : [])
       .forEach(k => localStorage.removeItem(k));
   } catch (e) { /* blocked: nothing stored */ }
   unknownVisitor();
@@ -10375,13 +10385,17 @@ function unknownVisitor() {
   try { sessionStorage.removeItem("canamed_tab_seen"); } catch (e) {}
 }
 if (_reopened) unknownVisitor();
-try { _visitorSeen = +sessionStorage.getItem("canamed_tab_seen") || 0; } catch (e) {}
+/* With whose stableId: another tab's visitor may have replaced this one's name. */
+try {
+  const [at, id] = sessionStorage.getItem("canamed_tab_seen").split(" ");
+  if (id === stableId) _visitorSeen = +at;
+} catch (e) { /* none, or blocked */ }
 function visitorKnown() { return Date.now() - _visitorSeen < VISITOR_IDLE_MS; }
 function stampVisitor() {
   const now = Date.now();   // this tab's own clock
   if (Math.abs(now - _visitorSeen) < 30000) return;
   _visitorSeen = now;
-  try { sessionStorage.setItem("canamed_tab_seen", now); } catch (e) {}
+  try { sessionStorage.setItem("canamed_tab_seen", now + " " + stableId); } catch (e) {}
 }
 /* Resolves true for "yes, it's me". Its strings follow the visitor's language. */
 function askVisitor(name) {
@@ -10397,19 +10411,27 @@ function askVisitor(name) {
     return yes;
   });
 }
-/* On every touch or key (`used`), and by a timer, so that the question is
-   already there when the next person sits down. A facilitator is not asked:
-   the dashboard is left open for longer than that. */
-function checkVisitor(used) {
+/* On every touch or key (`e`), and by a timer, so that the question is already
+   there when the next person sits down. A facilitator is not asked: the
+   dashboard is left open for longer than that.
+   The touch or key that raises the question does nothing else: an Enter went on
+   to press "No". A tap raises it once the finger is up, or it could land on a
+   button of the dialog. */
+function checkVisitor(e) {
   if (!joined || _visitorAsked) return;
-  if (role !== "participant" || visitorKnown()) { if (used) stampVisitor(); }
-  else askVisitor(myName).then(yes => { if (!yes) leaveAndReload(); });
+  if (role !== "participant" || visitorKnown()) { if (e) stampVisitor(); return; }
+  if (e) {
+    if (e.type === "pointerdown") return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+  }
+  askVisitor(myName).then(yes => { if (!yes) leaveAndReload(); });
 }
 function initVisitorCheck() {
   let touched = !_reopened;
-  ["pointerdown", "keydown"].forEach(e => document.addEventListener(e, () => {
+  ["pointerdown", "click", "keydown"].forEach(k => document.addEventListener(k, e => {
     touched = true;
-    checkVisitor(true);
+    checkVisitor(e);
   }, true));
   setInterval(checkVisitor, 30000);
   /* Firefox puts what was typed in a closed tab back after `load`, with an input
@@ -10423,9 +10445,8 @@ function initVisitorCheck() {
   }, true);
 }
 function leaveAndReload() {
-  forgetVisitor();
+  forgetVisitor(true);
   try {
-    localStorage.removeItem("canamed_session");
     if (refMyPool) refMyPool.remove();
     resetPoolRowState();
     // remove our own presence/typing FIRST, then drop the listeners
@@ -10801,6 +10822,7 @@ function autoResume(confirmFirst) {
       askVisitor(who).then(yes => {
         if (yes) return autoResume();
         forgetVisitor();   // back to this session's lobby, with an empty form
+        if (_ltiFragment) history.replaceState(null, "", _ltiFragment);   // but for the LMS's name
         reloadSignedOut();
       });
       return;
@@ -11565,8 +11587,7 @@ function paintLobbySwitchSession() {
  * splash banner's equivalent button), but kept as a separate symbol so
  * each entry point is greppable and easy to test. */
 function switchSession() {
-  forgetVisitor();
-  try { localStorage.removeItem("canamed_session"); } catch (e) { /* ignore */ }
+  forgetVisitor(true);
   reloadSignedOut();
 }
 

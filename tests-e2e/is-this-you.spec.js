@@ -207,13 +207,13 @@ const wait31Minutes = (page) => page.evaluate((ms) => {
 
 test("a tab left open for half an hour asks whoever touches it; No is a Leave", async ({ page }) => {
   await join(page, "idle-tab");
-  await page.locator("#waiting-name").dispatchEvent("pointerdown");
+  await page.locator("#waiting-name").dispatchEvent("click");
   await expect(asked(page), "in use: not asked").toHaveCount(0);
   await wait31Minutes(page);
-  await page.locator("#waiting-name").dispatchEvent("pointerdown");
+  await page.locator("#waiting-name").dispatchEvent("click");
   await expect(asked(page)).toBeVisible();
   await yes(page);
-  await page.locator("#waiting-name").dispatchEvent("pointerdown");
+  await page.locator("#waiting-name").dispatchEvent("click");
   await expect(asked(page), "answered: not asked again").toHaveCount(0);
   await expect(page.locator("#waiting")).toBeVisible();
 
@@ -224,6 +224,88 @@ test("a tab left open for half an hour asks whoever touches it; No is a Leave", 
   await expect(page.locator("#splash")).toBeVisible({ timeout: 15_000 });
   await expect(page.locator("#waiting")).toBeHidden();
   expect(await keysWithName(page)).toEqual([]);
+});
+
+/* The question used to open under the very key that raised it: Enter went on to
+   press "No", which erased everything unseen. */
+for (const key of ["Enter", "Space"]) {
+  test("after half an hour, the " + key + " that raises the question neither answers it nor does anything else", async ({ page }) => {
+    await join(page, "idle-key");
+    await page.evaluate(() => {
+      const b = document.createElement("button");
+      b.id = "e2e-btn";
+      b.textContent = "Send";
+      b.onclick = () => { b.textContent = "sent"; };
+      /** @type {any} */ (document.getElementById("waiting")).append(b);
+    });
+    await wait31Minutes(page);
+    await page.locator("#e2e-btn").focus();
+    await page.keyboard.press(key, { delay: 80 });
+    await expect(asked(page)).toBeVisible();
+    await page.waitForTimeout(500);
+    await expect(asked(page), "still to be answered").toBeVisible();
+    await expect(page.locator("#e2e-btn")).toHaveText("Send");
+    expect(await keysWithName(page)).toContain("canamed_resume");
+  });
+}
+
+test("after half an hour, a tap where the dialog's buttons appear does not answer it", async ({ page }) => {
+  await join(page, "idle-tap");
+  await wait31Minutes(page);
+  const box = async (sel) => /** @type {any} */ (await page.locator(sel).boundingBox());
+  await page.evaluate(() => /** @type {any} */ (window).checkVisitor());
+  const at = await box("#canamed-modal-cancel");
+  await yes(page);
+  await wait31Minutes(page);
+  const x = at.x + at.width / 2, y = at.y + at.height / 2;
+  if (await page.evaluate(() => navigator.maxTouchPoints > 0 && "ontouchstart" in window)) await page.touchscreen.tap(x, y);
+  else await page.mouse.click(x, y, { delay: 80 });
+  await expect(asked(page)).toBeVisible();
+  await page.waitForTimeout(500);
+  await expect(asked(page), "still to be answered").toBeVisible();
+  expect(await keysWithName(page)).toContain("canamed_resume");
+});
+
+/* Beatrix opens her own tab, is not the saved student, and joins. */
+async function secondStudent(context) {
+  const tab = await newTab(context);
+  await expect(asked(tab)).toBeVisible({ timeout: 15_000 });
+  await no(tab);
+  await expectBlankLobby(tab);
+  await tab.locator("#name-input").fill("Beatrix");
+  await tab.locator("#uni-input").selectOption("Nagoya");
+  await tab.locator("#consent-workshop").check();
+  await tab.locator("#join-btn").dispatchEvent("click");
+  await expect(tab.locator("#waiting")).toBeVisible({ timeout: 15_000 });
+  return tab;
+}
+
+test("two tabs, two students: each is taken for themself only", async ({ page, context }) => {
+  await join(page, "two-tabs");
+  const tab = await secondStudent(context);
+  const stored = () => tab.evaluate(() => [JSON.parse(localStorage.getItem("canamed_resume") || "{}").name,
+    localStorage.getItem("canamed_name"), localStorage.getItem("canamed_session"), !!localStorage.getItem("canamed_stable_id")]);
+  expect(await stored()).toEqual(["Beatrix", "Beatrix", "two-tabs", true]);
+
+  // The first tab, long untouched, asks about its own student. No is about them.
+  await wait31Minutes(page);
+  await page.locator("#waiting-name").dispatchEvent("click");
+  await expect(page.locator("#canamed-modal-message")).toContainText(NAME);
+  await no(page);
+  // Then it is a tab like any other: the saved student is the second one.
+  await expect(page.locator("#canamed-modal-message")).toContainText("Beatrix", { timeout: 15_000 });
+  expect(await stored(), "the second student's details stay").toEqual(["Beatrix", "Beatrix", "two-tabs", true]);
+  await tab.reload();
+  await expect(tab.locator("#waiting-name"), "and their refresh works").toHaveText("Beatrix", { timeout: 15_000 });
+});
+
+test("a refresh does not rejoin as the student who joined in another tab since", async ({ page, context }) => {
+  await join(page, "two-names");
+  const tab = await secondStudent(context);
+  await page.reload();
+  await expect(asked(page)).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator("#canamed-modal-message")).toContainText("Beatrix");
+  await expect(page.locator("#waiting")).toBeHidden();
 });
 
 /* ── An account that is still signed in ─────────────────────────────────── */
