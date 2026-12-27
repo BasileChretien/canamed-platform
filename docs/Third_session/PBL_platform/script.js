@@ -10309,12 +10309,16 @@ function clearRoomInput() {
   document.querySelectorAll("#observer-checklist input").forEach(b => { b.checked = false; });
   try { sessionStorage.removeItem("canamed_obs_spikes"); } catch (e) { /* blocked: nothing stored */ }
 }
-function clearVisitorInput() {
-  clearTextBoxes(document);
+function clearJoinForm() {
+  if (el("name-input")) el("name-input").value = "";
   ["uni-input", "year-input", "english-input"].forEach(id => {
     const n = el(id);
     if (n) n.selectedIndex = Math.max(0, [...n.options].findIndex(o => o.defaultSelected));
   });
+}
+function clearVisitorInput() {
+  clearTextBoxes(document);
+  clearJoinForm();
   clearRoomInput();
 }
 /* Nobody has to press Leave: a tab that enters another session than its last
@@ -10895,6 +10899,8 @@ function saveLastWorkshop(patch) {
     // public). Custom blob is dropped; if the facilitator wants a
     // custom scenario again they re-paste it (intentional friction).
     delete merged.customJson;
+    // Never read back, so not kept: the next person here need not find it.
+    delete merged.facilitatorName;
     localStorage.setItem(LAST_WORKSHOP_KEY, JSON.stringify(merged));
   } catch (e) { /* localStorage full / disabled — non-fatal */ }
 }
@@ -11889,8 +11895,7 @@ function wireSplash() {
          session code, only the user-typed config. */
       saveLastWorkshop({
         label: label || null,
-        sections: _sectionCsv || null,
-        facilitatorName: name || null
+        sections: _sectionCsv || null
       });
       // If the user clicked "Clone last workshop" before submitting, copy
       // the previous room count + links to the new session. db is
@@ -12864,6 +12869,10 @@ function wireBackToTop() {
 }
 
 /* ===================== START ===================== */
+/* Firefox has put the join form back as the last page left it. What an account
+   had filled in would pass for the visitor's own, and stay after it signs out
+   (_joinFill). A saved name and a profile are filled in again below. */
+clearJoinForm();
 initEntry();
 // Auto-resume never reaches wireSplash(), and the header chip needs this too.
 wireAccountUI();

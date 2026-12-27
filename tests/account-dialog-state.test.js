@@ -988,6 +988,8 @@ async function boot(stored) {
       setSessionPurpose() {},
       /* Clears the last visitor's room input: modB-observer-checklist.spec. */
       emptyRoomOfAnotherSession() {},
+      /* What Firefox put back in the join form: account-dialog-state.spec, E. */
+      clearJoinForm() {},
       tryConsumeDeepLink() {}, paintSavedSessionBanner() {}, paintMySessionsLink() {},
       loadLastWorkshop: () => null,
       initObserverChecklist() {}, wireReferenceToolbars() {}, wireBackToTop() {}
