@@ -623,6 +623,36 @@ test("E: after an account signs out, the next student's join form holds nothing 
   expect(errors).toEqual([]);
 });
 
+test("E: nor after a refresh, when the browser itself has put the form back", async ({ page }) => {
+  /* Firefox restores a form's values on a reload. The page then no longer knew
+     that they came from the account, and signing out left them there. Done by
+     hand as well, at the moment Firefox does it, so every browser tests it. */
+  await frontPage(page);
+  await seed(page, "users/u_alice/profile", ALICE_PROFILE);
+  await signIn(page, ALICE);
+  await expect(page.locator("#name-input")).toHaveValue("Alice");
+  await page.addInitScript(() => document.addEventListener("readystatechange", () => {
+    if (document.readyState !== "interactive") return;
+    [["name-input", "Alice"], ["uni-input", "Nagoya"], ["year-input", "5"], ["english-input", "C1"]].forEach(([id, v]) => {
+      const n = /** @type {HTMLInputElement} */ (document.getElementById(id));
+      n.value = v;
+      if (n.value === v) document.documentElement.dataset.e2eRestored = (document.documentElement.dataset.e2eRestored || "") + id + " ";
+    });
+  }));
+  await page.reload();
+  expect(await page.evaluate(() => document.documentElement.dataset.e2eRestored), "fixture: all four were put back")
+    .toBe("name-input uni-input year-input english-input ");
+  await standInAuth(page);
+  await signIn(page, ALICE);
+  await expect(page.locator("#splash-signed-in-name")).toHaveText("Alice");
+  expect(await joinFields(page), "premise: signed in, the form is hers")
+    .toEqual({ name: "Alice", university: "Nagoya", year: "5", english: "C1" });
+
+  await page.locator("#splash-signed-in-out").click();
+  await expect(page.locator("#splash-signed-in")).toBeHidden();
+  expect(await joinFields(page)).toEqual({ name: "", university: "", year: "1", english: "B2" });
+});
+
 /* ======================= F. the sign-in form ===============================
  *
  * Found in review (finding 3), and older than this spec. The e-mail sign-in
