@@ -789,10 +789,11 @@ test("the research questionnaire is not shown in a teaching session — to the s
       _mountSurveyForm: () => { mounted++; },
       _loadSurveyStatus: () => { loaded++; return new Promise(() => {}); },
       // the participant's mapping is in place (tests/record-mapping-guard.test.js)
-      ensureOwnMapping: () => ({ then: (f) => f("ok") })
+      ensureOwnMapping: () => ({ then: (f) => f("ok") }),
+      setTimeout: () => 0, clearTimeout() {}   // the "no answer" notice: record-blocked-notice.spec
     };
     vm.createContext(sandbox);
-    vm.runInContext(["_buttonsOffUntilBound", "_markBound", "renderSurvey"].map((n) => extractFn(SCRIPT, n)).join("\n"), sandbox);
+    vm.runInContext(["_buttonsOffUntilBound", "_markBound", "_sayIfNoAnswer", "renderSurvey"].map((n) => extractFn(SCRIPT, n)).join("\n"), sandbox);
     card.classList.remove("hidden");
     sandbox.renderSurvey();
     return { hidden: card.has("hidden"), mounted, loaded };
@@ -828,10 +829,10 @@ async function renderCard(which, purpose, rec, intro) {
     _tFmt: (k) => i18n._T.en[k] || k,
     _loadTestStatus: () => Promise.resolve(rec || null),
     ensureOwnMapping: () => Promise.resolve("ok"),
-    recordBlocked() {}, console, Promise
+    recordBlocked() {}, console, Promise, setTimeout, clearTimeout
   };
   vm.createContext(sandbox);
-  vm.runInContext(["testTextKey", "_buttonsOffUntilBound", "_markBound", "_renderTestCard"].map((n) => extractFn(SCRIPT, n)).join("\n"), sandbox);
+  vm.runInContext(["testTextKey", "_buttonsOffUntilBound", "_markBound", "_sayIfNoAnswer", "_renderTestCard"].map((n) => extractFn(SCRIPT, n)).join("\n"), sandbox);
   sandbox._renderTestCard(which);
   intro.first = intro.textContent;                       // before the record has been read
   await new Promise((r) => setImmediate(r));

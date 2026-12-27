@@ -1117,44 +1117,6 @@ details.chart-section:not([open]) > *:not(summary):not(.chart-section-h) {
   white-space: nowrap;
 }
 
-/* --- Observer button + body-level state --- */
-.observer-btn {
-  background: var(--card);
-  color: var(--ink);
-  border: 1px solid var(--line-strong, #c9bd9c);
-  border-radius: var(--r-pill, 999px);
-  padding: 6px 12px;
-  font-weight: 500;
-  cursor: pointer;
-  min-height: 44px;
-}
-.observer-btn.is-active {
-  background: var(--surface-sunk, #f3f0e8);
-  font-weight: 600;
-}
-body[data-observer="1"] .decisions-card,
-body[data-observer="1"] #modA-bullet-progress {
-  /* soften participation prompts but keep them readable */
-  opacity: 0.65;
-}
-body[data-observer="1"] #modA-next-step,
-body[data-observer="1"] #modB-next-step {
-  /* coach prompts can be muted when in observer mode */
-  filter: grayscale(0.4);
-}
-
-/* --- End-of-session poll --- */
-.endpoll-card {
-  border-left: 4px solid var(--accent, #e08a1e);
-}
-.endpoll-card h3 { margin-top: 0; }
-#endpoll-submit { min-height: 44px; }
-.endpoll-thanks {
-  color: var(--success, #2e7d32);
-  font-weight: 600;
-  margin-top: 8px;
-}
-
 /* --- Counter-bullet replies under group answers --- */
 .entry-disagree { color: var(--meeting, #8a2017); }
 .entry-agree { color: #2e7d4f; }
@@ -5160,6 +5122,7 @@ html[data-theme="high-contrast"] :focus-visible {
   font: inherit;
   font-size: 0.92rem;
   font-weight: 600;
+  min-height: 44px;
   padding: 8px 16px;
   border-radius: var(--r-sm, 4px);
   cursor: pointer;

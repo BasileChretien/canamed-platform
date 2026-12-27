@@ -124,6 +124,16 @@ async function holdReplies(student) {
   });
 }
 
+/* The same for a chat started again: the replies already held stay held. */
+async function holdReplies2(student) {
+  await student.evaluate(() => {
+    const w = /** @type {any} */ (window);
+    w.modALLMRuntime.bridge.setCallable(() => new Promise((resolve) => {
+      w.__heldReplies.push((reply) => resolve({ data: { reply, state: "ok" } }));
+    }));
+  });
+}
+
 /* Release the oldest held reply. Throws — failing the test — when none is
    held, so a turn that never reached the backend cannot pass silently. */
 async function release(student, reply) {
@@ -293,6 +303,48 @@ test.describe("Module A chat — waiting for a reply", () => {
     await student.waitForTimeout(2_200);
     expect(await status.textContent(), "no ticker survives destroy()").toBe(frozen);
     await expect(elapsed).toHaveCount(0);
+    await student.close();
+  });
+
+  test("a chat started again mid-wait is not touched by the old one's reply (issue #542)", async ({ page, context }) => {
+    test.setTimeout(120_000);
+    const student = await reachStage1(page, context);
+    await holdReplies(student);
+    await student.evaluate(({ cast, caseObj }) => {
+      // @ts-ignore
+      window.CURRENT_SCENARIO_CHARACTERS = cast;
+      // @ts-ignore
+      window.CASE = caseObj;
+      window.dispatchEvent(new CustomEvent("canamed:castchange"));
+    }, { cast: CAST, caseObj: CASE });
+    const input = student.locator("#modA-chat-input");
+    const status = student.locator("#modA-chat-status");
+    const chips = student.locator("#modA-chat-cast .moda-chat-chip");
+    await expect(chips).toHaveCount(2);
+    await tap(chips.nth(1));
+    await input.fill("How is your own mood?");
+    await tap(student.locator("#modA-chat-send"));
+    await expect(status).toContainText("Mayumi's Mother is thinking…", { timeout: 10_000 });
+
+    await student.evaluate(() => /** @type {any} */ (window).modALLMInit());
+    const forPatient = /Mayumi(?!'s Mother)/;
+    await expect(chips.nth(0)).toHaveAttribute("aria-pressed", "true");
+    await expect(input, "the new chat's box is open").toBeEnabled();
+    await expect(input).toHaveAttribute("placeholder", forPatient);
+    await expect(status).not.toContainText("thinking");
+
+    // The new chat is waiting in its turn when the old reply comes.
+    await holdReplies2(student);
+    await input.fill("How are you sleeping?");
+    await tap(student.locator("#modA-chat-send"));
+    await expect(status).toContainText("Mayumi is thinking…", { timeout: 10_000 });
+    await release(student, "MOTHER-LINE: tired.");
+    await student.waitForTimeout(500);
+    await expect(input, "still waiting for the patient").toBeDisabled();
+    await expect(status).toContainText("Mayumi is thinking…");
+    await release(student, "Badly.");
+    await expect(input).toBeEnabled({ timeout: 10_000 });
+    await expect(input).toHaveAttribute("placeholder", forPatient);
     await student.close();
   });
 

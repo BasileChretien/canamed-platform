@@ -201,14 +201,51 @@ test.describe("LTI launch hand-off", () => {
   test("without a grant, the saved identity still resumes on its own", async ({ page }) => {
     // The control for the test above: same device state, a ticket but no
     // grant. Nothing is at stake for the LMS, so the reload-survival path
-    // (autoResume) is left exactly as it was.
+    // (autoResume) is left exactly as it was - in the tab A is using. In any
+    // other the page asks first whether this is A: is-this-you.spec.js.
     const code = await createSession(page, "LTI resume control");
     await seedIdentity(page, code, "A");
+    await page.evaluate((c) => {
+      sessionStorage.setItem("canamed_tab_session", c);
+      sessionStorage.setItem("canamed_tab_seen", Date.now() + " " + localStorage.getItem("canamed_stable_id") + " A");
+    }, norm(code));
     await page.goto("/?s=" + encodeURIComponent(code) + "#lti=" + ticket(code, { name: "B" }));
     await expect(page.locator("#waiting")).toBeVisible({ timeout: 15_000 });
     await expect(page.locator("#waiting-name")).toHaveText("A");
     expect(await grantsOf(page)).toEqual({});
     expect(await page.evaluate(() => location.hash)).toBe("");
+  });
+
+  for (const saved of ["this session", "another session"])
+  test("asked whether they are the student saved for " + saved + ", and answering No: the LMS's name fills the empty form", async ({ page }) => {
+    const code = await createSession(page, "LTI answered No");
+    await seedIdentity(page, saved === "this session" ? code : "old-class", "A");
+    await page.evaluate(() => sessionStorage.clear());   // a tab of B's own
+    await page.goto("/?s=" + encodeURIComponent(code) + "#lti=" + ticket(code, { name: "B" }));
+    await expect(page.locator("#canamed-modal[open]")).toBeVisible({ timeout: 15_000 });
+    await page.locator("#canamed-modal-cancel").dispatchEvent("click");
+    await expect(page.locator("#name-input")).toHaveValue("B", { timeout: 15_000 });
+    await expect(page.locator("#canamed-modal[open]")).toHaveCount(0);
+    expect(await page.evaluate(() => location.hash), "read once more, and removed").toBe("");
+    expect((await joinState(page)).leaked).toEqual([]);
+  });
+
+  test("a link to a session that has ended, another code typed, and No: that session's empty form", async ({ page }) => {
+    const code = await createSession(page, "LTI outdated link");
+    await page.evaluate(() => Promise.all(["created", "closed"].map((k) =>
+      db.ref("sessions/old-link/" + k).set({ at: Date.now(), by: "E2E" }))));
+    await seedIdentity(page, code, "A");
+    await page.evaluate(() => sessionStorage.clear());
+    await page.goto("/?s=old-link#lti=" + ticket("old-link", { name: "B" }));
+    await expect(page.locator("#splash-hint")).toContainText("ended", { timeout: 15_000 });
+    await page.locator("#splash-code").fill(code);
+    await page.locator("#splash-enter").dispatchEvent("click");
+    await expect(page.locator("#canamed-modal[open]")).toBeVisible({ timeout: 15_000 });
+    await page.locator("#canamed-modal-cancel").dispatchEvent("click");
+    await expect(page.locator("#canamed-modal[open]")).toHaveCount(0);
+    await expect(page.locator("#name-input")).toBeVisible({ timeout: 15_000 });
+    await expect(page.locator("#name-input")).toHaveValue("", { timeout: 15_000 });
+    await expect(page.locator("#splash")).toBeHidden();
   });
 
   test("a code typed without its dash keeps the hand-off", async ({ page }) => {
