@@ -659,16 +659,21 @@
         participants expected, and whether help alerts are muted.</li>
     </ul>
     <p>The "Leave" button removes your name and the other joining details, the
-      session code, the observer's notes, the time of last use and the completion
-      pass, and replaces the lasting identifier with a new one. If another
-      student has joined in another tab of the same browser since, the joining
-      details and the identifier kept are theirs, and they stay. Answering "No"
-      to the question "Is this you?" removes the same items, but the session code
-      may stay. It also stays when a facilitator leaves. Your settings stay in
-      every case. If you are signed in with an account, the platform then asks
+      observer's notes, the time of last use and the completion pass. It also
+      removes the saved session code, but until you close the tab, the tab keeps
+      the rest of the first list, including the code of its last session, its
+      client ID and the error log. The lasting identifier is replaced with a new
+      one, unless you are signed in with an account and choose to stay signed in.
+      If another student has joined in another tab of the same browser since, the
+      joining details and the identifier kept are theirs, and they stay. Answering
+      "No" to the question "Is this you?" removes the same items, but the session
+      code may stay. It also stays when a facilitator leaves. Your settings stay
+      in every case. If you are signed in with an account, the platform then asks
       whether to sign you out as well.</p>
-    <p>If you only close the tab, the items of the second list stay in the browser
-      until another student joins in it or this site's data is cleared.
+    <p>If you only close the tab, your joining details and the lasting identifier
+      stay in the browser until another student joins in it or this site's data
+      is cleared. Your settings and the facilitator's items stay until this site's
+      data is cleared.
       <strong>On a shared computer, press "Leave" before you go.</strong></p>
     <p>The browser also keeps a copy of the platform's own files, so that pages
       open faster, and a technical note about how it reaches the database.</p>
@@ -1417,17 +1422,23 @@
         en sourdine ou non.</li>
     </ul>
     <p>Le bouton « Leave » (Quitter) efface votre nom et les autres informations
-      d'inscription, le code de la séance, les notes de l'observateur, l'heure de
-      dernière utilisation et le jeton d'achèvement, et remplace l'identifiant
-      durable par un nouveau. Si une autre personne s'est inscrite depuis dans un
-      autre onglet du même navigateur, les informations d'inscription et
-      l'identifiant conservés sont les siens, et ils restent. Répondre « Non » à la
-      question « Est-ce bien vous ? » efface les mêmes éléments, mais le code de la
-      séance peut rester. Il reste aussi lorsqu'un animateur quitte la séance. Vos
-      réglages restent dans tous les cas. Si vous êtes connecté·e avec un compte, la
-      plateforme vous demande ensuite s'il faut aussi vous déconnecter.</p>
-    <p>Si vous fermez seulement l'onglet, les éléments de la seconde liste restent
-      dans le navigateur jusqu'à ce qu'une autre personne s'y inscrive ou que les
+      d'inscription, les notes de l'observateur, l'heure de dernière utilisation
+      et le jeton d'achèvement. Il efface aussi le code de la séance enregistré,
+      mais jusqu'à sa fermeture, l'onglet conserve le reste de la première liste,
+      dont le code de sa dernière séance, son identifiant client et le journal
+      d'erreurs. L'identifiant durable est remplacé par un nouveau, sauf si vous
+      êtes connecté·e avec un compte et choisissez de le rester. Si une autre
+      personne s'est inscrite depuis dans un autre onglet du même navigateur, les
+      informations d'inscription et l'identifiant conservés sont les siens, et ils
+      restent. Répondre « Non » à la question « Est-ce bien vous ? » efface les
+      mêmes éléments, mais le code de la séance peut rester. Il reste aussi
+      lorsqu'un animateur quitte la séance. Vos réglages restent dans tous les
+      cas. Si vous êtes connecté·e avec un compte, la plateforme vous demande
+      ensuite s'il faut aussi vous déconnecter.</p>
+    <p>Si vous fermez seulement l'onglet, vos informations d'inscription et
+      l'identifiant durable restent dans le navigateur jusqu'à ce qu'une autre
+      personne s'y inscrive ou que les données de ce site soient effacées. Vos
+      réglages et les éléments propres aux animateurs restent jusqu'à ce que les
       données de ce site soient effacées. <strong>Sur un ordinateur partagé,
       appuyez sur « Leave » avant de partir.</strong></p>
     <p>Le navigateur conserve aussi une copie des fichiers de la plateforme, pour que
@@ -1874,14 +1885,16 @@
       <li>設定と、すでに表示した案内の記録：言語、サウンド、配色、単語ヘルプ、チャットの設定、開いているパネル、ロールプレイでの役割、操作ガイド、閉じたヒント、模擬患者についての説明。</li>
       <li>ファシリテーターのみ：直近のワークショップ設定、このブラウザから実施したセッションのコード、名称、集計値、参加予定人数、ヘルプ通知を消音しているかどうか。</li>
     </ul>
-    <p>「Leave」（退出）ボタンを押すと、名前などの参加時の情報、セッションコード、観察者のメモ、最後に使った時刻、完了証票が削除され、長期の識別子は新しいものに置き換わります。
+    <p>「Leave」（退出）ボタンを押すと、名前などの参加時の情報、観察者のメモ、最後に使った時刻、完了証票が削除されます。
+      保存されているセッションコードも削除されますが、タブを閉じるまでは、最後に開いたセッションのコード、クライアントID、エラーログなど、1つ目の一覧の残りのものがそのタブに残ります。
+      長期の識別子は新しいものに置き換わります。ただし、アカウントでサインインしていて、サインアウトしないことを選んだ場合は変わりません。
       そのあとに同じブラウザの別のタブで他の人が参加していた場合、保存されている参加時の情報と識別子はその人のものなので、そのまま残ります。
       「ご本人ですか？」という質問に「いいえ」と答えたときも同じものが削除されますが、セッションコードは残ることがあります。
       ファシリテーターが退出したときも、セッションコードは残ります。
       いずれの場合も、設定は残ります。
       アカウントでサインインしている場合は、続けてサインアウトするかどうかを尋ねます。</p>
-    <p>タブを閉じただけでは、2つ目の一覧にあるものはブラウザに残ります。
-      他の人がそのブラウザで参加するか、このサイトのデータを消去するまで残ります。
+    <p>タブを閉じただけでは、参加時の情報と長期の識別子は、他の人がそのブラウザで参加するか、このサイトのデータを消去するまで、ブラウザに残ります。
+      設定とファシリテーター用の項目は、このサイトのデータを消去するまで残ります。
       <strong>共用のコンピューターでは、席を離れる前に「Leave」（退出）を押してください。</strong></p>
     <p>ブラウザには、ページを速く開くための本プラットフォームのファイルの写しと、データベースへの接続方法についての技術的な記録も保存されます。</p>
     <p>ブラウザには、第4条に記載した技術的識別子のサインイン情報も保存されます。

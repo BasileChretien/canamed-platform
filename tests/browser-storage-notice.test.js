@@ -10,6 +10,9 @@
  * topic below, and section 17 must state that topic in English, French and
  * Japanese. A new key fails this test until somebody has decided what the notice
  * says about it. If that changes the notice, the notice version changes too.
+ * A key handed to a helper is followed to the calls of that helper. Other ways to
+ * write (a property, an alias of the storage object) are refused. IndexedDB and
+ * the file cache are not scanned.
  */
 
 const test = require("node:test");
@@ -46,6 +49,16 @@ function resolveKey(src, at, arg) {
   return value;
 }
 
+/** Writes that storageWrites() would not see. Comments count as code here. */
+function unreadWrites(src) {
+  return [
+    /\b(?:local|session)Storage\s*\[/g,                            // localStorage[k] = v
+    /\b(?:local|session)Storage\s*(?:\?\.|\.)\s*\w+\s*=(?!=)/g,     // localStorage.k = v
+    /(?:=|\(|,|\?|:|\breturn)\s*(?:window\s*\.\s*)?(?:local|session)Storage\s*[;,}\]]/g,   // an alias, or an argument
+    /(?<!\b(?:local|session)Storage\s*\.\s*)\bsetItem\b/g,         // setItem of anything else
+  ].flatMap((re) => [...src.matchAll(re)].map((m) => m[0]));
+}
+
 function storageWrites() {
   const out = new Map();   // "area:key" -> [files]
   const files = fs.readdirSync(PLATFORM)
@@ -58,8 +71,9 @@ function storageWrites() {
       const id = m[1] + ":" + resolveKey(src, m.index, m[2]);
       out.set(id, (out.get(id) || []).concat(f));
     }
-    assert.ok(!/\b(?:local|session)Storage\s*\[/.test(src),
-      f + " writes to storage with [ ], which this scan does not read: use setItem");
+    const missed = unreadWrites(src);
+    assert.deepStrictEqual(missed, [], f + " may write to storage in a way this scan does not read: "
+      + "call localStorage.setItem() or sessionStorage.setItem()");
   }
   return out;
 }
@@ -148,6 +162,46 @@ test("every browser-storage write belongs to a topic of section 17", () => {
   assert.ok(files.length >= 8, files.join(", "));
 });
 
+/* Three writes take their key from elsewhere ("key", "STORAGE[set]"): every key
+   that can reach them. */
+test("the keys handed to a storage helper belong to its topic", () => {
+  const args = (src, re) => [...src.matchAll(re)].map((m) => m[1].trim());
+  const lti = read("lti-complete.js");
+  const sent = args(lti, /(?<!function )\b_ltiSet\(\s*([^,]+),/g);
+  assert.ok(sent.length >= 2, "_ltiSet() calls not found");
+  assert.deepStrictEqual(sent.filter((a) => a !== "LTI_DONE_PREFIX + code"), []);
+  assert.strictEqual(resolveKey(lti, lti.length, "LTI_DONE_PREFIX"), "canamed_lti_done:");
+
+  const src = read("script.js");
+  assert.deepStrictEqual(args(src, /(?<!function )\b_coachSetDismissed\(\s*([^)]*)\)/g), ["key"]);
+  const init = src.match(/\nfunction initCoachDismiss\(\) \{\n([\s\S]*?)\n\}/);
+  assert.ok(init && /_coachSetDismissed\(key\)/.test(init[1]), "initCoachDismiss() not found");
+  assert.deepStrictEqual(
+    args(init[1], /\bwire\(\s*[^,]+,\s*([^,]+),/g).map((a) => resolveKey(src, src.length, a)),
+    ["canamed_coach_dismissed_modA", "canamed_coach_dismissed_modB"]);
+
+  const tours = read("tour.js").match(/const STORAGE = \{([\s\S]*?)\n  \};/);
+  assert.ok(tours, "tour.js: STORAGE not found");
+  assert.deepStrictEqual(args(tours[1].replace(/\/\/.*/g, ""), /\w+:\s*([^,\n]+)/g),
+    ['"canamed_tour_done"', '"canamed_tour_admin_done"', '"canamed_tour_student_done"', '"canamed_tour_student_moda_done"']);
+  for (const f of fs.readdirSync(PLATFORM).filter((x) => x.endsWith(".js") && !VENDORED.test(x))) {
+    if (f !== "script.js") assert.doesNotMatch(read(f), /\b_coachSetDismissed\b/, f);
+    if (f !== "lti-complete.js") assert.doesNotMatch(read(f), /\b_ltiSet\b/, f);
+  }
+});
+
+test("a write the scan cannot read is refused", () => {
+  for (const bad of ['localStorage.canamed_new = myName;', 'localStorage["canamed_new"] = 1;',
+    'const s = window.localStorage; s.setItem("canamed_new", 1);', 'keep(sessionStorage, "canamed_new");',
+    'const { setItem } = localStorage;', 'localStorage?.setItem("canamed_new", 1);']) {
+    assert.notDeepStrictEqual(unreadWrites(bad), [], bad);
+  }
+  for (const good of ['localStorage.setItem("k", 1);', 'if (window.localStorage) {}', 'if (localStorage.k === "v1") {}',
+    'sessionStorage.getItem("k")']) {
+    assert.deepStrictEqual(unreadWrites(good), [], good);
+  }
+});
+
 for (const lang of LANGS) {
   test("section 17 states every topic (" + lang + ")", () => {
     const s17 = section(lang, 17);
@@ -169,12 +223,21 @@ test("the stored joining details are the ones section 17 lists", () => {
 
 /* What section 17 promises about leaving. */
 const LEAVING = {
-  en: [/"Leave" button removes/, /replaces the lasting identifier with a new one/, /"No" to the question "Is this you\?"/,
-    /session code may stay/, /only close the tab/, /On a shared computer, press "Leave"/],
-  fr: [/bouton « Leave » \(Quitter\) efface/, /remplace l'identifiant durable par un nouveau/, /« Non » à la question « Est-ce bien vous \? »/,
-    /code de la séance peut rester/, /fermez seulement l'onglet/, /Sur un ordinateur partagé, appuyez sur « Leave »/],
-  ja: [/「Leave」（退出）ボタンを押すと/, /長期の識別子は新しいものに置き換わります/, /「ご本人ですか？」という質問に「いいえ」/,
-    /セッションコードは残ることがあります/, /タブを閉じただけでは/, /共用のコンピューターでは、席を離れる前に「Leave」/],
+  en: [/"Leave" button removes/, /removes the saved session code, but until you close the tab, the tab keeps the rest of the first list, including the code of its last session, its client ID and the error log/,
+    /lasting identifier is replaced with a new one, unless you are signed in with an account and choose to stay signed in/,
+    /only close the tab, your joining details and the lasting identifier stay in the browser until another student joins/,
+    /Your settings and the facilitator's items stay until this site's data is cleared/, /"No" to the question "Is this you\?"/,
+    /session code may stay/, /On a shared computer, press "Leave"/],
+  fr: [/bouton « Leave » \(Quitter\) efface/, /efface aussi le code de la séance enregistré, mais jusqu'à sa fermeture, l'onglet conserve le reste de la première liste, dont le code de sa dernière séance, son identifiant client et le journal d'erreurs/,
+    /identifiant durable est remplacé par un nouveau, sauf si vous êtes connecté·e avec un compte et choisissez de le rester/,
+    /fermez seulement l'onglet, vos informations d'inscription et l'identifiant durable restent dans le navigateur jusqu'à ce qu'une autre personne/,
+    /Vos réglages et les éléments propres aux animateurs restent jusqu'à ce que les données de ce site soient effacées/, /« Non » à la question « Est-ce bien vous \? »/,
+    /code de la séance peut rester/, /Sur un ordinateur partagé, appuyez sur « Leave »/],
+  ja: [/「Leave」（退出）ボタンを押すと/, /保存されているセッションコードも削除されますが、タブを閉じるまでは、最後に開いたセッションのコード、クライアントID、エラーログなど、1つ目の一覧の残りのもの/,
+    /長期の識別子は新しいものに置き換わります。ただし、アカウントでサインインしていて、サインアウトしないことを選んだ場合は変わりません/,
+    /タブを閉じただけでは、参加時の情報と長期の識別子は、他の人がそのブラウザで参加するか/,
+    /設定とファシリテーター用の項目は、このサイトのデータを消去するまで残ります/, /「ご本人ですか？」という質問に「いいえ」/,
+    /セッションコードは残ることがあります/, /共用のコンピューターでは、席を離れる前に「Leave」/],
 };
 for (const lang of LANGS) {
   test("section 17 says what leaving removes (" + lang + ")", () => {
@@ -199,6 +262,17 @@ test("leaving removes what section 17 says it removes", () => {
   assert.match(body("clearRoomInput"), /removeItem\("canamed_obs_spikes"\)/);
   assert.match(body("unknownVisitor"), /removeItem\("canamed_tab_seen"\)/);
   assert.match(body("leaveAndReload"), /forgetVisitor\(true\)/);
+});
+
+/* ...and what it says stays. If the code starts to clear one of these, that is
+   good news, and section 17 has to say so. */
+test("leaving keeps what section 17 says it keeps", () => {
+  const src = read("script.js");
+  assert.doesNotMatch(src, /sessionStorage\.removeItem\("canamed_tab_session"\)/);
+  assert.doesNotMatch(read("telemetry.js"), /sessionStorage\.removeItem/);
+  assert.doesNotMatch(src, /sessionStorage\.clear\(|localStorage\.clear\(/);
+  // A signed-in account that stays signed in gives its own identifier back.
+  assert.match(src, /if \(currentUser && !currentUser\.isAnonymous && currentUser\.uid\) \{\s*stableId = currentUser\.uid;\s*try \{ localStorage\.setItem\(STABLE_ID_KEY, stableId\)/);
 });
 
 /* Section 17 says that these two never leave the device. */
