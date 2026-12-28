@@ -148,6 +148,7 @@ function joinAs(name, o) {
   Object.assign(s, { currentUser: o.user || null, myName: name, sessionNum: "abc-def", myUniversity: "Caen",
     myYear: 3, myEnglish: "B2", myConsent: { workshop: true }, stamped: [] });
   s.currentProfile = o.profile || null;
+  s.resumeData = o.resume || null;   // the record as it was when the page was opened
   vm.runInContext('const RESUME_KEY = "canamed_resume"; function stampVisitor(n) { stamped.push(stableId + " " + n); }\n' +
     ["othersStored", "saveResume", "isAccount", "accountName", "savedJoiner", "otherJoiner", "askJoiner", "ownStableId"]
       .map((n) => extractFn(SCRIPT, n)).join("\n") + (o.run || "\nownStableId();"), s);
@@ -212,6 +213,22 @@ test("two students press Join before the server answered either: two identifiers
   assert.notStrictEqual(b.stableId, a.stableId);
 });
 
+/* The room in the record read when the page was opened is that student's. */
+const LAST = { sessionNum: "abc-def", name: "Zebulon", room: "Room 2" };
+for (const [what, name, kept, o] of [
+  ["it is theirs", " zebulon", true, { stored: MINE, saved: savedAs("Zebulon") }],
+  ["it is the last student's", "Beatrix", false, { stored: MINE, saved: savedAs("Zebulon") }],
+  ["it is the last student's, and they are on their own account", "Beatrix", false,
+    { stored: MINE, saved: savedAs("Zebulon"), user: { uid: MINE, isAnonymous: false } }],
+  ["it is the last student's, who has left in another tab since, and they are on their own account", "Beatrix", false,
+    { stored: MINE, user: { uid: MINE, isAnonymous: false } }],
+]) {
+  test("joining " + (kept ? "keeps" : "forgets") + " the room read at load when " + what, () => {
+    const s = joinAs(name, Object.assign({ resume: LAST }, o));
+    assert.deepStrictEqual(s.resumeData, kept ? LAST : null);
+  });
+}
+
 /* Where the name cannot tell, the student is asked: a corrected name, or
    somebody else; the account's owner, or somebody else. */
 const ACCOUNT = { uid: MINE, isAnonymous: false, email: "z@example.test" };
@@ -240,15 +257,15 @@ for (const [what, asked, name, o] of [
 async function answer(yes, o) {
   const s = joinAs("Beatrix", Object.assign({ run: "\n" }, o));
   Object.assign(s, { calls: [], _visitorAsked: false,
-    askVisitor: () => { if (o.meanwhile) o.meanwhile(s._store); return Promise.resolve(yes); },
+    askVisitor: () => { if (o.meanwhile) o.meanwhile(s._store, s); return Promise.resolve(yes); },
     resumeData: { sessionNum: "abc-def", name: "Zebulon", room: "Room 2" },
     clearRoomInput: () => s.calls.push("room"), clearLtiGrants: () => s.calls.push("grants"),
     confirmSignOut: () => { s.calls.push("sign out?"); return o.ok; },
     ensureSignedIn: () => { s.calls.push("anonymous"); s.currentUser = { uid: "anon", isAnonymous: true }; return Promise.resolve(); },
     auth: { signOut: () => { s.calls.push("out"); return o.fails ? Promise.reject(new Error("offline")) : Promise.resolve(); } },
     showAuthError: () => s.calls.push("error"), el: () => ({}),
-    enterWaiting: () => s.calls.push("join " + s._visitorAsked) });
-  vm.runInContext('askJoiner("Zebulon");', s);
+    enterWaiting: () => { s.calls.push("join " + s._visitorAsked); vm.runInContext("ownStableId();", s); } });
+  vm.runInContext("askJoiner(" + JSON.stringify(o.who || "Zebulon") + ");", s);
   await new Promise((r) => setImmediate(r));
   s.saved = JSON.parse(s._store.get("canamed_resume") || "null");
   return s;
@@ -259,6 +276,20 @@ test("Yes keeps the saved student's identifier, under the name now typed", async
   assert.strictEqual(s.saved.name, "Beatrix");
   assert.deepStrictEqual([...s.calls], ["join false"]);
   assert.strictEqual(s.resumeData.room, "Room 2");
+});
+test("Yes, on their own account: not taken into the room of the student before them", async () => {
+  const s = await answer(true, { stored: MINE, saved: savedAs("Zebulon"), user: ACCOUNT, who: "Beatrix P." });
+  assert.strictEqual(s.stableId, MINE);
+  assert.strictEqual(s.resumeData, null);
+});
+test("Yes, answered after they signed in in another tab: the account's identifier", async () => {
+  const s = await answer(true, { stored: OTHER, saved: savedAs("Zebulon"), meanwhile: (store, page) => {
+    page.currentUser = ACCOUNT;                    // as handleAuthStateChange() does
+    vm.runInContext("stableId = currentUser.uid;", page);
+    store.set("canamed_stable_id", ACCOUNT.uid);
+  } });
+  assert.strictEqual(s.stableId, ACCOUNT.uid);
+  assert.strictEqual(s._store.get("canamed_stable_id"), ACCOUNT.uid);
 });
 test("Yes, answered after somebody else joined in another tab: the identifier of the student who was asked about", async () => {
   const s = await answer(true, { stored: MINE, saved: savedAs("Zebulon"), meanwhile: (store) => {

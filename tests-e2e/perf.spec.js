@@ -1028,7 +1028,7 @@ const TTI_LIMIT_MS = onCI ? 6000 : 3000;
 //     Measured as deployed, v225 -> v226: 158.81 -> 159.28 KB, over the cap;
 //     twenty-two texts nothing shows went (the old "custom content" of the
 //     create form; five coach hints and the four old answer prompts of Module
-//     A): 158.76 KB. MARGIN ~0.24 KB.
+//     A): 158.82 KB. MARGIN ~0.18 KB.
 const FIRST_PARTY_BYTES_LIMIT_KB = 159;
 
 test.describe("Perf budget — splash", () => {

@@ -251,6 +251,25 @@ test.describe("LTI launch hand-off", () => {
     await expect(page.locator("#waiting"), "nor taken there afterwards").toBeVisible();
   });
 
+  test("the saved student had a room: another student, on their own account, waits for one of their own", async ({ page }) => {
+    const code = await createSession(page, "LTI room, account");
+    await seedIdentity(page, code, "A", "Room 2");
+    await page.evaluate(() => sessionStorage.clear());
+    await launch(page, code, "lti=" + ticket(code, { name: "B" }) + "&ltig=" + grant(code));
+    await page.evaluate(() => {   // as handleAuthStateChange() and loadProfile() leave the page
+      currentUser = { uid: "u_b", isAnonymous: false, email: "b@example.test" };
+      currentProfile = { name: "B" };
+      stableId = "u_b";
+      localStorage.setItem("canamed_stable_id", "u_b");
+    });
+    await join(page, "B");
+    expect((await ids(page, "B")).row).toBe("u_b");
+    const row = await page.evaluate(async () =>
+      Object.values((await db.ref(sPath("pool")).once("value")).val()).find((r) => r.name === "B"));
+    expect(row.room || null).toBeNull();
+    await expect(page.locator("#waiting"), "nor taken there afterwards").toBeVisible();
+  });
+
   test("a student who corrects their name votes once, and another student has a vote of their own", async ({ page }) => {
     const vote = (choice) => page.evaluate(async (c) => {
       refVotes = db.ref(sPath("rooms/Room 1/votes"));

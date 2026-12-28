@@ -2336,15 +2336,20 @@ function otherJoiner() {
   } catch (e) { return ""; }
 }
 /* Yes: the identifier saved when they were asked is theirs, under the name now
-   typed. No: nothing of the last student stays, their room included, and nobody
-   joins on an account that is not theirs. */
+   typed, and so is that student's room; an account's identifier stays its uid,
+   also when they signed in while they were asked. No: nothing of the last
+   student stays, their room included, and nobody joins on an account that is
+   not theirs. */
 function askJoiner(who) {
   const id = localStorage.getItem(STABLE_ID_KEY);
   askVisitor(who).then(yes => {
     const go = () => {
       _visitorAsked = false;
-      if (yes) stableId = id || stableId;
-      else resetStableId();
+      if (!yes) resetStableId();
+      else if (!isAccount()) stableId = id || stableId;
+      if (yes && resumeData && resumeData.name === who) {
+        resumeData = Object.assign({}, resumeData, { name: myName });
+      }
       saveResume(null, true);
       stampVisitor(myName);
       enterWaiting();
@@ -2372,10 +2377,12 @@ function askJoiner(who) {
 function ownStableId() {
   try {
     const s = savedJoiner();
+    // Read when the page was opened: the last student's room is not this one's.
+    if (resumeData && !s.named(resumeData.name)) resumeData = null;
     if (s.r && s.same && s.named(s.r.name)) return;
     if (!isAccount() && (s.r || !s.same)) {
       stableId = mintStableId();
-      resumeData = null;   // read when the page was opened: the last student's
+      resumeData = null;
     }
   } catch (e) { return; }
   saveResume(null, true);
