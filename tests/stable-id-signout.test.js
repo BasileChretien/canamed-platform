@@ -147,8 +147,10 @@ function joinAs(name, o) {
   if (o.blocked) s.localStorage.getItem = () => { throw new Error("blocked"); };
   Object.assign(s, { currentUser: o.user || null, myName: name, sessionNum: "abc-def", myUniversity: "Caen",
     myYear: 3, myEnglish: "B2", myConsent: { workshop: true }, stamped: [] });
+  s.currentProfile = o.profile || null;
   vm.runInContext('const RESUME_KEY = "canamed_resume"; function stampVisitor(n) { stamped.push(stableId + " " + n); }\n' +
-    ["othersStored", "saveResume", "ownStableId"].map((n) => extractFn(SCRIPT, n)).join("\n") + "\nownStableId();", s);
+    ["othersStored", "saveResume", "isAccount", "accountName", "savedJoiner", "otherJoiner", "askJoiner", "ownStableId"]
+      .map((n) => extractFn(SCRIPT, n)).join("\n") + (o.run || "\nownStableId();"), s);
   return s;
 }
 const savedAs = (name) => JSON.stringify({ sessionNum: "abc-def", name, room: "Room 2" });
@@ -174,11 +176,10 @@ for (const [what, o] of [
 }
 
 for (const [what, name, o] of [
-  ["nobody joined in this browser before", "Beatrix", { stored: MINE }],
   ["they are the saved student", "Beatrix", { stored: MINE, saved: savedAs("Beatrix") }],
   ["they typed their name with other capitals and a space", " beatrix ", { stored: MINE, saved: savedAs("Beatrix") }],
-  ["they are signed in: an account's identifier is its own", "Beatrix",
-    { stored: OTHER, saved: savedAs("Zebulon"), user: { uid: MINE, isAnonymous: false } }],
+  ["they are signed in, and joined here before", "Beatrix",
+    { stored: MINE, saved: savedAs("Beatrix"), user: { uid: MINE, isAnonymous: false } }],
   ["storage is blocked", "Beatrix", { blocked: true }],
 ]) {
   test("joining keeps the identifier when " + what, () => {
@@ -187,6 +188,104 @@ for (const [what, name, o] of [
     assert.strictEqual(s._store.get("canamed_resume"), o.saved, "and nothing is saved here");
   });
 }
+
+/* The record is there from the moment Join is pressed. It used to be written once
+   the server had answered: until then, a second student in another tab found no
+   record, and took the first one's identifier. */
+for (const [what, o] of [
+  ["nobody joined in this browser before", { stored: MINE }],
+  ["they are signed in: an account's identifier is its own",
+    { stored: OTHER, saved: savedAs("Zebulon"), user: { uid: MINE, isAnonymous: false } }],
+]) {
+  test("joining keeps the identifier, and saves the student at once, when " + what, () => {
+    const s = joinAs("Beatrix", o);
+    assert.strictEqual(s.stableId, MINE);
+    assert.strictEqual(s._store.get("canamed_stable_id"), MINE);
+    assert.strictEqual(JSON.parse(s._store.get("canamed_resume")).name, "Beatrix");
+    assert.deepStrictEqual([...s.stamped], [MINE + " Beatrix"]);
+  });
+}
+test("two students press Join before the server answered either: two identifiers", () => {
+  const a = joinAs("Zebulon", { stored: MINE });
+  const b = joinAs("Beatrix", { stored: a._store.get("canamed_stable_id"), saved: a._store.get("canamed_resume") });
+  assert.strictEqual(a.stableId, MINE);
+  assert.notStrictEqual(b.stableId, a.stableId);
+});
+
+/* Where the name cannot tell, the student is asked: a corrected name, or
+   somebody else; the account's owner, or somebody else. */
+const ACCOUNT = { uid: MINE, isAnonymous: false, email: "z@example.test" };
+for (const [what, asked, name, o] of [
+  ["nobody joined here before", "", "Beatrix", { stored: MINE }],
+  ["it is the saved student", "", " beatrix", { stored: MINE, saved: savedAs("Beatrix") }],
+  ["the saved student of this session has another name", "Zebulon", "Beatrix", { stored: MINE, saved: savedAs("Zebulon") }],
+  ["... also when they joined in another tab", "Zebulon", "Beatrix", { stored: OTHER, saved: savedAs("Zebulon") }],
+  ["the saved student is another session's", "", "Beatrix",
+    { stored: MINE, saved: JSON.stringify({ sessionNum: "old-one", name: "Zebulon" }) }],
+  ["the name is the account's", "", "zebulon p.", { stored: MINE, user: ACCOUNT, profile: { name: "Zebulon P." } }],
+  ["the name is not the account's", "Zebulon P.", "Beatrix", { stored: MINE, user: ACCOUNT, profile: { name: "Zebulon P." } }],
+  ["the account has no profile", "z@example.test", "Beatrix", { stored: MINE, user: ACCOUNT }],
+  ["the account joined here under that name before", "", "Zeb",
+    { stored: MINE, saved: savedAs("Zeb"), user: ACCOUNT, profile: { name: "Zebulon P." } }],
+  ["the account joined here under another name than its own", "Zebulon P.", "Beatrix",
+    { stored: MINE, saved: savedAs("Zeb"), user: ACCOUNT, profile: { name: "Zebulon P." } }],
+  ["storage is blocked", "", "Beatrix", { blocked: true }],
+]) {
+  test("on Join, " + (asked ? "asks" : "asks nothing") + " when " + what, () => {
+    const s = joinAs(name, Object.assign({ run: "\nvar asked = otherJoiner();" }, o));
+    assert.strictEqual(s.asked, asked);
+  });
+}
+
+async function answer(yes, o) {
+  const s = joinAs("Beatrix", Object.assign({ run: "\n" }, o));
+  Object.assign(s, { calls: [], _visitorAsked: false,
+    askVisitor: () => Promise.resolve(yes),
+    clearRoomInput: () => s.calls.push("room"), clearLtiGrants: () => s.calls.push("grants"),
+    confirmSignOut: () => { s.calls.push("sign out?"); return o.ok; },
+    ensureSignedIn: () => { s.calls.push("anonymous"); s.currentUser = { uid: "anon", isAnonymous: true }; return Promise.resolve(); },
+    auth: { signOut: () => { s.calls.push("out"); return o.fails ? Promise.reject(new Error("offline")) : Promise.resolve(); } },
+    showAuthError: () => s.calls.push("error"), el: () => ({}),
+    joinParticipant: () => s.calls.push("join " + s._visitorAsked) });
+  vm.runInContext('askJoiner("Zebulon");', s);
+  await new Promise((r) => setImmediate(r));
+  s.saved = JSON.parse(s._store.get("canamed_resume") || "null");
+  return s;
+}
+test("Yes keeps the saved student's identifier, under the name now typed", async () => {
+  const s = await answer(true, { stored: OTHER, saved: savedAs("Zebulon") });
+  assert.strictEqual(s.stableId, OTHER);
+  assert.strictEqual(s.saved.name, "Beatrix");
+  assert.deepStrictEqual([...s.calls], ["join false"]);
+});
+test("No leaves nothing of the saved student, and takes a new identifier", async () => {
+  const s = await answer(false, { stored: MINE, saved: savedAs("Zebulon") });
+  assert.match(s.stableId, /^s[0-9a-f]{16}$/);
+  assert.notStrictEqual(s.stableId, MINE);
+  assert.strictEqual(s._store.get("canamed_stable_id"), s.stableId);
+  assert.strictEqual(s.saved.name, "Beatrix");
+  assert.deepStrictEqual([...s.calls], ["room", "grants", "join false"]);
+});
+test("No, on somebody's account: signed out first, then joined under a new identifier", async () => {
+  const s = await answer(false, { stored: MINE, saved: savedAs("Zebulon"), user: ACCOUNT, ok: true });
+  assert.deepStrictEqual([...s.calls], ["room", "grants", "sign out?", "out", "anonymous", "join false"]);
+  assert.match(s.stableId, /^s[0-9a-f]{16}$/);
+  assert.notStrictEqual(s.stableId, MINE);
+});
+for (const [what, o, last] of [["the account is kept", { ok: false }, "sign out?"], ["signing out fails", { ok: true, fails: true }, "error"]]) {
+  test("No, but " + what + ": nobody joins under it", async () => {
+    const s = await answer(false, Object.assign({ stored: MINE, saved: savedAs("Zebulon"), user: ACCOUNT }, o));
+    assert.strictEqual(s.calls[s.calls.length - 1], last);
+    assert.strictEqual(s.saved, null, "nothing of the last student stays");
+    assert.strictEqual(s.stableId, MINE, "the account's, as long as it is signed in");
+    assert.strictEqual(s._visitorAsked, false, "Join can be pressed again");
+  });
+}
+test("joinParticipant() asks before it commits to anything, and not twice at once", () => {
+  const join = extractFn(SCRIPT, "joinParticipant");
+  assert.match(join, /if \(joined \|\| _visitorAsked \|\|/);
+  assert.ok(join.indexOf("askJoiner(") > 0 && join.indexOf("askJoiner(") < join.indexOf("joined = true"));
+});
 
 test("joinParticipant() settles the identifier before anything is written under it", () => {
   const join = extractFn(SCRIPT, "joinParticipant");

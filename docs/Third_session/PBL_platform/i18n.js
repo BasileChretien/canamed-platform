@@ -202,13 +202,9 @@
       "splash.create.workshop-label": "Workshop label",
       "splash.create.workshop-optional": "(optional)",
       "splash.create.workshop-placeholder": "e.g. Caen × Nagoya — June 2026",
-      "splash.create.content-label": "Scenario (the clinical case for this workshop)",
       "splash.create.password-label": "Set a session password",
       "splash.create.password-placeholder": "something only the facilitators will know",
       "splash.create.password-hint": "You'll need this to re-open the admin dashboard if you reload the page. Students never see it. Use a fresh password — not your university one.",
-      "splash.create.builtin-group": "Built-in scenarios",
-      "splash.create.mine-group": "My scenarios",
-      "splash.create.shared-group": "Shared scenarios",
       "splash.create.report": "Report this scenario",
       "splash.create.report-title": "Report this scenario?",
       "splash.create.report-confirm": "Moderators will review this scenario. You can only report it once.",
@@ -216,11 +212,6 @@
       "splash.create.report-sent": "Report sent to the moderators",
       "splash.create.report-signin": "Sign in to report a scenario",
       "splash.create.report-failed": "Couldn't send your report. Try again.",
-      "splash.create.advanced-toggle": "Create new content (advanced) ↓",
-      "splash.create.custom-label": "Custom content (JSON)",
-      "splash.create.custom-help": "Paste a JSON object with the keys name, case, scoring, penalties, decisions — see the README for the full structure. Use \"Load template\" to start from the built-in content, then edit only what you need.",
-      "splash.create.custom-desc": "Paste a JSON object describing your case. Use 'Load template' to start from the built-in content.",
-      "splash.create.load-template": "Load template",
       "splash.create.back": "← Back",
       "splash.create.submit": "Create session",
       "splash.create.clone-last": "Clone last workshop ↻",
@@ -726,16 +717,11 @@
       "modA.chart.tabs.dialogue": "Dialogue",
       "modA.chart.tabs.dialogue.unread": "New reply",
       "modA.chart.investigations.hint": "Order any investigation you think is indicated — these are yours to choose, like the examination. Ordering one that isn't indicated still costs points.",
-      "modA.coach.add-hypothesis": "You've gathered some info — now agree on at least one working hypothesis above (what do you suspect?) before you commit to investigations and a plan.",
       "modA.coach.read-case": "Read the case, then ask {patientName}, examine and investigate to work it up.",
       "modA.coach.gather": "Work the case up — ask, examine, investigate. When you're ready, write a working hypothesis to unlock the discussion.",
       "modA.coach.open-discussion": "✓ Hypotheses in — open Debate & answers and tackle the two questions together: your diagnosis & plan, and pain across cultures.",
-      "modA.coach.in-discussion": "In Debate & answers — debate the two questions with your group and capture your answers.",
       "modA.coach.bullets-partial": "Capturing answers — {n} still to add to cover both questions.",
       "modA.coach.bullets-complete": "✓ Both questions answered. Add more refinements or wait for your facilitator.",
-      "modA.coach.btn.open-discussion": "Open Debate →",
-      "modA.coach.btn.open-answers": "Open Group answers →",
-      "modA.coach.synthesis-unlocked": "✓ <strong>Hypotheses in — Phase 3 (Debate) is open.</strong> The discussion prompts are below; both a Caen and a Nagoya voice must speak on each comparison prompt.",
       "modB.coach.pick-role": "Read the situation together, then take a seat below — there's no wrong choice, and you'll swap roles and replay.",
       "modB.coach.roleplay": "Roles set! Play the scene, then talk it through and vote — and you'll swap roles and replay.",
       "modB.coach.bullets-partial": "Capturing your answers — {n} still to add.",
@@ -991,7 +977,7 @@
   // v10s cover DISJOINT locale changes: a browser holding main's v10 would
   // never refetch and would miss the picker's strings entirely. The union
   // therefore needs a number neither side has used.
-  const LOCALE_VERSION = "v41";  // notice version PIS v17
+  const LOCALE_VERSION = "v42";  // texts nothing shows removed
   const _localeLoads = {}; // lang -> Promise<table>; de-dupes concurrent loads
 
   function dispatchLangChange(lang) {

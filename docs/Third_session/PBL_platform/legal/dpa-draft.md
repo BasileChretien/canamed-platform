@@ -5243,8 +5243,11 @@ the study protocol joins nothing across sessions — the difference matters for
 item 3 of R10.)* Across sessions it persists
 unconditionally for a signed-in participant; for an anonymous one only until
 they leave through "Leave", "use a different session" or "forget this session",
-or (since shell v226) until somebody joins in that browser under another name,
-each of which clears it.
+or (since shell v226) until somebody else joins in that browser, each of which
+clears it. Somebody else: under another name than the last one, or, in the same
+session, on answering "No" to "Is this you?". The same question is asked when an
+account is signed in under another name; "No" offers to sign it out, and nobody
+joins while it stays signed in.
 It serves a research purpose, and it keys each ballot so that a person has one
 vote. The notice describes it since PIS v17 (section 17). **[CONTROLLER / DPO TO DECIDE its lawful basis, and whether it should
 be set only for participants who ticked the research box.]**

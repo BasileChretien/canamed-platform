@@ -279,11 +279,16 @@ async function secondStudent(context, name = "Beatrix") {
   await joinAs(tab, name);
   return tab;
 }
-async function joinAs(tab, name) {
+/* `last`: the student saved here, whom they say they are not. */
+async function joinAs(tab, name, last) {
   await tab.locator("#name-input").fill(name);
   await tab.locator("#uni-input").selectOption("Nagoya");
   await tab.locator("#consent-workshop").check();
   await tab.locator("#join-btn").dispatchEvent("click");
+  if (last) {
+    await expect(tab.locator("#canamed-modal-message")).toContainText(last, { timeout: 15_000 });
+    await no(tab);
+  }
   await expect(tab.locator("#waiting")).toBeVisible({ timeout: 15_000 });
 }
 const storedName = (page) => page.evaluate(() => [JSON.parse(localStorage.getItem("canamed_resume") || "{}").name || null,
@@ -430,7 +435,7 @@ for (const first of ["left", "is still there"]) {
       // The page is reloading: the splash is there before the script is.
       await page.waitForFunction((o) => typeof stableId === "string" && stableId !== o, old, { timeout: 15_000 });
     }
-    await joinAs(tab, "Beatrix");
+    await joinAs(tab, "Beatrix", first === "left" ? undefined : NAME);
     const now = await idIn(tab);
     expect(await joinedId(tab, "Beatrix")).toBe(now.page);
     expect(now.stored).toBe(now.page);
@@ -442,6 +447,60 @@ for (const first of ["left", "is still there"]) {
     expect((await idIn(tab)).page).toBe(now.page);
   });
 }
+
+test("two students press Join before the server has answered the first: two identifiers", async ({ page, context }) => {
+  await seedSession(page, "at-once");
+  await enterCode(page, "at-once");
+  const tab = await newTab(context);
+  await expect(tab.locator("#name-input")).toBeVisible({ timeout: 15_000 });
+  await page.evaluate(() => { claimMembership = () => new Promise(() => {}); });   // no answer yet
+  await joinAs(page, NAME);
+  await joinAs(tab, "Beatrix", NAME);
+  const [a, b] = [await idIn(page), await idIn(tab)];
+  expect(b.page).not.toBe(a.page);
+  expect(b.stored).toBe(b.page);
+});
+
+/* An account left signed in: its identifier is its uid, whoever joins. */
+for (const [who, typed, ok] of /** @type {[string, string, boolean | null][]} */ ([
+  ["its owner", "Zebulon Profile", null], ["somebody else, who signs it out", "Beatrix", true], ["somebody else, who keeps it signed in", "Beatrix", false]]))
+test("joining on an account: " + who, async ({ page }) => {
+  const said = [];
+  page.on("dialog", (d) => { said.push(d.message()); (ok ? d.accept() : d.dismiss()).catch(() => {}); });
+  await seedSession(page, "acct-join");
+  await enterCode(page, "acct-join");
+  await signedIn(page);
+  await page.evaluate(() => {
+    stableId = currentUser.uid;   // handleAuthStateChange()
+    localStorage.setItem("canamed_stable_id", stableId);
+    const out = auth.signOut;
+    auth.signOut = () => out().then(() => { currentUser = null; });
+    ensureSignedIn = () => Promise.resolve(null);
+  });
+  await page.locator("#name-input").fill(typed);
+  await page.locator("#uni-input").selectOption("Caen");
+  await page.locator("#consent-workshop").check();
+  await page.locator("#join-btn").dispatchEvent("click");
+  if (ok !== null) {
+    await expect(asked(page)).toBeVisible({ timeout: 15_000 });
+    await expect(page.locator("#canamed-modal-message")).toContainText("Zebulon Profile");
+    await no(page);
+    await expect.poll(() => said.join()).toContain("Zebulon Profile");
+  }
+  if (ok === false) {
+    await expect(asked(page)).toHaveCount(0);
+    await expect(page.locator("#waiting"), "nobody joins under an account that is not theirs").toBeHidden();
+    await expect(page.locator("#name-input")).toHaveValue(typed);
+    return;
+  }
+  await expect(page.locator("#waiting")).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator("#waiting-name")).toHaveText(typed);
+  const id = await idIn(page);
+  expect(await joinedId(page, typed)).toBe(id.page);
+  expect(id.stored).toBe(id.page);
+  expect(id.page === "u_z").toBe(ok === null);
+  expect(await signedOut(page)).toBe(ok ? "1" : null);
+});
 
 test("one student in two tabs is asked in the new one only", async ({ page, context }) => {
   await join(page, "same-twice");

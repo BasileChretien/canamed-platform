@@ -1023,6 +1023,12 @@ const TTI_LIMIT_MS = onCI ? 6000 : 3000;
 //     2026-06) and two functions nothing called went: 158.79 KB. Review round 2:
 //     each tab keeps to its own student, a few texts nothing shows went: 158.81 KB.
 //     MARGIN ~0.19 KB.
+//   2026-12-29: CAP UNCHANGED (159). Whose identifier a student joins under on
+//     a shared computer (shell v226: savedJoiner, otherJoiner, askJoiner).
+//     Measured as deployed, v225 -> v226: 158.81 -> 159.28 KB, over the cap;
+//     fourteen texts nothing shows went (the old "custom content" of the create
+//     form, five coach hints of Module A): 158.92 KB. MARGIN ~0.08 KB: the next
+//     change to these files needs a reclaim of its own.
 const FIRST_PARTY_BYTES_LIMIT_KB = 159;
 
 test.describe("Perf budget — splash", () => {

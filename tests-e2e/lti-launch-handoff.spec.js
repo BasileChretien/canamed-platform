@@ -71,7 +71,7 @@ async function launch(page, code, fragment) {
 
 /** Press Join as the person in front of the screen would: a university, the
  *  workshop consent, the button. */
-async function join(page, name) {
+async function join(page, name, answer) {
   if (name !== undefined) await page.locator("#name-input").fill(name);
   await page.locator("#uni-input").selectOption("Caen");
   await page.locator("#consent-workshop").evaluate((box) => {
@@ -79,7 +79,14 @@ async function join(page, name) {
     box.dispatchEvent(new Event("change", { bubbles: true }));
   });
   await page.locator("#join-btn").dispatchEvent("click");
+  if (answer) {   // "Is this you?", about the student saved here
+    await expect(page.locator("#canamed-modal[open]")).toBeVisible({ timeout: 15_000 });
+    await expect(page.locator("#waiting"), "nobody joins before the answer").toBeHidden();
+    await expect(page.locator("#canamed-modal-message")).toContainText(answer[0]);
+    await page.locator(answer[1] ? "#canamed-modal-confirm" : "#canamed-modal-cancel").dispatchEvent("click");
+  }
   await expect(page.locator("#waiting")).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator("#canamed-modal[open]")).toHaveCount(0);
 }
 
 /** "This device already joined `code` as `name`, consent at today's notice":
@@ -204,15 +211,15 @@ test.describe("LTI launch hand-off", () => {
     expect(await page.locator("#consent-workshop").isChecked()).toBe(false);
 
     // B corrects the name and joins: B's grant, B's join.
-    await join(page, "B");
+    await join(page, "B", ["A", false]);
     await expect(page.locator("#waiting-name")).toHaveText("B");
     expect(await grantsOf(page)).toEqual({ [GRANT_PREFIX + norm(code)]: g });
   });
 
   /* The lasting identifier keys the ballots and links the research records. The
-     page does not ask "Is this you?" here, so the name they join under tells. */
+     page asks "Is this you?" on Join, when the name is not the saved student's. */
   for (const [who, name, same] of /** @type {[string, string, boolean][]} */ ([
-    ["another student", "B", false], ["the saved student", "A", true], ["the saved student, typed otherwise", " a ", true]]))
+    ["another student", "B", false], ["the saved student, who corrects their name", "A. Corrected", true], ["the saved student", "A", true], ["the saved student, typed otherwise", " a ", true]]))
   test("a launch with a grant, joined by " + who + ": the lasting identifier is " + (same ? "kept" : "a new one"), async ({ page }) => {
     const code = await createSession(page, "LTI identifier");
     await seedIdentity(page, code, "A");
@@ -220,7 +227,7 @@ test.describe("LTI launch hand-off", () => {
     expect(old).toMatch(/^s[0-9a-f]{16}$/);
     await page.evaluate(() => sessionStorage.clear());   // a tab of their own
     await launch(page, code, "lti=" + ticket(code, { name }) + "&ltig=" + grant(code));
-    await join(page, name);
+    await join(page, name, name.trim().toLowerCase() === "a" ? undefined : ["A", same]);
     const now = await ids(page, name.trim());
     expect(now.row, "their waiting-list row carries this page's identifier").toBe(now.page);
     expect(now.stored).toBe(now.page);
@@ -229,6 +236,27 @@ test.describe("LTI launch hand-off", () => {
     await page.reload();
     await expect(page.locator("#waiting-name")).toHaveText(name.trim(), { timeout: 15_000 });
     expect((await ids(page, name.trim())).page).toBe(now.page);
+  });
+
+  test("a student who corrects their name votes once, and another student has a vote of their own", async ({ page }) => {
+    const vote = (choice) => page.evaluate(async (c) => {
+      refVotes = db.ref(sPath("rooms/Room 1/votes"));
+      castVote("d1", c);
+      await new Promise((r) => setTimeout(r, 300));
+      return Object.values((await refVotes.child("d1/ballots").once("value")).val() || {}).map((b) => b.choice).sort();
+    }, choice);
+    const code = await createSession(page, "LTI one vote");
+    const again = async (name, answer) => {
+      await page.evaluate(() => sessionStorage.clear());   // the LMS opens a new tab
+      await launch(page, code, "lti=" + ticket(code, { name }) + "&ltig=" + grant(code));
+      await join(page, name, answer);
+    };
+    await again("Taro");
+    expect(await vote(0)).toEqual([0]);
+    await again("Taro Yamada", ["Taro", true]);
+    expect(await vote(1), "their second vote replaces the first").toEqual([1]);
+    await again("Beatrix", ["Taro Yamada", false]);
+    expect(await vote(2)).toEqual([1, 2]);
   });
 
   test("without a grant, the saved identity still resumes on its own", async ({ page }) => {

@@ -325,7 +325,7 @@ function joinPage(purpose, boxes) {
     readSession: () => "abc-def",
     readName: () => el("name-input").value || null,
     serverNow: () => NOW,
-    keepLtiGrant() {}, ltiReportCompletion() {}, dbInit() {}, leaveAndReload() {}, ownStableId() {},
+    keepLtiGrant() {}, ltiReportCompletion() {}, dbInit() {}, leaveAndReload() {}, ownStableId() {}, otherJoiner: () => "", _visitorAsked: false,
     _wireDataRightsExport() {}, runWithdrawalFlow() {}, focusHeading() {}, updateWaitingStatus() {},
     rebuildCaseDerived() {}, _joinParticipantAfterAuth() {},
     ensureSignedIn: () => new Promise(() => {}),

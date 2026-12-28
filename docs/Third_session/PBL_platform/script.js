@@ -2245,7 +2245,7 @@ function mintClientId() {
        new-tab on the same browser yields the same value. Cleared by
        leaveAndReload / switchSession / forgetSavedSession, by
        accountSignOut / accountDelete (resetStableId), and when somebody else
-       joins without any of these (ownStableId), so a shared lab
+       joins without any of these (askJoiner, ownStableId), so a shared lab
        machine does not bleed the previous student's id into the next.
    localStorage availability is best-effort — private mode / disabled
    storage falls back to the in-memory value (still better than nothing
@@ -2316,19 +2316,61 @@ function saveResume(room, joining) {
   } catch (e) {}
 }
 
+/* Whether the browser's record is under the name now typed, and under the
+   stableId of this page. Throws when storage is blocked. */
+function savedJoiner() {
+  const r = JSON.parse(localStorage.getItem(RESUME_KEY));
+  return { r: r, named: n => String(n || "").trim().toLowerCase() === myName.trim().toLowerCase(),
+    same: localStorage.getItem(STABLE_ID_KEY) === stableId };
+}
+/* On Join: whom to ask "Is this you?" about, or "". A name that is not the
+   account's, or not the one saved for this session, is a correction or somebody
+   else: only they know. Taken for one another, two students share an identifier;
+   taken for two, one student votes twice. */
+function otherJoiner() {
+  try {
+    const s = savedJoiner(), r = s.r;
+    if (r && s.same && s.named(r.name)) return "";
+    const who = isAccount() ? accountName() : r && r.sessionNum === sessionNum && r.name;
+    return who && !s.named(who) ? who : "";
+  } catch (e) { return ""; }
+}
+/* Yes: the saved identifier is theirs, under the name now typed. No: nothing of
+   the last student stays, and nobody joins on an account that is not theirs. */
+function askJoiner(who) {
+  askVisitor(who).then(yes => {
+    const go = () => {
+      _visitorAsked = false;
+      if (yes) stableId = localStorage.getItem(STABLE_ID_KEY) || stableId;
+      else resetStableId();
+      saveResume(null, true);
+      joinParticipant();
+    };
+    if (yes) return go();
+    clearRoomInput();
+    clearLtiGrants();
+    localStorage.removeItem(RESUME_KEY);
+    if (!isAccount()) return go();
+    if (!confirmSignOut()) return;
+    _visitorAsked = true;   // Join waits
+    auth.signOut().then(ensureSignedIn).then(go, e => {
+      _visitorAsked = false;
+      showAuthError(el("lobby-hint"), e);
+    });
+  });
+}
 /* On joining. The stableId this page was opened with is the last student's when
    the browser's record is under another name (they closed their tab, or are in
    another one), or when the browser has another by now (they left, or signed
-   out, in another tab). Then this student takes a new one, saved with their
-   record at once. An account's is its uid, whoever joined before. */
+   out, in another tab). Then this student takes a new one. An account's is its
+   uid, whoever joined before. Saved at once: the next one to press Join, in
+   another tab, must find them. */
 function ownStableId() {
-  if (currentUser && !currentUser.isAnonymous) return;
-  const norm = s => String(s || "").trim().toLowerCase();
   try {
-    const r = JSON.parse(localStorage.getItem(RESUME_KEY));
-    if (localStorage.getItem(STABLE_ID_KEY) === stableId && (!r || norm(r.name) === norm(myName))) return;
+    const s = savedJoiner();
+    if (s.r && s.same && s.named(s.r.name)) return;
+    if (!isAccount() && (s.r || !s.same)) stableId = mintStableId();
   } catch (e) { return; }
-  stableId = mintStableId();
   saveResume(null, true);
   stampVisitor(myName);
 }
@@ -3503,7 +3545,7 @@ const CONSENT_NOTICE_VERSION = "PIS-v17-2026-12";
 
 /* ===================== PARTICIPANT: JOIN -> WAITING -> ROOM ===================== */
 function joinParticipant() {
-  if (joined || !sessionPurpose) return;   // "": unreadable, nothing to join under
+  if (joined || _visitorAsked || !sessionPurpose) return;   // "": unreadable, nothing to join under
   if (sharedExpectedButBroken()) { el("lobby-hint").textContent = SDK_BROKEN_MSG; return; }
   el("lobby-hint").textContent = "";
   // The workshop box is required (in a research session); the research box
@@ -3536,6 +3578,8 @@ function joinParticipant() {
     );
     return;
   }
+  const other = otherJoiner();
+  if (other) return askJoiner(other);
   joined = true;
   keepLtiGrant(sessionNum);
   ltiReportCompletion();
@@ -10396,10 +10440,13 @@ function forgetVisitor(codeToo) {
    the next visitor's form: offer to sign it out. */
 function reloadSignedOut() {
   const go = () => location.reload();
-  if (!auth || !currentUser || currentUser.isAnonymous) return go();
-  const who = (currentProfile && currentProfile.name) || currentUser.email || "";
-  if (!confirm(t("lobby.visitor-sign-out").replace("{name}", () => who))) return go();
+  if (!auth || !isAccount() || !confirmSignOut()) return go();
   auth.signOut().then(go, go);
+}
+function isAccount() { return !!currentUser && !currentUser.isAnonymous; }
+function accountName() { return (currentProfile && currentProfile.name) || currentUser.email || ""; }
+function confirmSignOut() {
+  return confirm(t("lobby.visitor-sign-out").replace("{name}", accountName));
 }
 
 /* ── Is this you? ─────────────────────────────────────────────────────────
