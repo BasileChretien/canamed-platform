@@ -69,7 +69,7 @@
     <!-- ================== ENGLISH (canonical, legally binding) ===================== -->
     <section data-priv-lang="en">
     <p class="meta">
-      Notice version <strong>PIS v16 · 2026-12</strong>.
+      Notice version <strong>PIS v17 · 2026-12</strong>.
       <a href="index.html">← Back to the platform</a>
     </p>
 
@@ -480,8 +480,13 @@
       this study.</p>
 
     <h2>16. Versioning</h2>
-    <p>Version <strong>PIS v16 · 2026-12</strong>.
-      <strong>Material changes since PIS v15:</strong>
+    <p>Version <strong>PIS v17 · 2026-12</strong>.
+      <strong>Material changes since PIS v16:</strong>
+      section 17 now lists everything the platform keeps in your browser, and
+      says what the "Leave" button removes. Earlier versions left out your name
+      and other joining details, the lasting identifier and the observer's
+      notes. The time you last used the tab is new since December 2026.
+      <strong>Material changes since PIS v15, carried forward:</strong>
       section 15 now says where the ethics-committee reviews stand. PIS v15 and
       earlier versions said that the Caen committee had approved the study.
       That was wrong.
@@ -617,11 +622,60 @@
       <a href="mailto:canamed-ethics@unicaen.fr">canamed-ethics@unicaen.fr</a>.</p>
 
     <h2>17. Local data on your device</h2>
-    <p>sessionStorage: per-tab client ID (cleared on tab close), error-log
-      buffer (cleared on tab close). localStorage: session code, resume
-      details, sound preference, UI language, facilitator's last workshop
-      setup (<strong>never any password</strong>). No third-party cookies,
-      no tracking pixels.</p>
+    <p>The platform keeps the items below in the browser you are using. There
+      are no third-party cookies and no tracking pixels, and
+      <strong>no password is ever kept</strong>.</p>
+    <p><strong>Until you close the tab</strong> (in sessionStorage; a browser
+      that reopens a closed tab may bring them back):</p>
+    <ul>
+      <li>the random client ID of this tab (section 4), and the code of the last
+        session opened in it;</li>
+      <li>the time you last used this tab, with your name and the lasting
+        identifier described below. After a pause, the platform uses it to
+        decide whether to ask "Is this you?";</li>
+      <li>the ticks and notes of the observer's checklist, if you fill it in.
+        They stay on this device and are not sent to us;</li>
+      <li>an error log: the last technical errors, with the time, the page, your
+        language and your browser's type. It is not sent to us;</li>
+      <li>a marker that shows you a message once, for example that your session
+        has ended;</li>
+      <li>if you came from your course's learning platform, the completion pass
+        described in section 19, and whether your completion was reported.</li>
+    </ul>
+    <p><strong>After you close the tab</strong> (in localStorage):</p>
+    <ul>
+      <li>your name, university, year of study, English level and consent
+        choices, with the session code and your group, so that you can come back
+        to the session;</li>
+      <li>a lasting random identifier. If you sign in with an account, it is the
+        account's identifier instead. It makes sure that you have one vote in
+        each team decision. In research sessions it is also the linkage
+        identifier of section 4;</li>
+      <li>your settings and what you have already seen: language, sound, colour
+        theme, word help, chat settings, open panels, your role in the role-play,
+        guided tours, tips you closed, and the simulated patient's notice;</li>
+      <li>for facilitators only: the last workshop's setup, the codes, names and
+        summary figures of the sessions run from this browser, the number of
+        participants expected, and whether help alerts are muted.</li>
+    </ul>
+    <p>The "Leave" button removes your name and the other joining details, the
+      observer's notes, the time of last use and the completion pass. It also
+      removes the saved session code, but until you close the tab, the tab keeps
+      the rest of the first list, including the code of its last session, its
+      client ID and the error log. The lasting identifier is replaced with a new
+      one, unless you are signed in with an account and choose to stay signed in.
+      If another student has joined in another tab of the same browser since, the
+      joining details and the identifier kept are theirs, and they stay. Answering
+      "No" to the question "Is this you?" removes the same items, but the session
+      code may stay. It also stays when a facilitator leaves. Your settings stay
+      in every case. If you are signed in with an account, the platform then asks
+      whether to sign you out as well.</p>
+    <p>If you only close the tab, the items of the second list may stay in the
+      browser, even after another student joins in it. Clearing this site's data
+      removes them all.
+      <strong>On a shared computer, press "Leave" before you go.</strong></p>
+    <p>The browser also keeps a copy of the platform's own files, so that pages
+      open faster, and a technical note about how it reaches the database.</p>
     <p>The browser also stores the sign-in credential behind the technical
       identifier described in section 4 (in IndexedDB, or in localStorage
       where IndexedDB is unavailable). That is what keeps the identifier the
@@ -685,7 +739,7 @@
     <!-- ================== FRANÇAIS ===================== -->
     <section data-priv-lang="fr" hidden>
     <p class="meta">
-      Version de la notice <strong>PIS v16 · 2026-12</strong>.
+      Version de la notice <strong>PIS v17 · 2026-12</strong>.
       <a href="index.html">← Retour à la plateforme</a>
     </p>
 
@@ -1157,8 +1211,15 @@
       examiné cette étude.</p>
 
     <h2>16. Versionnement</h2>
-    <p>Version <strong>PIS v16 · 2026-12</strong>.
-      <strong>Modifications substantielles depuis la version PIS v15 :</strong>
+    <p>Version <strong>PIS v17 · 2026-12</strong>.
+      <strong>Modifications substantielles depuis la version PIS v16 :</strong>
+      la section 17 énumère désormais tout ce que la plateforme conserve dans
+      votre navigateur, et indique ce que le bouton « Leave » efface. Les
+      versions précédentes omettaient votre nom et les autres informations
+      d'inscription, l'identifiant durable et les notes de l'observateur.
+      L'heure de dernière utilisation de l'onglet est enregistrée depuis
+      décembre 2026.
+      <strong>Modifications substantielles depuis la version PIS v15, reprises :</strong>
       la section 15 indique désormais où en est l'examen par les comités
       d'éthique. La version PIS v15 et les précédentes indiquaient que le comité
       de Caen avait approuvé l'étude. C'était inexact.
@@ -1317,12 +1378,70 @@
       <a href="mailto:canamed-ethics@unicaen.fr">canamed-ethics@unicaen.fr</a>.</p>
 
     <h2>17. Données locales sur votre terminal</h2>
-    <p>sessionStorage : identifiant client par onglet (effacé à la
-      fermeture), tampon de journal d'erreurs (effacé à la fermeture).
-      localStorage : code de session, données de reprise, son,
-      langue UI, configuration du dernier atelier (animateur uniquement,
-      <strong>jamais aucun mot de passe</strong>). Aucun cookie tiers,
-      aucun pisteur publicitaire.</p>
+    <p>La plateforme conserve les éléments ci-dessous dans le navigateur que vous
+      utilisez. Il n'y a aucun cookie tiers ni aucun pisteur publicitaire, et
+      <strong>aucun mot de passe n'est jamais conservé</strong>.</p>
+    <p><strong>Jusqu'à la fermeture de l'onglet</strong> (dans sessionStorage ; un
+      navigateur qui rouvre un onglet fermé peut les rétablir) :</p>
+    <ul>
+      <li>l'identifiant client de l'onglet, aléatoire (section 4), et le code de la
+        dernière séance ouverte dans cet onglet ;</li>
+      <li>l'heure à laquelle vous avez utilisé cet onglet pour la dernière fois,
+        avec votre nom et l'identifiant durable décrit plus bas. Après une pause,
+        la plateforme s'en sert pour décider s'il faut demander « Est-ce bien
+        vous ? » ;</li>
+      <li>les cases cochées et les notes de la grille de l'observateur, si vous la
+        remplissez. Elles restent sur ce terminal et ne nous sont pas
+        envoyées ;</li>
+      <li>un journal d'erreurs : les dernières erreurs techniques, avec l'heure, la
+        page, votre langue et le type de votre navigateur. Il ne nous est pas
+        envoyé ;</li>
+      <li>un repère qui sert à afficher un message une seule fois, par exemple pour
+        signaler que votre séance est terminée ;</li>
+      <li>si vous êtes arrivé·e depuis la plateforme d'apprentissage de votre cours,
+        le jeton d'achèvement décrit en section 19, et le fait que votre achèvement
+        ait été transmis ou non.</li>
+    </ul>
+    <p><strong>Après la fermeture de l'onglet</strong> (dans localStorage) :</p>
+    <ul>
+      <li>votre nom, votre université, votre année d'études, votre niveau d'anglais
+        et vos choix de consentement, avec le code de la séance et votre groupe,
+        pour que vous puissiez revenir dans la séance ;</li>
+      <li>un identifiant aléatoire durable. Si vous vous connectez avec un compte,
+        c'est l'identifiant de ce compte qui est conservé à la place. Il garantit
+        que vous n'avez qu'une voix dans chaque décision d'équipe. Dans les séances
+        de recherche, c'est aussi l'identifiant de liaison de la section 4 ;</li>
+      <li>vos réglages et ce que vous avez déjà vu : langue, son, thème de couleurs,
+        aide au vocabulaire, réglages de la conversation, panneaux ouverts, votre
+        rôle dans le jeu de rôle, visites guidées, conseils que vous avez fermés et
+        notice du patient simulé ;</li>
+      <li>pour les animateurs uniquement : la configuration du dernier atelier, les
+        codes, noms et chiffres de synthèse des séances menées depuis ce navigateur,
+        le nombre de participants attendus, et le fait que les alertes d'aide soient
+        en sourdine ou non.</li>
+    </ul>
+    <p>Le bouton « Leave » (Quitter) efface votre nom et les autres informations
+      d'inscription, les notes de l'observateur, l'heure de dernière utilisation
+      et le jeton d'achèvement. Il efface aussi le code de la séance enregistré,
+      mais jusqu'à sa fermeture, l'onglet conserve le reste de la première liste,
+      dont le code de sa dernière séance, son identifiant client et le journal
+      d'erreurs. L'identifiant durable est remplacé par un nouveau, sauf si vous
+      êtes connecté·e avec un compte et choisissez de le rester. Si une autre
+      personne s'est inscrite depuis dans un autre onglet du même navigateur, les
+      informations d'inscription et l'identifiant conservés sont les siens, et ils
+      restent. Répondre « Non » à la question « Est-ce bien vous ? » efface les
+      mêmes éléments, mais le code de la séance peut rester. Il reste aussi
+      lorsqu'un animateur quitte la séance. Vos réglages restent dans tous les
+      cas. Si vous êtes connecté·e avec un compte, la plateforme vous demande
+      ensuite s'il faut aussi vous déconnecter.</p>
+    <p>Si vous fermez seulement l'onglet, les éléments de la seconde liste peuvent
+      rester dans le navigateur, même après l'inscription d'une autre personne.
+      Effacer les données de ce site les supprime tous.
+      <strong>Sur un ordinateur partagé, appuyez sur « Leave » avant de
+      partir.</strong></p>
+    <p>Le navigateur conserve aussi une copie des fichiers de la plateforme, pour que
+      les pages s'ouvrent plus vite, et une note technique sur la façon dont il
+      joint la base de données.</p>
     <p>Le navigateur conserve également les informations de connexion
       correspondant à l'identifiant technique décrit en section 4 (dans
       IndexedDB, ou dans localStorage lorsque IndexedDB n'est pas disponible).
@@ -1391,7 +1510,7 @@
     <!-- ================== 日本語 ===================== -->
     <section data-priv-lang="ja" hidden>
     <p class="meta">
-      通知バージョン <strong>PIS v16 · 2026-12</strong>。
+      通知バージョン <strong>PIS v17 · 2026-12</strong>。
       <a href="index.html">← プラットフォームへ戻る</a>
     </p>
 
@@ -1655,8 +1774,12 @@
       カーン側の研究倫理委員会は、本研究を審査していません。</p>
 
     <h2>16. バージョン管理</h2>
-    <p>バージョン<strong>PIS v16 · 2026-12</strong>。
-      <strong>PIS v15からの重要な変更：</strong>第15条に、倫理委員会による審査の状況を記載しました。
+    <p>バージョン<strong>PIS v17 · 2026-12</strong>。
+      <strong>PIS v16からの重要な変更：</strong>第17条に、本プラットフォームがブラウザに保存するものをすべて記載しました。
+      「Leave」（退出）ボタンで何が削除されるかも記載しました。
+      以前の版には、名前などの参加時の情報、長期の識別子、観察者のメモが記載されていませんでした。
+      タブを最後に使った時刻は、2026年12月から保存しています。
+      <strong>PIS v15からの重要な変更（継続掲載）：</strong>第15条に、倫理委員会による審査の状況を記載しました。
       PIS v15までの版には、カーン側の委員会が本研究を承認したと書かれていました。これは誤りでした。
       <strong>PIS v14からの重要な変更（継続掲載）：</strong>模擬患者とのチャットをこれまでも中継していたScalewayが、言語モデルも実行するようになりました。
       Hugging FaceとOVHcloudは、この内容を受け取らなくなりました。処理はすべてEEA域内で行われます（第6条・第7条）。
@@ -1734,9 +1857,44 @@
       重要な変更は新バージョンで発行し、次回参加登録時に再同意を求めます。旧バージョンは <a href="mailto:canamed-ethics@unicaen.fr">canamed-ethics@unicaen.fr</a> に保管。</p>
 
     <h2>17. お使いの端末上のローカルデータ</h2>
-    <p>sessionStorage：タブごとのクライアントID（タブを閉じると消去）、
-      エラーログバッファ（タブを閉じると消去）。localStorage：セッションコード、復帰情報、サウンド設定、UI言語、直近のワークショップ設定（ファシリテーター用、<strong>パスワードは一切含みません</strong>）。
-      サードパーティCookie、トラッキングピクセル、広告識別子は使用しません。</p>
+    <p>本プラットフォームは、お使いのブラウザに次のものを保存します。
+      サードパーティCookie、トラッキングピクセル、広告識別子は使用しません。
+      <strong>パスワードは一切保存しません</strong>。</p>
+    <p><strong>タブを閉じるまで保存するもの</strong>（sessionStorage。閉じたタブをブラウザが開き直すと、元に戻ることがあります）：</p>
+    <ul>
+      <li>このタブのクライアントID（ランダムな値、第4条）と、このタブで最後に開いたセッションのコード。</li>
+      <li>このタブを最後に使った時刻と、あなたの名前、および下記の長期の識別子。
+        しばらく使われなかったときに、「ご本人ですか？」と尋ねるかどうかを判断するために使います。</li>
+      <li>観察者用チェックリストのチェックとメモ（記入した場合）。
+        この端末にだけ保存され、当方には送信されません。</li>
+      <li>エラーログ：最近の技術的なエラーと、その時刻、ページ、言語、ブラウザの種類。
+        当方には送信されません。</li>
+      <li>セッションの終了などのお知らせを一度だけ表示するための印。</li>
+      <li>授業のLMSから参加した場合は、第19条に記載した完了証票と、完了を報告したかどうか。</li>
+    </ul>
+    <p><strong>タブを閉じたあとも保存するもの</strong>（localStorage）：</p>
+    <ul>
+      <li>名前、所属大学、学年、英語レベル、同意の選択と、セッションコードおよびグループ。
+        セッションに戻れるようにするためのものです。</li>
+      <li>長期のランダムな識別子。
+        アカウントでサインインした場合は、代わりにそのアカウントの識別子を保存します。
+        チームの決定で、投票が1人1票になるようにするためのものです。
+        研究セッションでは、第4条に記載した研究用の連結識別子としても使います。</li>
+      <li>設定と、すでに表示した案内の記録：言語、サウンド、配色、単語ヘルプ、チャットの設定、開いているパネル、ロールプレイでの役割、操作ガイド、閉じたヒント、模擬患者についての説明。</li>
+      <li>ファシリテーターのみ：直近のワークショップ設定、このブラウザから実施したセッションのコード、名称、集計値、参加予定人数、ヘルプ通知を消音しているかどうか。</li>
+    </ul>
+    <p>「Leave」（退出）ボタンを押すと、名前などの参加時の情報、観察者のメモ、最後に使った時刻、完了証票が削除されます。
+      保存されているセッションコードも削除されますが、タブを閉じるまでは、最後に開いたセッションのコード、クライアントID、エラーログなど、1つ目の一覧の残りのものがそのタブに残ります。
+      長期の識別子は新しいものに置き換わります。ただし、アカウントでサインインしていて、サインアウトしないことを選んだ場合は変わりません。
+      そのあとに同じブラウザの別のタブで他の人が参加していた場合、保存されている参加時の情報と識別子はその人のものなので、そのまま残ります。
+      「ご本人ですか？」という質問に「いいえ」と答えたときも同じものが削除されますが、セッションコードは残ることがあります。
+      ファシリテーターが退出したときも、セッションコードは残ります。
+      いずれの場合も、設定は残ります。
+      アカウントでサインインしている場合は、続けてサインアウトするかどうかを尋ねます。</p>
+    <p>タブを閉じただけでは、2つ目の一覧にあるものは、他の人がそのブラウザで参加したあとも、ブラウザに残ることがあります。
+      このサイトのデータを消去すると、すべて削除されます。
+      <strong>共用のコンピューターでは、席を離れる前に「Leave」（退出）を押してください。</strong></p>
+    <p>ブラウザには、ページを速く開くための本プラットフォームのファイルの写しと、データベースへの接続方法についての技術的な記録も保存されます。</p>
     <p>ブラウザには、第4条に記載した技術的識別子のサインイン情報も保存されます。
       保存先はIndexedDBで、IndexedDBが使えない場合はlocalStorageです。
       この情報があるため、次に訪問したときも同じ識別子が使われます。

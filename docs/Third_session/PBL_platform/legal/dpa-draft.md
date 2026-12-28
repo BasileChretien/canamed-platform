@@ -1773,14 +1773,19 @@ the code comment, is so that **researchers can deduplicate participants across
 sessionStorage resets** — that is, a *research* purpose, not service delivery.
 That profile (a persistent, device-stored identifier serving a secondary purpose)
 is the kind most likely to attract consent analysis under ePrivacy /
-Art. 5(3)-type rules and under APPI, and it appears nowhere in the current
-notice. **[CONTROLLER / DPO TO DECIDE: its lawful basis, and whether it must be
+Art. 5(3)-type rules and under APPI. The notice describes it since PIS v17
+(section 17). **[CONTROLLER / DPO TO DECIDE: its lawful basis, and whether it must be
 gated on the research-consent tick rather than set for everyone.]** See
 Annex VI, item R8.
 
 `sessionStorage`: a per-tab random client identifier (`canamed_client`, **64
 bits** — `new Uint8Array(8)`, corrected from 80),
-a local error-telemetry buffer, and transient connection flags.
+a local error-telemetry buffer, transient connection flags, the code of the
+tab's last session (`canamed_tab_session`), the time the tab was last used with
+the `stableId` and display name (`canamed_tab_seen`, since shell v224), and the
+observer's notes (`canamed_obs_spikes`). *(The last three were added on
+2026-12-28. The full list is section 17 of the notice, PIS v17, held to the code
+by `tests/browser-storage-notice.test.js`.)*
 
 `IndexedDB`: the Firebase Auth SDK's own credential store
 (`firebaseLocalStorageDb`), holding the **anonymous sign-in account's** UID and
@@ -5239,8 +5244,8 @@ item 3 of R10.)* Across sessions it persists
 unconditionally for a signed-in participant; for an anonymous one only until
 they leave through "Leave", "use a different session" or "forget this session",
 each of which clears it.
-It serves a research purpose rather than service delivery, and appears nowhere in
-the notice. **[CONTROLLER / DPO TO DECIDE its lawful basis, and whether it should
+It serves a research purpose, and it keys each ballot so that a person has one
+vote. The notice describes it since PIS v17 (section 17). **[CONTROLLER / DPO TO DECIDE its lawful basis, and whether it should
 be set only for participants who ticked the research box.]**
 **It is also in the pseudonymised research export, as written** — the one
 identifier that export still keeps. Where, why it need not be, and what that
