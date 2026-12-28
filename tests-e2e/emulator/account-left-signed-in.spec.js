@@ -25,6 +25,8 @@ async function signUp(page, stamp) {
   await expect(page.locator("#splash-view-profile-setup")).toBeVisible({ timeout: 20_000 });
   await page.locator("#splash-prof-name").fill("Zebulon Owner");
   await page.locator("#splash-prof-uni").selectOption("Caen");
+  await page.locator("#splash-prof-year").selectOption("3");
+  await page.locator("#splash-prof-english").selectOption("C1");
   await page.locator("#splash-profile-setup-submit").click();
   await expect(page.locator("#splash-view-enter")).toBeVisible({ timeout: 20_000 });
   return /** @type {string} */ (await uidOf(page));
@@ -44,6 +46,7 @@ test("an account left signed in: the next student is not joined under it", async
   await page.locator("#splash-code").fill(code);
   await page.locator("#splash-enter").click();
   await expect(page.locator("#name-input")).toHaveValue("Zebulon Owner", { timeout: 20_000 });
+  await expect(page.locator("#english-input"), "the premise: the profile fills the form").toHaveValue("C1");
 
   const asked = page.locator("#canamed-modal[open]");
   const pressJoin = async () => {
@@ -62,21 +65,18 @@ test("an account left signed in: the next student is not joined under it", async
   expect(await rowsOf(code)).toEqual([]);
   expect(await uidOf(page)).toBe(owner);
 
-  // "No", and it is signed out. Its university goes from the form with it.
+  // "No", and it is signed out. That empties what its profile had filled in, but
+  // Beatrix joins with what was on her screen when she pressed Join.
   signOut = true;
   await pressJoin();
   await expect.poll(() => uidOf(page), { timeout: 20_000 }).not.toBe(owner);
-  await expect(page.locator("#lobby-hint")).not.toBeEmpty({ timeout: 20_000 });
-  await expect(page.locator("#uni-input")).toHaveValue("");
-  await page.locator("#uni-input").selectOption("Nagoya");
-  await page.locator("#join-btn").click();
   await expect(page.locator("#waiting")).toBeVisible({ timeout: 20_000 });
 
   await expect.poll(async () => (await rowsOf(code)).length, { timeout: 20_000 }).toBe(1);
   const [row] = await rowsOf(code);
   const uid = await uidOf(page);
   expect(uid).not.toBe(owner);
-  expect(row.name).toBe("Beatrix");
+  expect(row).toMatchObject({ name: "Beatrix", university: "Caen", year: 3, english: "C1" });
   expect(row.stableId, "an identifier of their own").toMatch(/^s[0-9a-f]{16}$/);
   expect(await dbReadAsOwner(`sessions/${code}/stableIdMapping/${row.stableId}`), "held by their own sign-in").toBe(uid);
   expect(await dbReadAsOwner(`sessions/${code}/members/${owner}`), "the account is not in the session").toBeNull();

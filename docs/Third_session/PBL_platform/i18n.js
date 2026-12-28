@@ -568,14 +568,6 @@
 
       // Module A — structured Group-answers form
       "modA.answers.title": "Debate & answers — Module A",
-      "modA.answers.bullet.plan.label": "1. Your group's first-line plan for the patient",
-      "modA.answers.bullet.plan.placeholder": "e.g. NSAID + active rehab; reassess in 4 weeks",
-      "modA.answers.bullet.differ.label": "2. One way France and Japan genuinely <strong>differ</strong> on this case",
-      "modA.answers.bullet.differ.placeholder": "e.g. how readily opioids are prescribed for chronic pain",
-      "modA.answers.bullet.disagree.label": "3. One thing your group <strong>disagreed</strong> about and could not fully resolve",
-      "modA.answers.bullet.disagree.placeholder": "e.g. whether imaging is reassuring or a waste of resources",
-      "modA.answers.bullet.takehome.label": "4. One thing you each take home",
-      "modA.answers.bullet.takehome.placeholder": "one sentence per person",
       "modA.answers.bullet.diagnosis.label": "1. Your working diagnosis",
       "modA.answers.bullet.diagnosis.hint": "How did your team reach its working diagnosis — what in the history, examination and tests pointed you there, and what did you rule out?",
       "modA.answers.bullet.diagnosis.placeholder": "e.g. mechanical low-back pain; red flags ruled out on history and examination",

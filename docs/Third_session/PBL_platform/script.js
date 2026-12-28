@@ -2335,21 +2335,25 @@ function otherJoiner() {
     return who && !s.named(who) ? who : "";
   } catch (e) { return ""; }
 }
-/* Yes: the saved identifier is theirs, under the name now typed. No: nothing of
-   the last student stays, and nobody joins on an account that is not theirs. */
+/* Yes: the identifier saved when they were asked is theirs, under the name now
+   typed. No: nothing of the last student stays, their room included, and nobody
+   joins on an account that is not theirs. */
 function askJoiner(who) {
+  const id = localStorage.getItem(STABLE_ID_KEY);
   askVisitor(who).then(yes => {
     const go = () => {
       _visitorAsked = false;
-      if (yes) stableId = localStorage.getItem(STABLE_ID_KEY) || stableId;
+      if (yes) stableId = id || stableId;
       else resetStableId();
       saveResume(null, true);
-      joinParticipant();
+      stampVisitor(myName);
+      enterWaiting();
     };
     if (yes) return go();
     clearRoomInput();
     clearLtiGrants();
     localStorage.removeItem(RESUME_KEY);
+    resumeData = null;
     if (!isAccount()) return go();
     if (!confirmSignOut()) return;
     _visitorAsked = true;   // Join waits
@@ -2369,7 +2373,10 @@ function ownStableId() {
   try {
     const s = savedJoiner();
     if (s.r && s.same && s.named(s.r.name)) return;
-    if (!isAccount() && (s.r || !s.same)) stableId = mintStableId();
+    if (!isAccount() && (s.r || !s.same)) {
+      stableId = mintStableId();
+      resumeData = null;   // read when the page was opened: the last student's
+    }
   } catch (e) { return; }
   saveResume(null, true);
   stampVisitor(myName);
@@ -3578,11 +3585,6 @@ function joinParticipant() {
     );
     return;
   }
-  const other = otherJoiner();
-  if (other) return askJoiner(other);
-  joined = true;
-  keepLtiGrant(sessionNum);
-  ltiReportCompletion();
   myYear = parseInt(el("year-input").value, 10);
   myEnglish = el("english-input").value;
   // pin the consent values to module-level state so the pool write + any
@@ -3602,6 +3604,15 @@ function joinParticipant() {
       verification: true, version: TEACHING_NOTICE_VERSION, at: myConsent.at
     };
   }
+  // The form is read by now: signing an account out empties what it had filled in.
+  const other = otherJoiner();
+  if (other) askJoiner(other);
+  else enterWaiting();
+}
+function enterWaiting() {
+  joined = true;
+  keepLtiGrant(sessionNum);
+  ltiReportCompletion();
   role = "participant";
   ownStableId();
   dbInit();

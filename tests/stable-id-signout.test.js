@@ -240,13 +240,14 @@ for (const [what, asked, name, o] of [
 async function answer(yes, o) {
   const s = joinAs("Beatrix", Object.assign({ run: "\n" }, o));
   Object.assign(s, { calls: [], _visitorAsked: false,
-    askVisitor: () => Promise.resolve(yes),
+    askVisitor: () => { if (o.meanwhile) o.meanwhile(s._store); return Promise.resolve(yes); },
+    resumeData: { sessionNum: "abc-def", name: "Zebulon", room: "Room 2" },
     clearRoomInput: () => s.calls.push("room"), clearLtiGrants: () => s.calls.push("grants"),
     confirmSignOut: () => { s.calls.push("sign out?"); return o.ok; },
     ensureSignedIn: () => { s.calls.push("anonymous"); s.currentUser = { uid: "anon", isAnonymous: true }; return Promise.resolve(); },
     auth: { signOut: () => { s.calls.push("out"); return o.fails ? Promise.reject(new Error("offline")) : Promise.resolve(); } },
     showAuthError: () => s.calls.push("error"), el: () => ({}),
-    joinParticipant: () => s.calls.push("join " + s._visitorAsked) });
+    enterWaiting: () => s.calls.push("join " + s._visitorAsked) });
   vm.runInContext('askJoiner("Zebulon");', s);
   await new Promise((r) => setImmediate(r));
   s.saved = JSON.parse(s._store.get("canamed_resume") || "null");
@@ -257,6 +258,15 @@ test("Yes keeps the saved student's identifier, under the name now typed", async
   assert.strictEqual(s.stableId, OTHER);
   assert.strictEqual(s.saved.name, "Beatrix");
   assert.deepStrictEqual([...s.calls], ["join false"]);
+  assert.strictEqual(s.resumeData.room, "Room 2");
+});
+test("Yes, answered after somebody else joined in another tab: the identifier of the student who was asked about", async () => {
+  const s = await answer(true, { stored: MINE, saved: savedAs("Zebulon"), meanwhile: (store) => {
+    store.set("canamed_stable_id", OTHER);
+    store.set("canamed_resume", savedAs("Cassandra"));
+  } });
+  assert.strictEqual(s.stableId, MINE);
+  assert.strictEqual(s._store.get("canamed_stable_id"), MINE);
 });
 test("No leaves nothing of the saved student, and takes a new identifier", async () => {
   const s = await answer(false, { stored: MINE, saved: savedAs("Zebulon") });
@@ -265,6 +275,7 @@ test("No leaves nothing of the saved student, and takes a new identifier", async
   assert.strictEqual(s._store.get("canamed_stable_id"), s.stableId);
   assert.strictEqual(s.saved.name, "Beatrix");
   assert.deepStrictEqual([...s.calls], ["room", "grants", "join false"]);
+  assert.strictEqual(s.resumeData, null, "nor their room, in the page");
 });
 test("No, on somebody's account: signed out first, then joined under a new identifier", async () => {
   const s = await answer(false, { stored: MINE, saved: savedAs("Zebulon"), user: ACCOUNT, ok: true });
@@ -284,11 +295,17 @@ for (const [what, o, last] of [["the account is kept", { ok: false }, "sign out?
 test("joinParticipant() asks before it commits to anything, and not twice at once", () => {
   const join = extractFn(SCRIPT, "joinParticipant");
   assert.match(join, /if \(joined \|\| _visitorAsked \|\|/);
-  assert.ok(join.indexOf("askJoiner(") > 0 && join.indexOf("askJoiner(") < join.indexOf("joined = true"));
+  assert.ok(join.indexOf("askJoiner(") > 0 && join.indexOf("askJoiner(") < join.indexOf("enterWaiting()"));
+  assert.ok(!join.includes("joined = true"));
+  // Everything the form says is read before the question: signing the account
+  // out empties what its profile had filled in.
+  for (const v of ["myYear = ", "myEnglish = ", "myConsent = "]) {
+    assert.ok(join.indexOf(v) > 0 && join.lastIndexOf(v) < join.indexOf("askJoiner("), v);
+  }
 });
 
 test("joinParticipant() settles the identifier before anything is written under it", () => {
-  const join = extractFn(SCRIPT, "joinParticipant");
+  const join = extractFn(SCRIPT, "joinParticipant") + extractFn(SCRIPT, "enterWaiting");
   const at = ["myConsent = {", "ownStableId();", "dbInit();", "_joinParticipantAfterAuth()"].map((t) => join.lastIndexOf(t));
   assert.ok(at[0] > 0 && at.every((v, i) => !i || v > at[i - 1]), at.join());
 });

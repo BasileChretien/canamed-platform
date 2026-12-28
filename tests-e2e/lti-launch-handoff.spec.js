@@ -91,15 +91,15 @@ async function join(page, name, answer) {
 
 /** "This device already joined `code` as `name`, consent at today's notice":
  *  the state autoResume() rejoins from without asking anything. */
-async function seedIdentity(page, code, name) {
-  await page.evaluate(([c, n]) => {
+async function seedIdentity(page, code, name, room = null) {
+  await page.evaluate(([c, n, r]) => {
     localStorage.setItem("canamed_session", c);
     localStorage.setItem("canamed_name", n);
     localStorage.setItem("canamed_resume", JSON.stringify({
-      sessionNum: c, name: n, university: "Caen", year: 1, english: "B2", room: null,
+      sessionNum: c, name: n, university: "Caen", year: 1, english: "B2", room: r,
       consent: { workshop: true, research: false, version: CONSENT_NOTICE_VERSION, at: Date.now() }
     }));
-  }, [norm(code), name]);
+  }, [norm(code), name, room]);
 }
 
 async function grantsOf(page) {
@@ -236,6 +236,19 @@ test.describe("LTI launch hand-off", () => {
     await page.reload();
     await expect(page.locator("#waiting-name")).toHaveText(name.trim(), { timeout: 15_000 });
     expect((await ids(page, name.trim())).page).toBe(now.page);
+  });
+
+  test("the saved student had a room: another student waits for one of their own", async ({ page }) => {
+    const code = await createSession(page, "LTI room");
+    await seedIdentity(page, code, "A", "Room 2");
+    await page.evaluate(() => sessionStorage.clear());
+    await launch(page, code, "lti=" + ticket(code, { name: "B" }) + "&ltig=" + grant(code));
+    await join(page, "B", ["A", false]);
+    await ids(page, "B");
+    const row = await page.evaluate(async () =>
+      Object.values((await db.ref(sPath("pool")).once("value")).val()).find((r) => r.name === "B"));
+    expect(row.room || null).toBeNull();
+    await expect(page.locator("#waiting"), "nor taken there afterwards").toBeVisible();
   });
 
   test("a student who corrects their name votes once, and another student has a vote of their own", async ({ page }) => {

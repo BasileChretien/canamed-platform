@@ -455,7 +455,12 @@ test("two students press Join before the server has answered the first: two iden
   await expect(tab.locator("#name-input")).toBeVisible({ timeout: 15_000 });
   await page.evaluate(() => { claimMembership = () => new Promise(() => {}); });   // no answer yet
   await joinAs(page, NAME);
+  await tab.evaluate(() => { claimMembership = () => new Promise(() => {}); });
+  await tab.locator("#year-input").selectOption("3");
   await joinAs(tab, "Beatrix", NAME);
+  // A refresh now must find all of it, or the student is not rejoined.
+  const saved = await tab.evaluate(() => JSON.parse(localStorage.getItem("canamed_resume") || "{}"));
+  expect(saved).toMatchObject({ name: "Beatrix", university: "Nagoya", year: 3, consent: { workshop: true } });
   const [a, b] = [await idIn(page), await idIn(tab)];
   expect(b.page).not.toBe(a.page);
   expect(b.stored).toBe(b.page);
@@ -474,11 +479,13 @@ test("joining on an account: " + who, async ({ page }) => {
     stableId = currentUser.uid;   // handleAuthStateChange()
     localStorage.setItem("canamed_stable_id", stableId);
     const out = auth.signOut;
-    auth.signOut = () => out().then(() => { currentUser = null; });
+    // handleAuthStateChange(): the account's profile leaves the form with it.
+    auth.signOut = () => out().then(() => { currentUser = null; resetAccountUI(); });
     ensureSignedIn = () => Promise.resolve(null);
+    currentProfile = { name: "Zebulon Profile", university: "Caen", year: 3, english: "C1" };
+    applyProfileToJoinForm();
   });
   await page.locator("#name-input").fill(typed);
-  await page.locator("#uni-input").selectOption("Caen");
   await page.locator("#consent-workshop").check();
   await page.locator("#join-btn").dispatchEvent("click");
   if (ok !== null) {
@@ -499,6 +506,10 @@ test("joining on an account: " + who, async ({ page }) => {
   expect(await joinedId(page, typed)).toBe(id.page);
   expect(id.stored).toBe(id.page);
   expect(id.page === "u_z").toBe(ok === null);
+  // What was on the screen when they pressed Join, whoever had filled it in.
+  expect(await page.evaluate(async (n) =>
+    Object.values((await db.ref(sPath("pool")).once("value")).val()).find((r) => r.name === n), typed))
+    .toMatchObject({ university: "Caen", year: 3, english: "C1" });
   expect(await signedOut(page)).toBe(ok ? "1" : null);
 });
 
