@@ -2243,8 +2243,9 @@ function mintClientId() {
      - Anonymous-only users: stableId is a random 80-bit id kept in
        localStorage under canamed_stable_id, so a tab close / refresh /
        new-tab on the same browser yields the same value. Cleared by
-       leaveAndReload / switchSession / forgetSavedSession, and by
-       accountSignOut / accountDelete (resetStableId), so a shared lab
+       leaveAndReload / switchSession / forgetSavedSession, by
+       accountSignOut / accountDelete (resetStableId), and when somebody else
+       joins without any of these (ownStableId), so a shared lab
        machine does not bleed the previous student's id into the next.
    localStorage availability is best-effort — private mode / disabled
    storage falls back to the in-memory value (still better than nothing
@@ -2313,6 +2314,23 @@ function saveResume(room, joining) {
       consent: myConsent
     }));
   } catch (e) {}
+}
+
+/* On joining. The stableId this page was opened with is the last student's when
+   the browser's record is under another name (they closed their tab, or are in
+   another one), or when the browser has another by now (they left, or signed
+   out, in another tab). Then this student takes a new one, saved with their
+   record at once. An account's is its uid, whoever joined before. */
+function ownStableId() {
+  if (currentUser && !currentUser.isAnonymous) return;
+  const norm = s => String(s || "").trim().toLowerCase();
+  try {
+    const r = JSON.parse(localStorage.getItem(RESUME_KEY));
+    if (localStorage.getItem(STABLE_ID_KEY) === stableId && (!r || norm(r.name) === norm(myName))) return;
+  } catch (e) { return; }
+  stableId = mintStableId();
+  saveResume(null, true);
+  stampVisitor(myName);
 }
 
 let joined = false;
@@ -3541,6 +3559,7 @@ function joinParticipant() {
     };
   }
   role = "participant";
+  ownStableId();
   dbInit();
 
   el("lobby").classList.add("hidden");

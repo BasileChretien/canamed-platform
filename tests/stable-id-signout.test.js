@@ -136,3 +136,60 @@ test("the module-init comment no longer claims signOut() clears the key", () => 
   assert.ok(!/signOut\(\) removes it/.test(head),
     "the old comment asserted a clear that did not happen — it must not come back");
 });
+
+/* ── ownStableId(): whoever joins has an identifier of their own ───────────
+   The browser's three keys against the page's id and the name just typed. The
+   real mintStableId(), saveResume() and othersStored() run; the DOM does not. */
+const MINE = "s00000000000000aa", OTHER = "s00000000000000bb";
+function joinAs(name, o) {
+  const s = makeSandbox(o.stored, MINE);
+  if (o.saved !== undefined) s._store.set("canamed_resume", o.saved);
+  if (o.blocked) s.localStorage.getItem = () => { throw new Error("blocked"); };
+  Object.assign(s, { currentUser: o.user || null, myName: name, sessionNum: "abc-def", myUniversity: "Caen",
+    myYear: 3, myEnglish: "B2", myConsent: { workshop: true }, stamped: [] });
+  vm.runInContext('const RESUME_KEY = "canamed_resume"; function stampVisitor(n) { stamped.push(stableId + " " + n); }\n' +
+    ["othersStored", "saveResume", "ownStableId"].map((n) => extractFn(SCRIPT, n)).join("\n") + "\nownStableId();", s);
+  return s;
+}
+const savedAs = (name) => JSON.stringify({ sessionNum: "abc-def", name, room: "Room 2" });
+
+for (const [what, o] of [
+  ["the browser's record is another student's", { stored: MINE, saved: savedAs("Zebulon") }],
+  ["the last student left in another tab, and the browser has a new id", { stored: OTHER }],
+  ["the last student left in another tab, and the browser has none yet", {}],
+  ["somebody else joined in another tab since", { stored: OTHER, saved: savedAs("Zebulon") }],
+  ["another student of the same name joined in another tab since", { stored: OTHER, saved: savedAs("Beatrix") }],
+]) {
+  test("joining takes a new identifier when " + what, () => {
+    const s = joinAs("Beatrix", o);
+    assert.match(s.stableId, /^s[0-9a-f]{16}$/);
+    assert.ok(s.stableId !== MINE && s.stableId !== OTHER, s.stableId);
+    // The three keys are one record: never this id beside another's name.
+    assert.strictEqual(s._store.get("canamed_stable_id"), s.stableId);
+    assert.strictEqual(s._store.get("canamed_name"), "Beatrix");
+    const r = JSON.parse(s._store.get("canamed_resume"));
+    assert.deepStrictEqual([r.name, r.room], ["Beatrix", null]);
+    assert.deepStrictEqual([...s.stamped], [s.stableId + " Beatrix"], "a refresh is taken for them");
+  });
+}
+
+for (const [what, name, o] of [
+  ["nobody joined in this browser before", "Beatrix", { stored: MINE }],
+  ["they are the saved student", "Beatrix", { stored: MINE, saved: savedAs("Beatrix") }],
+  ["they typed their name with other capitals and a space", " beatrix ", { stored: MINE, saved: savedAs("Beatrix") }],
+  ["they are signed in: an account's identifier is its own", "Beatrix",
+    { stored: OTHER, saved: savedAs("Zebulon"), user: { uid: MINE, isAnonymous: false } }],
+  ["storage is blocked", "Beatrix", { blocked: true }],
+]) {
+  test("joining keeps the identifier when " + what, () => {
+    const s = joinAs(name, o);
+    assert.strictEqual(s.stableId, MINE);
+    assert.strictEqual(s._store.get("canamed_resume"), o.saved, "and nothing is saved here");
+  });
+}
+
+test("joinParticipant() settles the identifier before anything is written under it", () => {
+  const join = extractFn(SCRIPT, "joinParticipant");
+  const at = ["myConsent = {", "ownStableId();", "dbInit();", "_joinParticipantAfterAuth()"].map((t) => join.lastIndexOf(t));
+  assert.ok(at[0] > 0 && at.every((v, i) => !i || v > at[i - 1]), at.join());
+});

@@ -138,6 +138,17 @@ async function joinState(page) {
   }, GRANT_PREFIX);
 }
 
+/* The lasting identifier: this page's, the browser's, and the one in the
+   waiting-list row of `name`, read from the database once it is there. */
+async function ids(page, name) {
+  const h = await page.waitForFunction(async (n) => {
+    const w = /** @type {any} */ (window);
+    const rows = Object.values((await db.ref(w.sPath("pool")).once("value")).val() || {}).filter((r) => r.name === n);
+    return rows.length === 1 && { row: rows[0].stableId, page: stableId, stored: localStorage.getItem("canamed_stable_id") };
+  }, name, { timeout: 15_000 });
+  return h.jsonValue();
+}
+
 test.describe("LTI launch hand-off", () => {
   // Each test creates a session and then loads the app again, up to six times;
   // the WebKit projects need more than the default 30 s for that.
@@ -196,6 +207,28 @@ test.describe("LTI launch hand-off", () => {
     await join(page, "B");
     await expect(page.locator("#waiting-name")).toHaveText("B");
     expect(await grantsOf(page)).toEqual({ [GRANT_PREFIX + norm(code)]: g });
+  });
+
+  /* The lasting identifier keys the ballots and links the research records. The
+     page does not ask "Is this you?" here, so the name they join under tells. */
+  for (const [who, name, same] of /** @type {[string, string, boolean][]} */ ([
+    ["another student", "B", false], ["the saved student", "A", true], ["the saved student, typed otherwise", " a ", true]]))
+  test("a launch with a grant, joined by " + who + ": the lasting identifier is " + (same ? "kept" : "a new one"), async ({ page }) => {
+    const code = await createSession(page, "LTI identifier");
+    await seedIdentity(page, code, "A");
+    const old = await page.evaluate(() => localStorage.getItem("canamed_stable_id"));
+    expect(old).toMatch(/^s[0-9a-f]{16}$/);
+    await page.evaluate(() => sessionStorage.clear());   // a tab of their own
+    await launch(page, code, "lti=" + ticket(code, { name }) + "&ltig=" + grant(code));
+    await join(page, name);
+    const now = await ids(page, name.trim());
+    expect(now.row, "their waiting-list row carries this page's identifier").toBe(now.page);
+    expect(now.stored).toBe(now.page);
+    expect(now.page === old).toBe(same);
+    // A refresh is the same person, under the same identifier, and is not asked.
+    await page.reload();
+    await expect(page.locator("#waiting-name")).toHaveText(name.trim(), { timeout: 15_000 });
+    expect((await ids(page, name.trim())).page).toBe(now.page);
   });
 
   test("without a grant, the saved identity still resumes on its own", async ({ page }) => {

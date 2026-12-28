@@ -404,6 +404,45 @@ test("two tabs opened before anyone joined: a refresh is not taken for the other
   await expect(tab.locator("#waiting-name")).toHaveText("Beatrix", { timeout: 15_000 });
 });
 
+/* A tab holds the lasting identifier it was opened with. The next student may
+   join in one that was already open, where nobody is asked anything. */
+const idIn = (page) => page.evaluate(() => ({ page: stableId, stored: localStorage.getItem("canamed_stable_id") }));
+async function joinedId(page, name) {
+  const h = await page.waitForFunction(async (n) => {
+    const w = /** @type {any} */ (window);
+    const rows = Object.values((await db.ref(w.sPath("pool")).once("value")).val() || {}).filter((r) => r.name === n);
+    return rows.length > 0 && rows[rows.length - 1].stableId;
+  }, name, { timeout: 15_000 });
+  return h.jsonValue();
+}
+for (const first of ["left", "is still there"]) {
+  test("two tabs open, the first student " + first + ", the second joins in the other: an identifier of their own", async ({ page, context }) => {
+    await seedSession(page, "own-ident");
+    await enterCode(page, "own-ident");
+    const tab = await newTab(context);
+    await expect(tab.locator("#name-input")).toBeVisible({ timeout: 15_000 });
+    await joinAs(page, NAME);
+    const old = await joinedId(page, NAME);
+    expect(old, "fixture: the other tab holds it too").toBe((await idIn(tab)).page);
+    if (first === "left") {
+      await page.locator("#waiting-leave").dispatchEvent("click");
+      await expect(page.locator("#splash")).toBeVisible({ timeout: 15_000 });
+      // The page is reloading: the splash is there before the script is.
+      await page.waitForFunction((o) => typeof stableId === "string" && stableId !== o, old, { timeout: 15_000 });
+    }
+    await joinAs(tab, "Beatrix");
+    const now = await idIn(tab);
+    expect(await joinedId(tab, "Beatrix")).toBe(now.page);
+    expect(now.stored).toBe(now.page);
+    expect(now.page).not.toBe(old);
+    if (first !== "left") expect((await idIn(page)).page, "the first one's page keeps theirs").toBe(old);
+    await tab.reload();
+    await expect(tab.locator("#waiting-name")).toHaveText("Beatrix", { timeout: 15_000 });
+    await expect(asked(tab)).toHaveCount(0);
+    expect((await idIn(tab)).page).toBe(now.page);
+  });
+}
+
 test("one student in two tabs is asked in the new one only", async ({ page, context }) => {
   await join(page, "same-twice");
   const tab = await newTab(context);

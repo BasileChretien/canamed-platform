@@ -5238,6 +5238,7 @@ the study protocol joins nothing across sessions — the difference matters for
 item 3 of R10.)* Across sessions it persists
 unconditionally for a signed-in participant; for an anonymous one only until
 they leave through "Leave", "use a different session" or "forget this session",
+or (since shell v226) until somebody joins in that browser under another name,
 each of which clears it.
 It serves a research purpose rather than service delivery, and appears nowhere in
 the notice. **[CONTROLLER / DPO TO DECIDE its lawful basis, and whether it should
