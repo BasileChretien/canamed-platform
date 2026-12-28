@@ -54,8 +54,8 @@ function unreadWrites(src) {
   src = src.replace(/\bif\s*\(\s*window\.(?:local|session)Storage\s*\)/g, "");   // "is there storage?"
   return [
     /\b(?:local|session)Storage\s*\[/g,                            // localStorage[k] = v
-    /\b(?:local|session)Storage\s*(?:\?\.|\.)\s*\w+\s*(?:=(?!=)|(?:[-+*/%&|^]|\|\||&&|\?\?)=)/g,   // .k = v, .k ||= v
-    /(?:=|\(|,|\?|:|\breturn)\s*(?:window\s*\.\s*)?(?:local|session)Storage\s*[;,}\])]/g,   // an alias, or an argument
+    /\b(?:local|session)Storage\s*(?:\?\.|\.)\s*\w+\s*(?:=(?!=)|(?:[-+*/%&|^]|\*\*|<<|>>>?|\|\||&&|\?\?)=|\+\+|--)/g,   // .k = v, .k ||= v, .k++
+    /(?:=|\(|,|\?|:|\breturn)\s*(?:\w+\s*\.\s*)?(?:local|session)Storage\s*[;,}\])]/g,   // an alias, or an argument
     /(?<!\b(?:local|session)Storage\s*\.\s*)\bsetItem\b/g,         // setItem of anything else
     /\bsetItem\b(?!\s*\()/g,                                        // setItem not called: bound, passed on
   ].flatMap((re) => [...src.matchAll(re)].map((m) => m[0]));
@@ -67,7 +67,7 @@ function storageWrites() {
     .filter((f) => f.endsWith(".js") && !VENDORED.test(f) && !NOT_SERVED_TO_PARTICIPANTS.has(f));
   for (const f of files) {
     const src = read(f);
-    const re = /\b(local|session)Storage\s*\.\s*setItem\(\s*([^,]+?)\s*,/g;
+    const re = /\b(local|session)Storage\s*\.\s*setItem\s*\(\s*([^,]+?)\s*,/g;
     let m;
     while ((m = re.exec(src))) {
       const id = m[1] + ":" + resolveKey(src, m.index, m[2]);
@@ -197,7 +197,8 @@ test("a write the scan cannot read is refused", () => {
     'const s = window.localStorage; s.setItem("canamed_new", 1);', 'keep(sessionStorage, "canamed_new");',
     'const { setItem } = localStorage;', 'localStorage?.setItem("canamed_new", 1);',
     'const put = localStorage.setItem.bind(localStorage);', 'localStorage.canamed_new ||= myName;',
-    'localStorage.canamed_new += "x";', 'keep("canamed_new", localStorage);', 'keep(localStorage)']) {
+    'localStorage.canamed_new += "x";', 'keep("canamed_new", localStorage);', 'keep(localStorage)',
+    'localStorage.canamed_new **= 2;', 'localStorage.canamed_new++;', 'const s = self.localStorage; s.k = 1;']) {
     assert.notDeepStrictEqual(unreadWrites(bad), [], bad);
   }
   for (const good of ['localStorage.setItem("k", 1);', 'if (window.localStorage) {}', 'if (localStorage.k === "v1") {}',
@@ -229,21 +230,15 @@ test("the stored joining details are the ones section 17 lists", () => {
 const LEAVING = {
   en: [/"Leave" button removes/, /removes the saved session code, but until you close the tab, the tab keeps the rest of the first list, including the code of its last session, its client ID and the error log/,
     /lasting identifier is replaced with a new one, unless you are signed in with an account and choose to stay signed in/,
-    /only close the tab, your joining details stay in the browser until another student joins/,
-    /lasting identifier may stay longer: apart from clearing this site's data, only "Leave", or answering "No" to "Is this you\?", is sure to replace it, with the exception above for accounts/,
-    /Your settings and the facilitator's items stay until you change or remove them in the platform, or clear this site's data/, /"No" to the question "Is this you\?"/,
+    /only close the tab, the items of the second list may stay in the browser, even after another student joins in it\. Clearing this site's data removes them all/, /"No" to the question "Is this you\?"/,
     /session code may stay/, /On a shared computer, press "Leave"/],
   fr: [/bouton « Leave » \(Quitter\) efface/, /efface aussi le code de la séance enregistré, mais jusqu'à sa fermeture, l'onglet conserve le reste de la première liste, dont le code de sa dernière séance, son identifiant client et le journal d'erreurs/,
     /identifiant durable est remplacé par un nouveau, sauf si vous êtes connecté·e avec un compte et choisissez de le rester/,
-    /fermez seulement l'onglet, vos informations d'inscription restent dans le navigateur jusqu'à ce qu'une autre personne/,
-    /identifiant durable peut rester plus longtemps : hormis l'effacement des données de ce site, seul le bouton « Leave », ou la réponse « Non » à la question « Est-ce bien vous \? », garantit son remplacement, avec l'exception ci-dessus pour les comptes/,
-    /Vos réglages et les éléments propres aux animateurs restent jusqu'à ce que vous les modifiiez ou les supprimiez dans la plateforme, ou que vous effaciez les données de ce site/, /« Non » à la question « Est-ce bien vous \? »/,
+    /fermez seulement l'onglet, les éléments de la seconde liste peuvent rester dans le navigateur, même après l'inscription d'une autre personne\. Effacer les données de ce site les supprime tous/, /« Non » à la question « Est-ce bien vous \? »/,
     /code de la séance peut rester/, /Sur un ordinateur partagé, appuyez sur « Leave »/],
   ja: [/「Leave」（退出）ボタンを押すと/, /保存されているセッションコードも削除されますが、タブを閉じるまでは、最後に開いたセッションのコード、クライアントID、エラーログなど、1つ目の一覧の残りのもの/,
     /長期の識別子は新しいものに置き換わります。ただし、アカウントでサインインしていて、サインアウトしないことを選んだ場合は変わりません/,
-    /タブを閉じただけでは、参加時の情報は、他の人がそのブラウザで参加するか/,
-    /長期の識別子は、さらに長く残ることがあります。\s*このサイトのデータを消去する場合を除き、確実に置き換わるのは、「Leave」（退出）ボタンを押したときか、「ご本人ですか？」という質問に「いいえ」と答えたときだけです（アカウントについては、上記の例外があります）/,
-    /設定とファシリテーター用の項目は、本プラットフォーム内で変更または削除するか、このサイトのデータを消去するまで残ります/, /「ご本人ですか？」という質問に「いいえ」/,
+    /タブを閉じただけでは、2つ目の一覧にあるものは、他の人がそのブラウザで参加したあとも、ブラウザに残ることがあります。\s*このサイトのデータを消去すると、すべて削除されます/, /「ご本人ですか？」という質問に「いいえ」/,
     /セッションコードは残ることがあります/, /共用のコンピューターでは、席を離れる前に「Leave」/],
 };
 for (const lang of LANGS) {
@@ -275,18 +270,24 @@ test("leaving removes what section 17 says it removes", () => {
    good news, and section 17 has to say so. */
 test("leaving keeps what section 17 says it keeps", () => {
   const src = read("script.js");
-  // Every removal on the way out, by the expression it removes. The list that
-  // forgetVisitor() goes through is pinned in the test above; clearLtiGrants()
+  // Every removal in the functions of the way out, by the expression it removes.
+  // The list that forgetVisitor() goes through is pinned in the test above; clearLtiGrants()
   // goes through the completion passes only. So the tab's client ID, the code of
   // its last session, the error log and the "reported" marker stay.
   const removed = ["leaveAndReload", "forgetVisitor", "clearVisitorInput", "clearJoinForm", "clearRoomInput",
-    "unknownVisitor", "clearLtiGrants", "reloadSignedOut"].flatMap((name) => {
-    const m = src.match(new RegExp("\\nfunction " + name + "\\([^)]*\\) \\{\\n([\\s\\S]*?)\\n\\}"));
+    "unknownVisitor", "clearLtiGrants", "reloadSignedOut", "teardownRoom", "resetPoolRowState"].flatMap((name) => {
+    const head = "\\nfunction " + name + "\\([^)]*\\) \\{";
+    const m = src.match(new RegExp(head + "(.*)\\}\\n")) || src.match(new RegExp(head + "\\n([\\s\\S]*?)\\n\\}"));
     assert.ok(m, name + "() not found");
     return [...m[1].matchAll(/(\w+)\.removeItem\(([^)]*)\)/g)].map((x) => name + ": " + x[1] + " " + x[2]);
   });
   assert.deepStrictEqual(removed, ["forgetVisitor: localStorage k", 'clearRoomInput: sessionStorage "canamed_obs_spikes"',
     'unknownVisitor: sessionStorage "canamed_tab_seen"', "clearLtiGrants: sessionStorage k"]);
+  // The facilitator's way out: the joining details, and the workshop's old name field.
+  const admin = read("script-admin.js").match(/el\("admin-leave-btn"\)\.addEventListener\("click", \(\) => \{\n([\s\S]*?)\n  \}\);/);
+  assert.ok(admin, "the facilitator's Leave handler not found");
+  assert.deepStrictEqual([...admin[1].matchAll(/removeItem\(([^)]*)\)/g)].map((x) => x[1]), ["k"]);
+  assert.match(admin[1], /\["canamed_name", "canamed_resume"\]\.forEach\(k => localStorage\.removeItem\(k\)\)/);
   assert.match(src, /if \(k && k\.indexOf\(LTI_GRANT_PREFIX\) === 0\) sessionStorage\.removeItem\(k\)/);
   assert.doesNotMatch(src, /removeItem\("canamed_tab_session"\)/);
   assert.doesNotMatch(read("telemetry.js"), /sessionStorage\.removeItem/);
