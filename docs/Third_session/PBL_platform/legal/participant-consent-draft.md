@@ -497,7 +497,9 @@ privacy.html previously asserted it flatly.]`
 **What we keep in this browser.** Your name, university and the choices you made
 on the join form, so you can rejoin after a reload; your session code; your
 sound and language preferences; a note that you have seen the AI-patient notice;
-and the long-lived code described above. `[TO VERIFY — which of these are
+the long-lived code described above; and, until you close the tab, the time you
+last used it and the observer's notes. The published notice (PIS v17, section 17)
+has the full list, held to the code by `tests/browser-storage-notice.test.js`. `[TO VERIFY — which of these are
 "strictly necessary" under ePrivacy Art. 5(3) / Art. 82 loi Informatique et
 Libertés, and which need separate consent. This is a **separate consent regime**
 from GDPR and the CNIL enforces it independently.]`

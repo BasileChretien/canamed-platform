@@ -3481,7 +3481,7 @@ function readSession(hintId) {
    privacy notice / Participant Information Sheet text changes materially
    so that researchers can identify which version of the notice each
    participant consented to. A bump re-asks on resume (pis-version-lockstep). */
-const CONSENT_NOTICE_VERSION = "PIS-v16-2026-12";
+const CONSENT_NOTICE_VERSION = "PIS-v17-2026-12";
 
 /* ===================== PARTICIPANT: JOIN -> WAITING -> ROOM ===================== */
 function joinParticipant() {
