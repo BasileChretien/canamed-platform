@@ -114,6 +114,12 @@
       p.textContent = str(t);
       node.appendChild(p);
     });
+    if (Array.isArray(spec.blocks) && spec.blocks.length) {
+      const grid = document.createElement("div");
+      grid.className = "ref-blocks";
+      spec.blocks.forEach(b => { if (b) grid.appendChild(_refBlock(b, str)); });
+      node.appendChild(grid);
+    }
     if (Array.isArray(spec.bullets) && spec.bullets.length) {
       const ul = document.createElement("ul");
       ul.className = "info-list";
@@ -125,6 +131,53 @@
       node.appendChild(ul);
     }
   }
+  /* A panel's `blocks`: one per country (or option), each answering the same
+     questions, laid side by side where there is room and stacked on a phone.
+       { title, items: [{ label, text: "…" | ["…"] }], links: [{ text, url }] }
+     Text only, like the rest; a link is kept only if it is https. */
+  function _refBlock(spec, str) {
+    const box = document.createElement("section");
+    box.className = "ref-block";
+    const h = document.createElement("h4");
+    h.textContent = str(spec.title);
+    box.appendChild(h);
+    const dl = document.createElement("dl");
+    const items = Array.isArray(spec.items) ? spec.items : [];
+    items.forEach(it => {
+      const row = document.createElement("div");
+      const dt = document.createElement("dt");
+      dt.textContent = str(it.label);
+      row.appendChild(dt);
+      [].concat(it.text).forEach(line => {
+        const dd = document.createElement("dd");
+        dd.textContent = str(line);
+        row.appendChild(dd);
+      });
+      dl.appendChild(row);
+    });
+    /* Title + one row per question + sources: room.css lines the same question
+       up across the blocks with this. */
+    box.style.setProperty("--ref-rows", String(items.length + 2));
+    box.appendChild(dl);
+    const links = (Array.isArray(spec.links) ? spec.links : [])
+      .filter(l => l && /^https:\/\//i.test(String(l.url)));
+    if (links.length) {
+      const p = document.createElement("p");
+      p.className = "ref-block-links";
+      p.appendChild(document.createTextNode("Sources: "));
+      links.forEach((l, i) => {
+        if (i) p.appendChild(document.createTextNode(" · "));
+        const a = document.createElement("a");
+        a.href = l.url;
+        a.target = "_blank";
+        a.rel = "noopener";
+        a.textContent = str(l.text);
+        p.appendChild(a);
+      });
+      box.appendChild(p);
+    }
+    return box;
+  }
   /* ── The PBL toolbar's panels become optional section data too ────────────
    * Same contract as the roleplay's above: `references` absent = the shipped
    * chronic-pain prose stays (built-ins); declared = only the declared panels
@@ -135,17 +188,39 @@
     const refs = (typeof window !== "undefined") && window.CURRENT_SECTION_REFERENCES;
     return (refs && typeof refs === "object") ? refs : null;
   }
+  /* The shipped panels, kept from the first time a section replaces them, so a
+     session that moves on to a case with none of its own gets them back. Before
+     this, the earlier case's panels stayed on screen. */
+  const _shippedPanels = {};
+  function _restoreShippedPanels() {
+    PBL_PANEL_IDS.forEach(id => {
+      const node = el("refA-panel-" + id);
+      const btn = el("refA-btn-" + id);
+      if (!node || !_shippedPanels[id]) return;
+      node.replaceChildren.apply(node, _shippedPanels[id]);
+      if (btn) btn.classList.remove("hidden");
+      delete _shippedPanels[id];
+    });
+  }
   function renderPblPanels() {
     const panels = pblPanels();
+    if (!panels) _restoreShippedPanels();
     if (!panels) return;              // built-in: leave the shipped markup alone
     PBL_PANEL_IDS.forEach(id => {
       const node = el("refA-panel-" + id);
+      if (node && !_shippedPanels[id]) _shippedPanels[id] = Array.from(node.childNodes);
       const btn = el("refA-btn-" + id);
       const spec = panels[id];
       const on = !!(spec && typeof spec === "object");
       if (btn) btn.classList.toggle("hidden", !on);
       if (!node) return;
-      if (!on) { node.hidden = true; node.textContent = ""; return; }
+      if (!on) {
+        node.hidden = true;
+        node.textContent = "";
+        // Closed for its button too, which comes back with the next case.
+        if (btn) btn.setAttribute("aria-expanded", "false");
+        return;
+      }
       _fillRoleplayPanel(node, spec);
     });
   }
@@ -468,6 +543,44 @@
     if (!text) return;
     p.textContent = String(text);
   }
+  /* The two answer boxes ask what the section's `answerPrompts` say:
+       { diagnosis: { label, hint, placeholder }, culture: { … } }
+     The keys are the storage keys every PBL section shares, so the answers need
+     no path of their own. The shipped texts are the back-pain case's and come
+     from i18n; their keys are set aside while a section has its own questions
+     (a language change would put them back over ours) and restored after, when
+     reapplyPblStrings() fills them in again. */
+  function _answerText(node, text) {
+    if (!node) return;
+    const key = node.getAttribute("data-i18n") || node.dataset.shippedI18n;
+    if (text == null) {
+      if (node.dataset.shippedI18n) {
+        node.setAttribute("data-i18n", node.dataset.shippedI18n);
+        delete node.dataset.shippedI18n;
+      }
+      return;
+    }
+    if (key) node.dataset.shippedI18n = key;
+    node.removeAttribute("data-i18n");
+    const attr = node.getAttribute("data-i18n-attr");
+    if (attr) node.setAttribute(attr, text); else node.textContent = text;
+  }
+  function renderPblAnswerPrompts() {
+    const own = (typeof window !== "undefined") && window.CURRENT_SECTION_ANSWER_PROMPTS;
+    const lang = (typeof _curLang === "function") ? _curLang() : "en";
+    ["diagnosis", "culture"].forEach(key => {
+      const box = document.querySelector('#stage-1 .answer-bullet[data-bullet-key="' + key + '"]');
+      if (!box) return;
+      const spec = (own && own[key]) || {};
+      const str = v => v == null ? null : (typeof v === "object" ? tc(v, lang) : String(v));
+      _answerText(box.querySelector(".answer-bullet-label"), str(spec.label));
+      _answerText(box.querySelector(".hint[data-i18n], .hint[data-shipped-i18n]"), str(spec.hint));
+      _answerText(box.querySelector(".answer-add input"), str(spec.placeholder));
+      /* The reference link under a shipped question belongs to that question. */
+      const link = box.querySelector(".hint > a[data-i18n]");
+      if (link) link.parentNode.hidden = !!own;
+    });
+  }
   function reapplyPblStrings() {
     /* The strings that address the patient by name ({patientName}: the chart
        title, the shared-chart note, the coach line) follow the cast. */
@@ -484,6 +597,7 @@
     if (type && type !== "pbl") return;
     renderPblBoard();
     renderPblVignette();
+    renderPblAnswerPrompts();
     reapplyPblStrings();
   }
 
@@ -520,6 +634,11 @@
   root.renderPblPanels = renderPblPanels;
   root.renderPblBoard = renderPblBoard;
   root.renderPblVignette = renderPblVignette;
+  root.renderPblAnswerPrompts = renderPblAnswerPrompts;
+  root._answerText = _answerText;
+  root._refBlock = _refBlock;
+  root._shippedPanels = _shippedPanels;
+  root._restoreShippedPanels = _restoreShippedPanels;
   root.reapplyPblStrings = reapplyPblStrings;
   root.renderPblView = renderPblView;
   root.CanamedSectionContent = { refresh: function () {

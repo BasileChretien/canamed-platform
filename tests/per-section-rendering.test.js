@@ -69,10 +69,10 @@ test("the lazy chunk rebuilds the workup board, renders the vignette and re-appl
   assert.match(strings, /document\.getElementById\("stage-1"\)/);
   const view = fnOf(CONTENT, "renderPblView");
   assert.match(view, /if \(type && type !== "pbl"\) return;/, "a roleplay/branched slot leaves the hidden PBL view alone");
-  assert.match(view, /renderPblBoard\(\);\s*renderPblVignette\(\);\s*reapplyPblStrings\(\);/);
+  assert.match(view, /renderPblBoard\(\);\s*renderPblVignette\(\);\s*renderPblAnswerPrompts\(\);\s*reapplyPblStrings\(\);/);
   const refresh = CONTENT.slice(CONTENT.indexOf("root.CanamedSectionContent = { refresh"));
   assert.match(refresh, /renderPblView\(\)/, "refresh() must run it, so a section change re-renders");
-  ["renderPblBoard", "renderPblVignette", "reapplyPblStrings", "renderPblView"].forEach(n =>
+  ["renderPblBoard", "renderPblVignette", "renderPblAnswerPrompts", "reapplyPblStrings", "renderPblView"].forEach(n =>
     assert.ok(CONTENT.includes("root." + n + " = " + n + ";"), n + " published"));
 });
 
@@ -85,7 +85,7 @@ test("applySectionContent publishes the section's reference panels (null keeps t
 
 test("a section carries its vignette, its case identity and (for PBL) its reference panels", () => {
   const ctx = {}; ctx.module = { exports: {} };
-  ["case-content.js", "branched-seed.js", "mayumi-seed.js", "section-registry.js"].forEach(f => {
+  ["case-content.js", "branched-seed.js", "mayumi-seed.js", "ken-seed.js", "section-registry.js"].forEach(f => {
     // eslint-disable-next-line no-new-func
     new Function("window", "self", "module", read(f)).call(ctx, ctx, ctx, ctx.module);
   });

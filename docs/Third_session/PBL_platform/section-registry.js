@@ -61,7 +61,9 @@
     { scenarioId: "mayumi-3", slug: "mayumi-3" },
     { scenarioId: "mayumi-4", slug: "mayumi-4" },
     { scenarioId: "mayumi-5", slug: "mayumi-5" },
-    { scenarioId: "mayumi-6", slug: "mayumi-6" }
+    { scenarioId: "mayumi-6", slug: "mayumi-6" },
+    /* "Ken's stomach pain" — Session 4, part 1 (ken-seed.js). PBL only. */
+    { scenarioId: "ken-stomach-pain", slug: "ken" }
   ];
 
   /* ── Per-item test classification (decision 3 + 10) ───────────────────────
@@ -175,7 +177,7 @@
     ids.forEach(id => { m[id] = "pbl"; });
     return m;
   }
-  ["mayumi-1", "mayumi-2", "mayumi-3", "mayumi-4", "mayumi-5", "mayumi-6"].forEach(sid => {
+  ["mayumi-1", "mayumi-2", "mayumi-3", "mayumi-4", "mayumi-5", "mayumi-6", "ken-stomach-pain"].forEach(sid => {
     TEST_SPLIT[sid] = { pre: pblOnly(["q1", "q2", "q3", "q4"]),
                         post: pblOnly(["q1", "q2", "q3", "q4"]) };
   });
@@ -431,6 +433,11 @@
          shipped markup; declared = full control, unfilled panels disappear. */
       if (scenario.references && typeof scenario.references === "object") {
         section.content.references = scenario.references;
+      }
+      /* What the two answer boxes ask (ken-seed.js). Absent = the shipped
+         questions, which are the back-pain case's. */
+      if (scenario.answerPrompts && typeof scenario.answerPrompts === "object") {
+        section.content.answerPrompts = scenario.answerPrompts;
       }
     }
 

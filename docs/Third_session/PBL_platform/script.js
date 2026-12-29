@@ -1480,7 +1480,7 @@ function scoreEventMeta(ev) {
       points: d.decision.points, tier: "milestone", module: d.decision.module,
       title: "Team decision: " + decisionShort(d.decision, lang),
       why: tc(d.option && d.option.why, lang),
-      did: "Your team voted together and locked in the safest answer."
+      did: "Your team voted together and locked in a recommended answer."
     };
   }
   /* triage rewards live in the LAZY modA-triage.js chunk */
@@ -2563,6 +2563,7 @@ function applySectionContent(slot) {
      is rebuilt, not before. */
   window.CURRENT_SECTION_REFERENCES = (c.references && typeof c.references === "object")
     ? c.references : null;
+  window.CURRENT_SECTION_ANSWER_PROMPTS = c.answerPrompts || null;
   window.CURRENT_SECTION_VIGNETTE = sec.vignette || sec.summary || null;
   window.CURRENT_SECTION_TYPE = slot.type || null;
   try { rebuildCaseDerived(); } catch (e) {}
@@ -5186,6 +5187,8 @@ function setTabBadge(id, text) {
    tabs' state here. Taps proxy to switchRcolTab(); the active / badge / locked
    state is copied FROM the real .rcol-tab buttons (single source of truth). */
 let _mTabbarTyping = false;
+let _mTabbarPressed = false;
+let _mTabbarTimer = 0;
 function initMobileTabbar() {
   const bar = document.getElementById("mobile-rcol-tabbar");
   if (!bar || bar.dataset.wired) return;
@@ -5201,14 +5204,29 @@ function initMobileTabbar() {
   // being typed into.
   document.addEventListener("focusin", _mTabbarFocusChange);
   document.addEventListener("focusout", _mTabbarFocusChange);
+  document.addEventListener("mousedown", () => { _mTabbarPressed = true; }, true);
+  document.addEventListener("mouseup", () => { _mTabbarPressed = false; }, true);
   updateMobileTabbar();
 }
 function _mTabbarFocusChange() {
   const a = document.activeElement;
   const typing = !!a && (a.tagName === "INPUT" || a.tagName === "TEXTAREA" ||
     a.isContentEditable === true);
+  clearTimeout(_mTabbarTimer);
   if (typing === _mTabbarTyping) return;
-  _mTabbarTyping = typing;
+  /* Coming back waits for the end of the tap that took the focus away. A tap on
+     a button at the bottom of the screen blurs the field on the press; a bar
+     that returned at once was under the finger at the release, so the button
+     never got its click ("Add" did nothing). */
+  if (!typing) {
+    _mTabbarTimer = setTimeout(() => {
+      if (_mTabbarPressed) { _mTabbarFocusChange(); return; }
+      _mTabbarTyping = false;
+      updateMobileTabbar();
+    }, 100);
+    return;
+  }
+  _mTabbarTyping = true;
   updateMobileTabbar();
 }
 /* Sync the mirror from the canonical tabs, then decide visibility. Safe to
@@ -7746,7 +7764,9 @@ function checkScoreEvents() {
   if (revealed["history:2"]) setWant("redflag2");
   if (revealed["exam:3"]) setWant("redflag3");
 
-  const imaging = ["labs:1", "labs:2", "labs:3", "labs:4"].some(id => revealed[id]);
+  /* A case can say that one of these four is not imaging (`imaging: false`). */
+  const imaging = [1, 2, 3, 4].some(i => revealed["labs:" + i] &&
+    ((CASE.labs || [])[i] || {}).imaging !== false);
   const prereqsDone = SYNTH_PREREQS.every(id => revealed[id]);
   // SYNTH_ID is no longer revealable (the synthesis button was removed
   // 2026-06-02); the "reached the synthesis / Exchange opens" milestone now
@@ -8207,6 +8227,12 @@ function decisionUnlocked(d) {
       if (!ok) unmet.push({ key: "afterDecision", depId: depId, needOption: needOpt });
       return;
     }
+    // One of THESE items has been opened: for a decision that needs a given
+    // result, where a count would accept any other one.
+    if (key === "revealedAny") {
+      if (!w[key].some(id => revealed[id])) unmet.push({ key: key, ids: w[key] });
+      return;
+    }
     const need = w[key] || 0;
     if ((have[key] || 0) < need) unmet.push({ key: key, need: need, have: have[key] || 0 });
   });
@@ -8263,6 +8289,9 @@ function decisionUnlockHint(unmet) {
         return t("modA.decision.unlock.exam", "examine");
       case "labsRevealed":
         return t("modA.decision.unlock.labs", "investigate");
+      case "revealedAny":
+        return t("modA.decision.unlock.result", "investigate") + ": " +
+          u.ids.map(id => tc(CASE[id.split(":")[0]][id.split(":")[1]].q, _curLang())).join(" / ");
       case "synthesis":
         return t("modA.decision.unlock.synthesis", "write a working hypothesis");
       default:
@@ -8629,15 +8658,17 @@ function buildDecision(d, srSink) {
   });
   wrap.appendChild(opts);
 
+  let locked = "";   // what the card says of a locked-in option; a screen reader is told the same
   if (committed != null) {
     // the locked-in result + the teaching explanation
     const opt = d.options[committed] || {};
     const res = document.createElement("div");
     res.className = "dec-result " + (opt.correct ? "good" : "bad");
     const tag = document.createElement("strong");
-    tag.textContent = opt.correct
-      ? "✓ Locked in — the safest answer"
-      : "Locked in — not the safest answer";
+    /* More than one option can be right (ken-seed.js: one per country). */
+    locked = "Locked in — " + (!opt.correct ? "not the safest answer"
+      : d.options.filter(o => o.correct).length > 1 ? "a safe answer" : "the safest answer");
+    tag.textContent = (opt.correct ? "✓ " : "") + locked;
     const why = document.createElement("p");
     why.textContent = tc(opt.why, lang);
     res.appendChild(tag); res.appendChild(why);
@@ -8709,9 +8740,7 @@ function buildDecision(d, srSink) {
   if (srSink) {
     const _lbl = tc(d.prompt, lang).split(/\s+/).slice(0, 6).join(" ");
     if (committed != null) {
-      const _cOpt = d.options[committed] || {};
-      srSink.push(_lbl + ": locked in — " +
-        (_cOpt.correct ? "the safest answer" : "not the safest answer"));
+      srSink.push(_lbl + ": " + locked);
     } else {
       const _present = votablePresentCount();
       srSink.push(_lbl + ": " +
@@ -8973,7 +9002,7 @@ function updateModANextStep() {
   // Module B" button in the Debate & answers card (user request 2026-06-02).
   _updateAnswersCompleteCta("modA-answers-complete", "modA-call-next-btn",
     allBulletsCovered, "modA.answers.complete.callMsg",
-    "Module A done — ready to move on to Module B.");
+    "Both answers are in — ready for the next part.");
 
   // Phase gate: the team works the case up freely, then commits ≥1 working
   // hypothesis — that unlocks the merged Debate & answers section.
@@ -8991,8 +9020,7 @@ function updateModANextStep() {
     _coachSetAction(actionsEl, null);
   } else if (modAAnswerEntries.length === 0) {
     textEl.textContent = _coachT("modA.coach.open-discussion",
-      "✓ Hypotheses in — open Debate & answers and tackle the two questions " +
-      "together: your diagnosis & plan, and pain across cultures.");
+      "✓ Hypotheses in — open Debate & answers and answer the two questions together.");
     _coachSetAction(actionsEl, null);
   } else if (!allBulletsCovered) {
     const remaining = 2 - bulletsCovered.size;

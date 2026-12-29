@@ -128,6 +128,34 @@ test.describe("Module A — mobile sticky bottom tab bar", () => {
     await expect(bar).toBeVisible();
   });
 
+  test("a tap on a button at the bottom of the screen, straight from a text field, reaches the button", async ({ page }) => {
+    /* The tap takes the focus from the field, and the bar used to come back
+       between the press and the release: the release landed on the bar and the
+       tap did nothing. `hold` is a slow press, longer than any fixed delay. */
+    await page.setViewportSize({ width: 390, height: 844 });
+    await setupModA(page);
+    const bar = page.locator("#mobile-rcol-tabbar");
+    await page.evaluate(() => {
+      const box = document.createElement("div");
+      box.style.cssText = "position:fixed;left:0;right:0;bottom:8px;z-index:10;display:flex";
+      const field = document.createElement("input");
+      field.id = "_field";
+      const add = document.createElement("button");
+      add.id = "_add"; add.type = "button"; add.textContent = "Add";
+      add.addEventListener("click", () => { add.dataset.taps = String(Number(add.dataset.taps || 0) + 1); });
+      box.append(field, add);
+      document.body.appendChild(box);
+    });
+    for (const [i, hold] of [0, 600].entries()) {
+      await page.evaluate(() => document.getElementById("_field").focus());
+      await expect(bar).toBeHidden();
+      await page.locator("#_add").click({ delay: hold });
+      await expect(page.locator("#_add"), "press held for " + hold + " ms")
+        .toHaveAttribute("data-taps", String(i + 1), { timeout: 2000 });
+      await expect(bar, "and the bar comes back afterwards").toBeVisible();
+    }
+  });
+
   test("the bar is suppressed on a desktop-width viewport", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await setupModA(page);

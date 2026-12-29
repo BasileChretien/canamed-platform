@@ -65,7 +65,7 @@ test("the takeaway carries the guidelines (prompts) and the team's committed dec
   assert.match(fn, /CASE\.prompts/, "must include the discussion guidelines (CASE.prompts)");
   assert.match(fn, /\.votes\b/, "must read the team votes");
   assert.match(fn, /committed/, "must report the team's committed choice");
-  assert.match(fn, /\| Decision \| Team's choice \| Safest\? \|/, "must render a decisions table");
+  assert.match(fn, /\| Decision \| Team's choice \| Recommended\? \|/, "must render a decisions table");
   assert.match(fn, /Teaching points/, "must include the teaching points (decision rationale)");
 });
 

@@ -203,7 +203,7 @@
   "debrief.student.score": "Sua equipe marcou",
   "debrief.student.score-suffix": "pontos",
   "debrief.student.decisions-locked": "decisões confirmadas",
-  "debrief.student.agreed": "Decisões em que sua equipe escolheu a resposta mais segura",
+  "debrief.student.agreed": "Decisões em que sua equipe escolheu uma resposta recomendada",
   "debrief.student.disagreed": "Decisões a revisitar",
   "debrief.student.top-concept": "Conceito que sua equipe mais abordou",
   "debrief.student.missed-concept": "Conceito que sua equipe não destacou",
