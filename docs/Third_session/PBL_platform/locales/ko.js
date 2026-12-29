@@ -67,7 +67,6 @@
   "splash.create.workshop-label": "워크숍 이름",
   "splash.create.workshop-optional": "(선택)",
   "splash.create.workshop-placeholder": "예: Caen × Nagoya — 2026년 6월",
-  "splash.create.content-label": "워크숍 콘텐츠",
   "splash.create.password-label": "세션 비밀번호 설정",
   "splash.create.password-placeholder": "진행자만 아는 비밀번호",
   "splash.create.back": "← 뒤로",

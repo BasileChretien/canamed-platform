@@ -273,7 +273,7 @@ test("script.js asks for a report only with a grant or a past outcome, and at th
   /* On entering a room (reload, resume), as a participant. */
   assert.match(fnSource("enterRoom"), /if \(!asAdmin\) ltiReportCompletion\(\);/);
   /* At every join, first or resumed, right after the grant is kept. */
-  assert.match(fnSource("joinParticipant"),
+  assert.match(fnSource("enterWaiting"),
     /\n  keepLtiGrant\(sessionNum\);[^\n]*\n  ltiReportCompletion\(\);\r?\n/);
   /* Leaving forgets the state with the grant. */
   assert.match(fnSource("clearLtiGrants"), /delete document\.body\.dataset\.ltiCompletion/);

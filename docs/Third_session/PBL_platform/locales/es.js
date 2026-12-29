@@ -67,7 +67,6 @@
   "splash.create.workshop-label": "Nombre del taller",
   "splash.create.workshop-optional": "(opcional)",
   "splash.create.workshop-placeholder": "p. ej. Caen × Nagoya — junio de 2026",
-  "splash.create.content-label": "Contenido del taller",
   "splash.create.password-label": "Defina una contraseña de sesión",
   "splash.create.password-placeholder": "algo que solo los facilitadores conozcan",
   "splash.create.back": "← Volver",

@@ -250,6 +250,8 @@ test.describe("Withdrawing from one session does not touch another", () => {
     await page.evaluate((u) => {
       // @ts-ignore — script.js binding
       currentUser = u;
+      // @ts-ignore: the account is theirs, so Join asks nothing (otherJoiner)
+      currentProfile = { name: "E2E Student" };
     }, USER);
     await join(page, { a: true, b: true, c: false });
 
@@ -343,6 +345,8 @@ async function joinAllTicked(page, label) {
   await page.evaluate((u) => {
     // @ts-ignore — script.js binding
     currentUser = u;
+    // @ts-ignore: the account is theirs, so Join asks nothing (otherJoiner)
+    currentProfile = { name: "E2E Student" };
   }, USER);
   await join(page, { a: true, b: true, c: true });
   const mine = await storedPoolEntry(page);

@@ -2243,8 +2243,9 @@ function mintClientId() {
      - Anonymous-only users: stableId is a random 80-bit id kept in
        localStorage under canamed_stable_id, so a tab close / refresh /
        new-tab on the same browser yields the same value. Cleared by
-       leaveAndReload / switchSession / forgetSavedSession, and by
-       accountSignOut / accountDelete (resetStableId), so a shared lab
+       leaveAndReload / switchSession / forgetSavedSession, by
+       accountSignOut / accountDelete (resetStableId), and when somebody else
+       joins without any of these (askJoiner, ownStableId), so a shared lab
        machine does not bleed the previous student's id into the next.
    localStorage availability is best-effort — private mode / disabled
    storage falls back to the in-memory value (still better than nothing
@@ -2313,6 +2314,79 @@ function saveResume(room, joining) {
       consent: myConsent
     }));
   } catch (e) {}
+}
+
+/* Whether the browser's record is under the name now typed, and under the
+   stableId of this page. Throws when storage is blocked. */
+function savedJoiner() {
+  const r = JSON.parse(localStorage.getItem(RESUME_KEY));
+  return { r: r, named: n => String(n || "").trim().toLowerCase() === myName.trim().toLowerCase(),
+    same: localStorage.getItem(STABLE_ID_KEY) === stableId };
+}
+/* On Join: whom to ask "Is this you?" about, or "". A name that is not the
+   account's, or not the one saved for this session, is a correction or somebody
+   else: only they know. Taken for one another, two students share an identifier;
+   taken for two, one student votes twice. */
+function otherJoiner() {
+  try {
+    const s = savedJoiner(), r = s.r;
+    if (r && s.same && s.named(r.name)) return "";
+    const who = isAccount() ? accountName() : r && r.sessionNum === sessionNum && r.name;
+    return who && !s.named(who) ? who : "";
+  } catch (e) { return ""; }
+}
+/* Yes: the identifier saved when they were asked is theirs, under the name now
+   typed, and so is that student's room; an account's identifier stays its uid,
+   also when they signed in while they were asked. No: nothing of the last
+   student stays, their room included, and nobody joins on an account that is
+   not theirs. */
+function askJoiner(who) {
+  const id = localStorage.getItem(STABLE_ID_KEY);
+  askVisitor(who).then(yes => {
+    const go = () => {
+      _visitorAsked = false;
+      if (!yes) resetStableId();
+      else if (!isAccount()) stableId = id || stableId;
+      if (yes && resumeData && resumeData.name === who) {
+        resumeData = Object.assign({}, resumeData, { name: myName });
+      }
+      saveResume(null, true);
+      stampVisitor(myName);
+      enterWaiting();
+    };
+    if (yes) return go();
+    clearRoomInput();
+    clearLtiGrants();
+    localStorage.removeItem(RESUME_KEY);
+    resumeData = null;
+    if (!isAccount()) return go();
+    if (!confirmSignOut()) return;
+    _visitorAsked = true;   // Join waits
+    auth.signOut().then(ensureSignedIn).then(go, e => {
+      _visitorAsked = false;
+      showAuthError(el("lobby-hint"), e);
+    });
+  });
+}
+/* On joining. The stableId this page was opened with is the last student's when
+   the browser's record is under another name (they closed their tab, or are in
+   another one), or when the browser has another by now (they left, or signed
+   out, in another tab). Then this student takes a new one. An account's is its
+   uid, whoever joined before. Saved at once: the next one to press Join, in
+   another tab, must find them. */
+function ownStableId() {
+  try {
+    const s = savedJoiner();
+    // Read when the page was opened: the last student's room is not this one's.
+    if (resumeData && !s.named(resumeData.name)) resumeData = null;
+    if (s.r && s.same && s.named(s.r.name)) return;
+    if (!isAccount() && (s.r || !s.same)) {
+      stableId = mintStableId();
+      resumeData = null;
+    }
+  } catch (e) { return; }
+  saveResume(null, true);
+  stampVisitor(myName);
 }
 
 let joined = false;
@@ -3485,7 +3559,7 @@ const CONSENT_NOTICE_VERSION = "PIS-v17-2026-12";
 
 /* ===================== PARTICIPANT: JOIN -> WAITING -> ROOM ===================== */
 function joinParticipant() {
-  if (joined || !sessionPurpose) return;   // "": unreadable, nothing to join under
+  if (joined || _visitorAsked || !sessionPurpose) return;   // "": unreadable, nothing to join under
   if (sharedExpectedButBroken()) { el("lobby-hint").textContent = SDK_BROKEN_MSG; return; }
   el("lobby-hint").textContent = "";
   // The workshop box is required (in a research session); the research box
@@ -3518,9 +3592,6 @@ function joinParticipant() {
     );
     return;
   }
-  joined = true;
-  keepLtiGrant(sessionNum);
-  ltiReportCompletion();
   myYear = parseInt(el("year-input").value, 10);
   myEnglish = el("english-input").value;
   // pin the consent values to module-level state so the pool write + any
@@ -3540,7 +3611,17 @@ function joinParticipant() {
       verification: true, version: TEACHING_NOTICE_VERSION, at: myConsent.at
     };
   }
+  // The form is read by now: signing an account out empties what it had filled in.
+  const other = otherJoiner();
+  if (other) askJoiner(other);
+  else enterWaiting();
+}
+function enterWaiting() {
+  joined = true;
+  keepLtiGrant(sessionNum);
+  ltiReportCompletion();
   role = "participant";
+  ownStableId();
   dbInit();
 
   el("lobby").classList.add("hidden");
@@ -10377,10 +10458,13 @@ function forgetVisitor(codeToo) {
    the next visitor's form: offer to sign it out. */
 function reloadSignedOut() {
   const go = () => location.reload();
-  if (!auth || !currentUser || currentUser.isAnonymous) return go();
-  const who = (currentProfile && currentProfile.name) || currentUser.email || "";
-  if (!confirm(t("lobby.visitor-sign-out").replace("{name}", () => who))) return go();
+  if (!auth || !isAccount() || !confirmSignOut()) return go();
   auth.signOut().then(go, go);
+}
+function isAccount() { return !!currentUser && !currentUser.isAnonymous; }
+function accountName() { return (currentProfile && currentProfile.name) || currentUser.email || ""; }
+function confirmSignOut() {
+  return confirm(t("lobby.visitor-sign-out").replace("{name}", accountName));
 }
 
 /* ── Is this you? ─────────────────────────────────────────────────────────
