@@ -484,11 +484,6 @@
       "stage.modB.intro.hint": "This module is a roleplay your group runs together. Work through the six phases in order — an observer keeps time.",
 
       "stage.modB.phase1.title": "Phase 1 — Set up (5 min)",
-      "stage.modB.phase1.intro": "Assign one volunteer to each role; everyone else is an observer. Read your own short brief, then begin.",
-      "stage.modB.phase1.role.physician": "<strong>Physician</strong> — you have the test results. Deliver the news honestly and with empathy, and handle whatever happens in the room. Keep SPIKES in mind (see the strip below) but do not recite it. You do not have to \"win\" or fix everything — a good consultation can end with the patient still upset.",
-      "stage.modB.phase1.role.patient": "<strong>Patient</strong> — you are 60. You suspected something was wrong but hoped it was nothing. Choose privately how you react, and you may change as the scene goes on. <strong>Decide one thing in advance: deep down, do you want to know everything, or not?</strong> Don't announce it — let the physician discover it.",
-      "stage.modB.phase1.role.family": "<strong>Family member (adult child)</strong> — you love your parent and you are frightened. Partway through — not at the start — find a natural moment to <strong>lower your voice and speak to the physician aside</strong>: ask them not to tell your parent everything. Have a reason ready in your head. Keep it quiet and well-meant, not a demand.",
-      "stage.modB.phase1.role.observer": "<strong>Observer(s)</strong> — you are the timekeeper and you run Phase 3. Stay silent during the scene. Watch <em>for the SPIKES steps</em>: what built trust, what created distance, and what the physician did at the moment the family member spoke to them. Note one thing the physician <em>said</em> that worked, and one moment that was hard.",
 
       // stage.modB.spikes.* mnemonic-strip keys DELETED 2026-06-26 (the SPIKES
       // strip was removed — the Recap-table tab carries the full SPIKES).
@@ -547,15 +542,6 @@
       // fall back via tc() until a coverage pass is run.
       // ────────────────────────────────────────────────────────────────
 
-      // Module A — phase stepper
-      "modA.phase.setup.label": "Set up",
-      "modA.phase.setup.time": "2 min",
-      "modA.phase.case.label": "Work the case",
-      "modA.phase.case.time": "22 min",
-      "modA.phase.exchange.label": "The Exchange",
-      "modA.phase.exchange.time": "10 min",
-      "modA.phase.bullets.label": "Write bullets",
-      "modA.phase.bullets.time": "5 min",
 
       // Module A — vignette hints REMOVED 2026-06-01 (de-dup): modA.vignette.hint
       // duplicated the state-aware coach + the investigations-locked hint;
@@ -670,16 +656,13 @@
       "modA.decision.unlock.history": "ask the patient at least once",
       "modA.decision.unlock.exam": "examine at least once",
       "modA.decision.unlock.labs": "run at least one investigation",
-      "modA.decision.unlock.result": "read the result it depends on",
+      "modA.decision.unlock.result": "read one of these results",
       "modA.decision.unlock.synthesis": "write a working hypothesis",
       "modA.decision.unlock.after": "the team locks in the previous decision",
       // modA.chart.subtitle RETIRED 2026-06-01 — merged into team-click-warning.
       "modA.chart.hypotheses.title": "Working hypotheses",
       "modA.chart.hypotheses.cta": "Ready to write your working hypotheses?",
       "modA.chart.hypotheses.hint": "Agree as a team: <strong>what do you suspect?</strong> List the differentials you want to rule in or rule out. Writing <strong>one</strong> unlocks the discussion prompts.",
-      "modA.chart.impressions.title": "First impressions (optional)",
-      "modA.chart.impressions.hint": "Your gut-feel before you ask the patient. Just for you — no one else sees this, and you'll come back to refine it after History + Examination.",
-      "modA.chart.impressions.placeholder": "A line or two — what do you suspect, what would surprise you?",
       "modA.chart.hypotheses.placeholder": "One diagnosis you suspect",
       "modA.chart.hypotheses.add": "Add",
       "modA.chart.hypotheses.empty": "No hypotheses yet — add one below.",

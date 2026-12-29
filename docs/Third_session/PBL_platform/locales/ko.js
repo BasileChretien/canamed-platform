@@ -203,7 +203,7 @@
   "debrief.student.score": "우리 팀의 점수:",
   "debrief.student.score-suffix": "점",
   "debrief.student.decisions-locked": "건의 결정을 확정",
-  "debrief.student.agreed": "우리 팀이 가장 안전한 답을 선택한 결정",
+  "debrief.student.agreed": "우리 팀이 권장되는 답을 선택한 결정",
   "debrief.student.disagreed": "다시 살펴볼 결정",
   "debrief.student.top-concept": "우리 팀이 가장 잘 다룬 개념",
   "debrief.student.missed-concept": "우리 팀이 충분히 다루지 못한 개념",

@@ -2544,7 +2544,7 @@ function _impactMetrics() {
   });
 
   // Decision accuracy across rooms — a reasoning proxy: per DECISION, of the
-  // rooms that locked an answer in, how many chose the safest (correct) option.
+  // rooms that locked an answer in, how many chose a recommended (correct) option.
   const decAgg = [];
   const decList = (typeof DECISIONS !== "undefined" && Array.isArray(DECISIONS)) ? DECISIONS : [];
   let totalCommitted = 0, totalCorrect = 0;
@@ -2636,7 +2636,7 @@ function generateImpactReport() {
 "<div class='kpi'><div class='v'>" + m.present + "</div><div class='l'>participants present</div></div>" +
 "<div class='kpi'><div class='v'>" + m.roomCount + "</div><div class='l'>active rooms</div></div>" +
 "<div class='kpi'><div class='v'>" + m.contribPct + "%</div><div class='l'>actively contributing</div></div>" +
-"<div class='kpi'><div class='v'>" + accTxt + "</div><div class='l'>decisions reached the safest answer</div></div>" +
+"<div class='kpi'><div class='v'>" + accTxt + "</div><div class='l'>decisions reached a recommended answer</div></div>" +
 "<div class='kpi'><div class='v'>" + gainKpi + "</div><div class='l'>knowledge gain (pre→post, g)</div></div>" +
 "</div>" +
 
@@ -2661,10 +2661,10 @@ m.unevenRooms + " room(s) flagged as uneven for facilitator follow-up.</p>" +
 "<p class='note'>Equity is a first-class outcome of this design: the platform measures whether <em>every</em> student engages, not just the average — directly relevant to inclusive-teaching and the cross-cultural (Caen × Nagoya) cohort.</p>" +
 
 "<h2>Decision quality (clinical-reasoning proxy)</h2>" +
-(decRows ? "<table><thead><tr><th>Team decision</th><th class='num'>safest</th><th class='num'>%</th></tr></thead><tbody>" +
+(decRows ? "<table><thead><tr><th>Team decision</th><th class='num'>recommended</th><th class='num'>%</th></tr></thead><tbody>" +
   decRows + "</tbody></table>" +
   "<p>Across all committed team decisions, <strong>" + accTxt +
-  "</strong> reached the safest option. These are deliberate, discussed choices on hard communication/ethics calls — a reasoning signal, not recall.</p>"
+  "</strong> reached a recommended option. These are deliberate, discussed choices on hard communication/ethics calls — a reasoning signal, not recall.</p>"
   : "<p>No team decisions were locked in yet.</p>") +
 
 "<h2>Engagement</h2><div class='kpis'>" +
@@ -2680,7 +2680,7 @@ m.unevenRooms + " room(s) flagged as uneven for facilitator follow-up.</p>" +
 
 "<div class='foot'><p><strong>Methodology &amp; privacy.</strong> Figures are computed client-side from this " +
 "session's live data and are <strong>aggregate and pseudonymous</strong> — no individual is named. " +
-"Decision accuracy counts a room's <em>committed</em> choice against the clinically-safest option defined " +
+"Decision accuracy counts a room's <em>committed</em> choice against a recommended option defined " +
 "in the case. Satisfaction and knowledge gain (pre/post) are captured separately via the session " +
 "questionnaire and pre/post tests. This report is intended as supporting evidence of communication-skills " +
 "teaching activity and student engagement.</p></div>" +

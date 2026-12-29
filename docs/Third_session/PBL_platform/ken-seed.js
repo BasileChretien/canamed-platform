@@ -184,7 +184,7 @@
       bullets: [
         "Relatives of a person with stomach cancer, France: between 20 and 30, a simple test without gastroscopy.",
         "France: the 14-day treatment is for when the resistance of the bacteria is not known. If the laboratory has tested it on biopsies, the treatment is chosen from the result and lasts 10 days.",
-        "Before a breath test, in all four countries: no PPI or vonoprazan for 2 weeks. They can hide the infection.",
+        "Before a breath or stool test: no PPI or vonoprazan for 2 weeks. They can hide the infection.",
         "Vonoprazan is the Japanese acid blocker. In France it seems to be available only by special access.",
         "Before you prescribe, ask about other medicines, past reactions, weight and alcohol.",
         "These are short summaries made for this session. They do not replace the guidelines."
@@ -259,20 +259,20 @@
       fam("ken_a_duration", 6, "Wrote the number of days", ["7 days", "14 days", "seven days", "fourteen days", "one week", "two weeks", "for 7 d", "for 14 d"]),
       fam("ken_a_statin", 10, "Thought about his cholesterol tablet", ["statin", "cholesterol"]),
       fam("ken_a_ibuprofen", 6, "Dealt with the ibuprofen", ["ibuprofen", "nsaid"]),
-      fam("ken_a_check", 6, "Planned to check that it worked", ["4 weeks after", "four weeks after", "4 weeks later", "four weeks later", "in 4 weeks", "in four weeks", "after 4 weeks", "after four weeks", "weeks after the antibiotic", "weeks after treatment", "test again", "check that it worked", "control test", "breath test after", "retest", "eradication test"])
+      fam("ken_a_check", 6, "Planned to check that it worked", ["4 weeks after", "four weeks after", "4 weeks later", "four weeks later", " in 4 weeks", " in four weeks", "after 4 weeks", "after four weeks", "weeks after the antibiotic", "weeks after treatment", "test again", "check that it worked", "control test", "breath test after", "retest", "eradication test"])
     ],
     moduleA_questions: [
       fam("ken_q_pain", 3, "Asked about the pain itself", ["where is the pain", "where does it hurt", "describe the pain", "when did it start", "when did the pain", "after you eat", "after eating", "after meals", "how long have you", "kind of pain"]),
       fam("ken_q_danger", 6, "Looked for danger signs", ["lost weight", "lose weight", "losing weight", "weight loss", "vomit", "swallow", "black stool", "blood in"]),
       fam("ken_q_ibuprofen", 4, "Asked about painkillers", ["ibuprofen", "painkiller", "pain killer", "headache", "anti-inflammatory", "nsaid", "aspirin"]),
-      fam("ken_q_medicines", 8, "Asked what other medicines he takes", ["other medicine", "other medication", "other drug", "other tablet", "other pill", "any medicine", "any medication", "what medicine", "which medicine", "what medication", "which medication", "current medication", "take every day", "regular medicine", "regular medication", "usual medicine", "usual medication", "daily medication", "daily medicine", "on medication", "take medication", "taking medication", "your medication", "your medicine", "any tablets", "any pills", "any drugs"]),
+      fam("ken_q_medicines", 8, "Asked what other medicines he takes", ["other medicine", "other medication", "other drug", "other tablet", "other pill", "take any medic", "taking any medic", "on any medic", "have any medic", "use any medic", "what medicine", "which medicine", "what medication", "which medication", "current medication", "take every day", "regular medicine", "regular medication", "usual medicine", "usual medication", "daily medication", "daily medicine", "on medication", "take medication", "taking medication", "your medication", "your medicine", "take any tablet", "taking any tablet", "take any pill", "taking any pill", "take any drug", "taking any drug", "on any drug"]),
       fam("ken_q_allergy", 6, "Asked about allergies", ["allerg", "reaction to a", "bad reaction"]),
       fam("ken_q_antibiotics", 4, "Asked about earlier antibiotics", ["antibiotic"]),
       fam("ken_q_family", 5, "Asked about his family", ["your family", "in the family", "your father", "your mother", "your sister", "relatives", "family history"]),
       fam("ken_q_alcohol", 4, "Asked about alcohol", ["alcohol", "drink wine", "drink beer", "do you drink"]),
       fam("ken_q_weight", 4, "Asked how much he weighs", ["how much do you weigh", "your weight", "you weigh", "how heavy"]),
       fam("ken_q_travel", 4, "Asked where he will be during the treatment", ["travel", "where will you be", "next month", "in nagoya", "in caen", "go back to", "where do you live"]),
-      fam("ken_q_worry", 4, "Asked what worries him", ["worries you", "worried", "worry", "afraid", "scared", "how do you feel about", "do you think you have", "do you think it's", "do you think it is"])
+      fam("ken_q_worry", 4, "Asked what worries him", ["worries you", "worried", "worry", "afraid", "scared", "how do you feel about", "do you think you have", "do you think it's cancer", "do you think it is cancer"])
     ],
     /* None. Ken is afraid of cancer and is meant to be asked about it, and a
        stem cannot tell "are you worried you have cancer?" from an announcement. */
@@ -294,7 +294,7 @@
     explanation: en(explanation)
   });
 
-  const DURATION = (id) => mcq(id, "How long is the first treatment for Helicobacter pylori?",
+  const DURATION = (id) => mcq(id, "How long is the first treatment for Helicobacter pylori, when its resistance to antibiotics is not known?",
     [["14 days in France and the United States, 7 days in Japan and the United Kingdom", true],
      ["7 days in all four countries", false],
      ["14 days in all four countries", false],

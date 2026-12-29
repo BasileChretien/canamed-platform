@@ -2242,8 +2242,8 @@
       if (typeof uw.examRevealed === "number" && uw.examRevealed > groupLen.exam)
         errs.push("decisions[" + i + "] unlockWhen.examRevealed (" + uw.examRevealed + ") exceeds the " + groupLen.exam + " exam item(s).");
       if (uw.revealedAny != null) {
-        if (!Array.isArray(uw.revealedAny))
-          errs.push("decisions[" + i + "] unlockWhen.revealedAny must be a list of items.");
+        if (!Array.isArray(uw.revealedAny) || !uw.revealedAny.length)
+          errs.push("decisions[" + i + "] unlockWhen.revealedAny must be a list of at least one item.");
         [].concat(uw.revealedAny).forEach(function (id) {
           var m = /^(history|exam|labs):(\d+)$/.exec(String(id));
           if (!m || Number(m[2]) >= groupLen[m[1]])

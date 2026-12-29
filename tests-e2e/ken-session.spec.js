@@ -81,15 +81,16 @@ async function joinAsStudent(context, code) {
 }
 
 /* Advance room 1 from stage index k, and check that it moved. The dashboard
-   redraws its rows whenever a room changes, and a click that lands during a
-   redraw is lost. Clicking again is safe: the button carries the stage it was
-   drawn at, and a stale one is refused. */
+   redraws its rows whenever a room changes: a click that lands during a redraw
+   is lost, and on a busy machine the button never holds still long enough for
+   one, so it is pressed in the page. Pressing again is safe: the button carries
+   the stage it was drawn at, and a stale one is refused. */
 async function advanceFrom(page, k, total) {
   const app = page.locator("#admin-app");
   await expect(app).toContainText("Stage " + (k + 1) + "/" + total, { timeout: 10_000 });
   await expect(async () => {
     const moved = (await app.textContent()).includes("Stage " + (k + 2) + "/" + total);
-    if (!moved) await page.getByRole("button", { name: /^Advance\s*→?$/ }).first().click({ timeout: 5000 });
+    if (!moved) await page.getByRole("button", { name: /^Advance\s*→?$/ }).first().evaluate((b) => b.click(), null, { timeout: 5000 });
     await expect(app).toContainText("Stage " + (k + 2) + "/" + total, { timeout: 4000 });
   }).toPass({ timeout: 40_000 });
 }
@@ -194,7 +195,7 @@ test.describe("Ken's stomach pain — one case, four countries", () => {
     await decide(student, "dec_ken_test", /^A gastroscopy/);
     await expect(decisions).toContainText("Locked in — a safe answer");
     await expect(card(student, "dec_ken_treatment"), "a chosen test is not yet a result").toHaveCount(0);
-    await expect(student.locator("#dec-live-A"), "a screen reader hears what the card shows").toContainText("locked in — a safe answer");
+    await expect(student.locator("#dec-live-A"), "a screen reader hears what the card shows").toContainText("Locked in — a safe answer");
     const open = (name) => student.evaluate((n) => {
       const id = "labs:" + window.CASE.labs.findIndex((l) => l.q.en.startsWith(n));
       window.reveal(id);
@@ -203,6 +204,7 @@ test.describe("Ken's stomach pain — one case, four countries", () => {
     const blood = await open("Blood count");
     await student.waitForFunction((id) => !!revealed[id], blood);
     await expect(card(student, "dec_ken_treatment"), "a normal blood count is not the result").toHaveCount(0);
+    await expect(decisions, "and the team is told which result opens the vote").toContainText(/Breath or stool test.*Gastroscopy/);
     await open("Gastroscopy");
     await expect(card(student, "dec_ken_treatment")).toHaveCount(1, { timeout: 10_000 });
     await decide(student, "dec_ken_treatment", /^Japan: 7 days/);
@@ -232,5 +234,28 @@ test.describe("Ken's stomach pain — one case, four countries", () => {
     await expect(label("culture")).toHaveText("2. Pain across cultures");
     await expect(label("diagnosis")).toHaveText("1. Your working diagnosis");
     await expect(student.locator("#answer-input-moduleA-culture")).toHaveAttribute("placeholder", /opioids/);
+  });
+
+  test.describe("without section-content.js", () => {
+    // The service worker would serve its own copy of the file (WebKit).
+    test.use({ serviceWorkers: "block" });
+
+    test("a vote is shown and scored even when a room file does not load", async ({ page, context }) => {
+      test.setTimeout(180_000);
+      await context.route("**/section-content.js*", (route) => route.abort());
+      const code = await createSession(page);
+      const student = await joinAsStudent(context, code);
+      await expect(page.locator("#prestart-count")).not.toHaveText("0", { timeout: 10_000 });
+      await page.locator("#start-session-btn").click();
+      await expect(student.locator("#app")).toBeVisible({ timeout: 15_000 });
+      await advanceFrom(page, 0, (await student.evaluate(() => window.stageFlow())).length);
+      await expect(student.locator("#modA-chat-panel")).toBeVisible({ timeout: 10_000 });
+      expect(await student.evaluate(() => typeof window.renderPblView), "the file really is missing").toBe("undefined");
+      await tap(student.locator("#rcol-tab-decisions"));
+      await decide(student, "dec_ken_test", /^A gastroscopy/);
+      await expect(student.locator("#decisions-A .dec-result")).toContainText("Locked in — a safe answer");
+      await expect.poll(() => student.evaluate(() => Object.keys(roomScore.auto || {}).some((k) => /^decision_.*dec_ken_test$/.test(k))),
+        { timeout: 10_000 }).toBe(true);
+    });
   });
 });

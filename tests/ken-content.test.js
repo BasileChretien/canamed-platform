@@ -166,11 +166,29 @@ test("the guidelines say what a careful student would otherwise miss", () => {
   assert.match(text("France"), /helicobacter_guide_durees/, "with its source");
   assert.match(KEN.case.labs[labIndex(/gastroscopy/i)].a.en, /resistance[^.]*not/i, "and Ken's resistance is not known");
   assert.match(text("United States"), /can be offered earlier/i, "an offer, not a rule");
-  assert.match(shared, /breath test[^\n]*2 weeks/i, "acid medicine stopped before the test, in every country");
-  [KEN.case.labs[0].a.en, KEN.preTest[3].explanation.en, globalThis.FACILITATOR_NOTES
-    ? globalThis.FACILITATOR_NOTES[KEN.id].en : read("ken-seed.js")].forEach((t) => assert.match(t, /2 weeks/));
+  assert.match(shared, /breath or stool test[^\n]*2 weeks/i, "acid medicine stopped before the test, as in the answers");
+  const facilitator = load(["ken-seed.js"]).FACILITATOR_NOTES[KEN.id].en;
+  [KEN.case.labs[0].a.en, KEN.preTest[3].explanation.en, facilitator].forEach((t) =>
+    assert.match(t, /4 weeks after the antibiotics,? and 2 weeks after the acid medicine/));
   const japan = vote("dec_ken_treatment").options.find((o) => /^Japan/.test(o.text.en));
   assert.match(japan.why.en, /insurance[^.]*gastroscopy/i, "the Japanese treatment needs a gastroscopy first");
+});
+
+test("14 days is the French duration when the resistance is not known, wherever it is asked", () => {
+  [KEN.preTest, KEN.postTest].forEach((items) => {
+    const q = items.find((x) => x.id === "q1");
+    assert.match(q.q.en + q.explanation.en, /resistance[^.?]*not known/i);
+  });
+});
+
+test("the hint of a vote that waits for a result names the results", () => {
+  // eslint-disable-next-line no-new-func
+  const hint = new Function("CASE", "tc", "_curLang", "window",
+    fnSource(read("script.js"), "decisionUnlockHint") + "return decisionUnlockHint;")(
+    KEN.case, (v) => v.en, () => "en", undefined);
+  const text = hint([{ key: "revealedAny", ids: vote("dec_ken_treatment").unlockWhen.revealedAny }]);
+  assert.match(text, /Breath or stool test/);
+  assert.match(text, /Gastroscopy/);
 });
 
 test("the after-test does not call a treatment with clarithromycin acceptable as it stands", () => {
@@ -189,17 +207,20 @@ test("every vote option explains itself, and vote ids are unique", () => {
 
 test("a vote with several correct options does not call one of them THE safest answer", () => {
   const src = read("script.js");
-  const verdict = load(["section-content.js"])._answerVerdict;
-  const test2 = vote("dec_ken_test");
-  assert.equal(verdict(test2, test2.options[0]), "a safe answer");
-  assert.equal(verdict(test2, test2.options[3]), "not the safest answer");
-  const one = { options: [{ correct: true }, {}] };
-  assert.equal(verdict(one, one.options[0]), "the safest answer");
-  // Seen, heard, scored and printed: no reader is told there was only one.
-  assert.equal(src.split("_answerVerdict(").length - 1, 2, "the card and the screen-reader text use the same words");
+  const card = fnSource(src, "buildDecision");
+  assert.match(card, /length > 1 \? "a safe answer" : "the safest answer"/);
+  /* The screen reader is given the card's own words, and both are made here: a
+     lazy file that failed to load once stopped every locked vote from showing. */
+  assert.equal(card.split("safest answer").length - 1, 2, "the words are written once");
+  assert.doesNotMatch(card, /_answerVerdict/);
   assert.doesNotMatch(src, /locked in the safest answer/);
   assert.doesNotMatch(read("takehome.js"), /safest/i);
   assert.doesNotMatch(read("i18n.js"), /team chose the safest/);
+  // The facilitator's reports count the same options.
+  ["admin-tools.js", "script-admin.js"].forEach((f) => assert.doesNotMatch(read(f), /safest/i, f));
+  const debrief = (l) => /"debrief\.student\.agreed": "([^"]*)"/.exec(read("locales/" + l + ".js"))[1];
+  Object.entries({ fr: /la plus sûre/, ja: /最も安全/, de: /sicherste/, es: /más segura/, pt: /mais segura/, ko: /가장 안전/, zh: /最稳妥/ })
+    .forEach(([l, re]) => assert.doesNotMatch(debrief(l), re, l));
 });
 
 /* ── results, scoring, tests ───────────────────────────────────────────── */
@@ -246,6 +267,11 @@ test("chat questions score on what they ask, and stems are safe substrings", () 
   Object.keys(cases).forEach((id) => assert.ok(award(cases[id]).includes(id), id + " ← " + cases[id]));
   ["Are you on medication?", "Are you taking any tablets?"].forEach((q) => assert.ok(award(q).includes("ken_q_medicines"), q));
   assert.deepEqual(award("Good morning, I am your doctor today."), [], "a greeting earns nothing");
+  ["Are you allergic to any drugs?", "Are you allergic to any medicines?"].forEach((q) =>
+    assert.deepEqual(award(q), ["ken_q_allergy"], q));
+  ["Do you take any medication?", "Are you on any medicine?"].forEach((q) => assert.ok(award(q).includes("ken_q_medicines"), q));
+  assert.ok(!award("Do you think it is worse after meals?").includes("ken_q_worry"));
+  assert.ok(award("Do you think it's cancer?").includes("ken_q_worry"));
   /* Ken is afraid of cancer and is meant to be asked about it. A stem cannot
      tell the question from the announcement, so nothing here costs points. */
   ["Are you worried you have cancer?", "Do you think it's cancer?", "I don't think you have cancer."].forEach((q) =>
@@ -253,6 +279,7 @@ test("chat questions score on what they ask, and stems are safe substrings", () 
   const written = (t) => KEN.scoring.moduleA.filter((f) => f.any.some((st) => t.toLowerCase().includes(st))).map((f) => f.id);
   ["Breath test 4 weeks later", "Stool test in 4 weeks", "Test at least 4 weeks after the antibiotics"].forEach((t) =>
     assert.ok(written(t).includes("ken_a_check"), t));
+  assert.ok(!written("breath test within 4 weeks").includes("ken_a_check"), "too early");
   /* "Continue simvastatin" is right with the American treatment and wrong with
      the French one: the point is for having thought of it. */
   assert.doesNotMatch(KEN.scoring.moduleA.find((f) => f.id === "ken_a_statin").label.en, /dealt/i);
@@ -308,6 +335,9 @@ test("the author's validate() refuses a gate on a result that does not exist", (
   const bare = authorErrors(Object.assign({}, KEN, { decisions: KEN.decisions.map((d) => d.id === "dec_ken_treatment"
     ? Object.assign({}, d, { unlockWhen: { revealedAny: "labs:3" } }) : d) }));
   assert.match(bare.join(), /must be a list/);
+  const none = authorErrors(Object.assign({}, KEN, { decisions: KEN.decisions.map((d) => d.id === "dec_ken_treatment"
+    ? Object.assign({}, d, { unlockWhen: { revealedAny: [] } }) : d) }));
+  assert.match(none.join(), /must be a list/, "an empty list would never open");
 });
 
 function authorErrors(scenario) {

@@ -8230,7 +8230,7 @@ function decisionUnlocked(d) {
     // One of THESE items has been opened: for a decision that needs a given
     // result, where a count would accept any other one.
     if (key === "revealedAny") {
-      if (!w[key].some(id => revealed[id])) unmet.push({ key: key });
+      if (!w[key].some(id => revealed[id])) unmet.push({ key: key, ids: w[key] });
       return;
     }
     const need = w[key] || 0;
@@ -8290,7 +8290,8 @@ function decisionUnlockHint(unmet) {
       case "labsRevealed":
         return t("modA.decision.unlock.labs", "investigate");
       case "revealedAny":
-        return t("modA.decision.unlock.result", "investigate");
+        return t("modA.decision.unlock.result", "investigate") + ": " +
+          u.ids.map(id => tc(CASE[id.split(":")[0]][id.split(":")[1]].q, _curLang())).join(" / ");
       case "synthesis":
         return t("modA.decision.unlock.synthesis", "write a working hypothesis");
       default:
@@ -8657,13 +8658,17 @@ function buildDecision(d, srSink) {
   });
   wrap.appendChild(opts);
 
+  let locked = "";   // what the card says of a locked-in option; a screen reader is told the same
   if (committed != null) {
     // the locked-in result + the teaching explanation
     const opt = d.options[committed] || {};
     const res = document.createElement("div");
     res.className = "dec-result " + (opt.correct ? "good" : "bad");
     const tag = document.createElement("strong");
-    tag.textContent = (opt.correct ? "✓ " : "") + "Locked in — " + _answerVerdict(d, opt);
+    /* More than one option can be right (ken-seed.js: one per country). */
+    locked = "Locked in — " + (!opt.correct ? "not the safest answer"
+      : d.options.filter(o => o.correct).length > 1 ? "a safe answer" : "the safest answer");
+    tag.textContent = (opt.correct ? "✓ " : "") + locked;
     const why = document.createElement("p");
     why.textContent = tc(opt.why, lang);
     res.appendChild(tag); res.appendChild(why);
@@ -8735,9 +8740,7 @@ function buildDecision(d, srSink) {
   if (srSink) {
     const _lbl = tc(d.prompt, lang).split(/\s+/).slice(0, 6).join(" ");
     if (committed != null) {
-      const _cOpt = d.options[committed] || {};
-      srSink.push(_lbl + ": locked in — " +
-        _answerVerdict(d, _cOpt));
+      srSink.push(_lbl + ": " + locked);
     } else {
       const _present = votablePresentCount();
       srSink.push(_lbl + ": " +
