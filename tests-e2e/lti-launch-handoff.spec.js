@@ -71,7 +71,7 @@ async function launch(page, code, fragment) {
 
 /** Press Join as the person in front of the screen would: a university, the
  *  workshop consent, the button. */
-async function join(page, name) {
+async function join(page, name, answer) {
   if (name !== undefined) await page.locator("#name-input").fill(name);
   await page.locator("#uni-input").selectOption("Caen");
   await page.locator("#consent-workshop").evaluate((box) => {
@@ -79,20 +79,27 @@ async function join(page, name) {
     box.dispatchEvent(new Event("change", { bubbles: true }));
   });
   await page.locator("#join-btn").dispatchEvent("click");
+  if (answer) {   // "Is this you?", about the student saved here
+    await expect(page.locator("#canamed-modal[open]")).toBeVisible({ timeout: 15_000 });
+    await expect(page.locator("#waiting"), "nobody joins before the answer").toBeHidden();
+    await expect(page.locator("#canamed-modal-message")).toContainText(answer[0]);
+    await page.locator(answer[1] ? "#canamed-modal-confirm" : "#canamed-modal-cancel").dispatchEvent("click");
+  }
   await expect(page.locator("#waiting")).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator("#canamed-modal[open]")).toHaveCount(0);
 }
 
 /** "This device already joined `code` as `name`, consent at today's notice":
  *  the state autoResume() rejoins from without asking anything. */
-async function seedIdentity(page, code, name) {
-  await page.evaluate(([c, n]) => {
+async function seedIdentity(page, code, name, room = null) {
+  await page.evaluate(([c, n, r]) => {
     localStorage.setItem("canamed_session", c);
     localStorage.setItem("canamed_name", n);
     localStorage.setItem("canamed_resume", JSON.stringify({
-      sessionNum: c, name: n, university: "Caen", year: 1, english: "B2", room: null,
+      sessionNum: c, name: n, university: "Caen", year: 1, english: "B2", room: r,
       consent: { workshop: true, research: false, version: CONSENT_NOTICE_VERSION, at: Date.now() }
     }));
-  }, [norm(code), name]);
+  }, [norm(code), name, room]);
 }
 
 async function grantsOf(page) {
@@ -136,6 +143,17 @@ async function joinState(page) {
       leaked: leaked
     };
   }, GRANT_PREFIX);
+}
+
+/* The lasting identifier: this page's, the browser's, and the one in the
+   waiting-list row of `name`, read from the database once it is there. */
+async function ids(page, name) {
+  const h = await page.waitForFunction(async (n) => {
+    const w = /** @type {any} */ (window);
+    const rows = Object.values((await db.ref(w.sPath("pool")).once("value")).val() || {}).filter((r) => r.name === n);
+    return rows.length === 1 && { row: rows[0].stableId, page: stableId, stored: localStorage.getItem("canamed_stable_id") };
+  }, name, { timeout: 15_000 });
+  return h.jsonValue();
 }
 
 test.describe("LTI launch hand-off", () => {
@@ -193,9 +211,84 @@ test.describe("LTI launch hand-off", () => {
     expect(await page.locator("#consent-workshop").isChecked()).toBe(false);
 
     // B corrects the name and joins: B's grant, B's join.
-    await join(page, "B");
+    await join(page, "B", ["A", false]);
     await expect(page.locator("#waiting-name")).toHaveText("B");
     expect(await grantsOf(page)).toEqual({ [GRANT_PREFIX + norm(code)]: g });
+  });
+
+  /* The lasting identifier keys the ballots and links the research records. The
+     page asks "Is this you?" on Join, when the name is not the saved student's. */
+  for (const [who, name, same] of /** @type {[string, string, boolean][]} */ ([
+    ["another student", "B", false], ["the saved student, who corrects their name", "A. Corrected", true], ["the saved student", "A", true], ["the saved student, typed otherwise", " a ", true]]))
+  test("a launch with a grant, joined by " + who + ": the lasting identifier is " + (same ? "kept" : "a new one"), async ({ page }) => {
+    const code = await createSession(page, "LTI identifier");
+    await seedIdentity(page, code, "A");
+    const old = await page.evaluate(() => localStorage.getItem("canamed_stable_id"));
+    expect(old).toMatch(/^s[0-9a-f]{16}$/);
+    await page.evaluate(() => sessionStorage.clear());   // a tab of their own
+    await launch(page, code, "lti=" + ticket(code, { name }) + "&ltig=" + grant(code));
+    await join(page, name, name.trim().toLowerCase() === "a" ? undefined : ["A", same]);
+    const now = await ids(page, name.trim());
+    expect(now.row, "their waiting-list row carries this page's identifier").toBe(now.page);
+    expect(now.stored).toBe(now.page);
+    expect(now.page === old).toBe(same);
+    // A refresh is the same person, under the same identifier, and is not asked.
+    await page.reload();
+    await expect(page.locator("#waiting-name")).toHaveText(name.trim(), { timeout: 15_000 });
+    expect((await ids(page, name.trim())).page).toBe(now.page);
+  });
+
+  test("the saved student had a room: another student waits for one of their own", async ({ page }) => {
+    const code = await createSession(page, "LTI room");
+    await seedIdentity(page, code, "A", "Room 2");
+    await page.evaluate(() => sessionStorage.clear());
+    await launch(page, code, "lti=" + ticket(code, { name: "B" }) + "&ltig=" + grant(code));
+    await join(page, "B", ["A", false]);
+    await ids(page, "B");
+    const row = await page.evaluate(async () =>
+      Object.values((await db.ref(sPath("pool")).once("value")).val()).find((r) => r.name === "B"));
+    expect(row.room || null).toBeNull();
+    await expect(page.locator("#waiting"), "nor taken there afterwards").toBeVisible();
+  });
+
+  test("the saved student had a room: another student, on their own account, waits for one of their own", async ({ page }) => {
+    const code = await createSession(page, "LTI room, account");
+    await seedIdentity(page, code, "A", "Room 2");
+    await page.evaluate(() => sessionStorage.clear());
+    await launch(page, code, "lti=" + ticket(code, { name: "B" }) + "&ltig=" + grant(code));
+    await page.evaluate(() => {   // as handleAuthStateChange() and loadProfile() leave the page
+      currentUser = { uid: "u_b", isAnonymous: false, email: "b@example.test" };
+      currentProfile = { name: "B" };
+      stableId = "u_b";
+      localStorage.setItem("canamed_stable_id", "u_b");
+    });
+    await join(page, "B");
+    expect((await ids(page, "B")).row).toBe("u_b");
+    const row = await page.evaluate(async () =>
+      Object.values((await db.ref(sPath("pool")).once("value")).val()).find((r) => r.name === "B"));
+    expect(row.room || null).toBeNull();
+    await expect(page.locator("#waiting"), "nor taken there afterwards").toBeVisible();
+  });
+
+  test("a student who corrects their name votes once, and another student has a vote of their own", async ({ page }) => {
+    const vote = (choice) => page.evaluate(async (c) => {
+      refVotes = db.ref(sPath("rooms/Room 1/votes"));
+      castVote("d1", c);
+      await new Promise((r) => setTimeout(r, 300));
+      return Object.values((await refVotes.child("d1/ballots").once("value")).val() || {}).map((b) => b.choice).sort();
+    }, choice);
+    const code = await createSession(page, "LTI one vote");
+    const again = async (name, answer) => {
+      await page.evaluate(() => sessionStorage.clear());   // the LMS opens a new tab
+      await launch(page, code, "lti=" + ticket(code, { name }) + "&ltig=" + grant(code));
+      await join(page, name, answer);
+    };
+    await again("Taro");
+    expect(await vote(0)).toEqual([0]);
+    await again("Taro Yamada", ["Taro", true]);
+    expect(await vote(1), "their second vote replaces the first").toEqual([1]);
+    await again("Beatrix", ["Taro Yamada", false]);
+    expect(await vote(2)).toEqual([1, 2]);
   });
 
   test("without a grant, the saved identity still resumes on its own", async ({ page }) => {

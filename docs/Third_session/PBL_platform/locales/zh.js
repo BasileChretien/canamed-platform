@@ -67,7 +67,6 @@
   "splash.create.workshop-label": "工作坊名称",
   "splash.create.workshop-optional": "(可选)",
   "splash.create.workshop-placeholder": "例如:Caen × 名古屋 — 2026 年 6 月",
-  "splash.create.content-label": "工作坊内容",
   "splash.create.password-label": "设置会话密码",
   "splash.create.password-placeholder": "只有主持人知晓的内容",
   "splash.create.back": "← 返回",

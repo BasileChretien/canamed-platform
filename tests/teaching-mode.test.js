@@ -325,14 +325,14 @@ function joinPage(purpose, boxes) {
     readSession: () => "abc-def",
     readName: () => el("name-input").value || null,
     serverNow: () => NOW,
-    keepLtiGrant() {}, ltiReportCompletion() {}, dbInit() {}, leaveAndReload() {},
+    keepLtiGrant() {}, ltiReportCompletion() {}, dbInit() {}, leaveAndReload() {}, ownStableId() {}, otherJoiner: () => "", _visitorAsked: false,
     _wireDataRightsExport() {}, runWithdrawalFlow() {}, focusHeading() {}, updateWaitingStatus() {},
     rebuildCaseDerived() {}, _joinParticipantAfterAuth() {},
     ensureSignedIn: () => new Promise(() => {}),
     window: { CanamedLoader: null }
   };
   vm.createContext(sandbox);
-  vm.runInContext(["joinParticipant", "poolRow", "linkId"].map((n) => extractFn(SCRIPT, n)).join("\n"), sandbox);
+  vm.runInContext(["joinParticipant", "enterWaiting", "poolRow", "linkId"].map((n) => extractFn(SCRIPT, n)).join("\n"), sandbox);
   el("name-input").value = "Aiko";
   el("uni-input").value = "Nagoya";
   el("year-input").value = "3";
@@ -1282,7 +1282,7 @@ test("a research session: the withdrawal dialog is word for word what it was", a
   assert.deepStrictEqual(failed.said, ["err:T(data-rights.withdraw-err)", "data-rights.withdraw-err"]);
   /* The waiting-screen button exists in a research session only, and asks for
      the withdrawal: it passes no third argument. */
-  assert.match(extractFn(SCRIPT, "joinParticipant"), /runWithdrawalFlow\(sessionNum, el\("gdpr-withdraw-hint"\)\);/);
+  assert.match(extractFn(SCRIPT, "enterWaiting"), /runWithdrawalFlow\(sessionNum, el\("gdpr-withdraw-hint"\)\);/);
 });
 
 test("the history entry of a teaching session says so, and a research one is what it was", async () => {

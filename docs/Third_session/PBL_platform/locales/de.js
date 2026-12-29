@@ -67,7 +67,6 @@
   "splash.create.workshop-label": "Workshop-Bezeichnung",
   "splash.create.workshop-optional": "(optional)",
   "splash.create.workshop-placeholder": "z. B. Caen × Nagoya — Juni 2026",
-  "splash.create.content-label": "Workshop-Inhalt",
   "splash.create.password-label": "Sitzungspasswort festlegen",
   "splash.create.password-placeholder": "etwas, das nur die Lehrpersonen kennen",
   "splash.create.back": "← Zurück",
