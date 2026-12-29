@@ -1139,6 +1139,8 @@ test.describe("Perf budget — splash", () => {
       // after branched-seed.js in the same idle prefetch and merges six PBL
       // sections into the registry — room content, never splash code.
       "mayumi-seed.js",
+      // "Ken's stomach pain" (Session 4, part 1): same class, same prefetch.
+      "ken-seed.js",
       // branched-render.js (2026-06-29): the lazy in-room branched render
       // helpers (documents → final-diagnosis), chained after branched-seed.js
       // in ensureCaseContent(). Room-only, off the splash critical path.

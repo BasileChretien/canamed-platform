@@ -2563,6 +2563,7 @@ function applySectionContent(slot) {
      is rebuilt, not before. */
   window.CURRENT_SECTION_REFERENCES = (c.references && typeof c.references === "object")
     ? c.references : null;
+  window.CURRENT_SECTION_ANSWER_PROMPTS = c.answerPrompts || null;
   window.CURRENT_SECTION_VIGNETTE = sec.vignette || sec.summary || null;
   window.CURRENT_SECTION_TYPE = slot.type || null;
   try { rebuildCaseDerived(); } catch (e) {}
@@ -7746,7 +7747,9 @@ function checkScoreEvents() {
   if (revealed["history:2"]) setWant("redflag2");
   if (revealed["exam:3"]) setWant("redflag3");
 
-  const imaging = ["labs:1", "labs:2", "labs:3", "labs:4"].some(id => revealed[id]);
+  /* A case can say that one of these four is not imaging (`imaging: false`). */
+  const imaging = [1, 2, 3, 4].some(i => revealed["labs:" + i] &&
+    ((CASE.labs || [])[i] || {}).imaging !== false);
   const prereqsDone = SYNTH_PREREQS.every(id => revealed[id]);
   // SYNTH_ID is no longer revealable (the synthesis button was removed
   // 2026-06-02); the "reached the synthesis / Exchange opens" milestone now
@@ -8635,8 +8638,10 @@ function buildDecision(d, srSink) {
     const res = document.createElement("div");
     res.className = "dec-result " + (opt.correct ? "good" : "bad");
     const tag = document.createElement("strong");
+    /* More than one option can be right (ken-seed.js: one per country). */
     tag.textContent = opt.correct
-      ? "✓ Locked in — the safest answer"
+      ? (d.options.filter(o => o.correct).length > 1
+          ? "✓ Locked in — a safe answer" : "✓ Locked in — the safest answer")
       : "Locked in — not the safest answer";
     const why = document.createElement("p");
     why.textContent = tc(opt.why, lang);
@@ -8973,7 +8978,7 @@ function updateModANextStep() {
   // Module B" button in the Debate & answers card (user request 2026-06-02).
   _updateAnswersCompleteCta("modA-answers-complete", "modA-call-next-btn",
     allBulletsCovered, "modA.answers.complete.callMsg",
-    "Module A done — ready to move on to Module B.");
+    "Both answers are in — ready for the next part.");
 
   // Phase gate: the team works the case up freely, then commits ≥1 working
   // hypothesis — that unlocks the merged Debate & answers section.
@@ -8991,8 +8996,7 @@ function updateModANextStep() {
     _coachSetAction(actionsEl, null);
   } else if (modAAnswerEntries.length === 0) {
     textEl.textContent = _coachT("modA.coach.open-discussion",
-      "✓ Hypotheses in — open Debate & answers and tackle the two questions " +
-      "together: your diagnosis & plan, and pain across cultures.");
+      "✓ Hypotheses in — open Debate & answers and answer the two questions together.");
     _coachSetAction(actionsEl, null);
   } else if (!allBulletsCovered) {
     const remaining = 2 - bulletsCovered.size;

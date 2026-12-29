@@ -577,10 +577,10 @@
       "modA.answers.bullet.culture.who-link": "↗ WHO analgesic ladder reference",
       "modA.answers.bullet.unsorted.label": "Other points (not yet attached to a bullet)",
       // Completion CTA — appears once all four Module A bullets have an entry.
-      "modA.answers.complete.msg": "✓ Both answers are in. Ready for the roleplay?",
-      "modA.answers.complete.cta": "Call a facilitator to move to Module B →",
+      "modA.answers.complete.msg": "✓ Both answers are in. Ready for the next part?",
+      "modA.answers.complete.cta": "Call a facilitator for the next part →",
       // facilitator-facing message sent on the help-call (shown on the dashboard)
-      "modA.answers.complete.callMsg": "Module A done — ready to move on to Module B.",
+      "modA.answers.complete.callMsg": "Both answers are in — ready for the next part.",
 
       // Module B — phase stepper time chips (titles re-use existing
       // stage.modB.phaseN.title keys for cross-version stability)
@@ -679,7 +679,7 @@
       "modA.chart.impressions.title": "First impressions (optional)",
       "modA.chart.impressions.hint": "Your gut-feel before you ask the patient. Just for you — no one else sees this, and you'll come back to refine it after History + Examination.",
       "modA.chart.impressions.placeholder": "A line or two — what do you suspect, what would surprise you?",
-      "modA.chart.hypotheses.placeholder": "e.g. \"mechanical low back pain\"",
+      "modA.chart.hypotheses.placeholder": "One diagnosis you suspect",
       "modA.chart.hypotheses.add": "Add",
       "modA.chart.hypotheses.empty": "No hypotheses yet — add one below.",
       "modA.chart.history.title": "History — ask the patient",
@@ -711,7 +711,7 @@
       "modA.chart.investigations.hint": "Order any investigation you think is indicated — these are yours to choose, like the examination. Ordering one that isn't indicated still costs points.",
       "modA.coach.read-case": "Read the case, then ask {patientName}, examine and investigate to work it up.",
       "modA.coach.gather": "Work the case up — ask, examine, investigate. When you're ready, write a working hypothesis to unlock the discussion.",
-      "modA.coach.open-discussion": "✓ Hypotheses in — open Debate & answers and tackle the two questions together: your diagnosis & plan, and pain across cultures.",
+      "modA.coach.open-discussion": "✓ Hypotheses in — open Debate & answers and answer the two questions together.",
       "modA.coach.bullets-partial": "Capturing answers — {n} still to add to cover both questions.",
       "modA.coach.bullets-complete": "✓ Both questions answered. Add more refinements or wait for your facilitator.",
       "modB.coach.pick-role": "Read the situation together, then take a seat below — there's no wrong choice, and you'll swap roles and replay.",

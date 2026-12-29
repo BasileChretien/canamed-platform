@@ -26,7 +26,7 @@ const REG = require(path.join(P, "section-registry.js"));
    case-content.js — the same order script-loader.js uses. */
 function loadScenarios() {
   const win = {};
-  ["case-content.js", "branched-seed.js", "mayumi-seed.js"].forEach(f => {
+  ["case-content.js", "branched-seed.js", "mayumi-seed.js", "ken-seed.js"].forEach(f => {
     const p = path.join(P, f);
     if (!fs.existsSync(p)) return;
     // eslint-disable-next-line no-new-func

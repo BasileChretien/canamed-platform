@@ -112,7 +112,7 @@
   // index.html, so a deploy that bumps the version forces every chunk
   // to be re-fetched. The constant must be updated in lockstep with the
   // ?v= strings in index.html AND sw.js SHELL_VERSION.
-  var SHELL_VERSION = "v226";
+  var SHELL_VERSION = "v227";
   // ROOT-ABSOLUTE, and the leading "/" is load-bearing (2026-08-06).
   // firebase.json rewrites `/o/**` -> /index.html for the multi-tenant org
   // entry point, so on a page served at /o/<slug>/ a BARE filename resolves to
@@ -158,6 +158,8 @@
           /* mayumi-seed.js registers the six "A Difficult Child" PBL sections
              the same way; it must precede the registry for them to exist. */
           .then(function () { return loadScript(v("mayumi-seed.js")); })
+          /* ken-seed.js: "Ken's stomach pain", Session 4 part 1. Same rule. */
+          .then(function () { return loadScript(v("ken-seed.js")); })
           .then(function () { return loadScript(v("section-registry.js")); })
           .then(function () {
             if (typeof window.buildSectionRegistry === "function") {
