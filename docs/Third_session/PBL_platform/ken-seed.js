@@ -50,7 +50,9 @@
     "a disease you think you have. If the doctors explain a test or a treatment " +
     "clearly, you are willing to accept it; if they do not explain why, ask why. " +
     "The doctors may write in simple English: be patient, use short, plain " +
-    "sentences, and never correct their English.";
+    "sentences, and never correct their English. " +
+    "Your weight and the strength of your tablet are ordinary facts about you: " +
+    "say the number if you are asked for it.";
 
   const EXAMPLE =
     "Example (do not repeat verbatim, just match the tone):\n" +
@@ -110,9 +112,9 @@
   const ANSWER_KEY =
     "Ken has a stomach infection with Helicobacter pylori. It inflames the stomach lining and, over many years, it raises the risk of stomach cancer. His father had that cancer, so finding and treating the infection matters.\n\n" +
     "THE TEST. France and Japan lead to a gastroscopy: his father had stomach cancer and Ken is over 45 (France); health insurance requires it before treatment (Japan). The United Kingdom and the United States start with a breath or stool test, because he is young enough and has no danger sign; in the United States a gastroscopy can also be offered because of his father. Both choices can be defended.\n\n" +
-    "THE PRESCRIPTION. Four answers are correct, one for each country. A good prescription follows one guideline completely: medicines, doses and number of days. France, 14 days: a PPI, amoxicillin (50 mg/kg per day, so about 3 g per day for 60 kg), clarithromycin and metronidazole. Japan, 7 days: vonoprazan, amoxicillin and clarithromycin. United Kingdom, 7 days: a PPI, amoxicillin, and clarithromycin or metronidazole. United States, 14 days: a PPI, bismuth, tetracycline and metronidazole.\n\n" +
+    "THE PRESCRIPTION. Four answers are correct, one for each country. A good prescription follows one guideline completely: medicines, doses and number of days. France, 14 days: a PPI, amoxicillin (50 mg/kg per day, so about 3 g per day for 60 kg), clarithromycin and metronidazole. Japan, 7 days: vonoprazan, amoxicillin and clarithromycin. United Kingdom, 7 days: a PPI, amoxicillin, and clarithromycin or metronidazole. United States, 14 days: a PPI, bismuth, tetracycline and metronidazole. In France, if the laboratory had tested the resistance of the bacteria, the treatment would be chosen from that result and last 10 days.\n\n" +
     "HIS OTHER MEDICINES. Simvastatin must not be taken with clarithromycin: it can damage the muscles. Pause it during any treatment that contains clarithromycin. Stop the ibuprofen, which can cause the same pain. No alcohol with metronidazole.\n\n" +
-    "AFTER THE TREATMENT. Check that the infection has gone, with a breath or stool test at least 4 weeks after the antibiotics. If he travels before the end, he takes enough tablets for the whole treatment and finishes the same one.\n\n" +
+    "AFTER THE TREATMENT. Check that the infection has gone, with a breath or stool test at least 4 weeks after the antibiotics and 2 weeks after the acid medicine, which can hide the infection. If he travels before the end, he takes enough tablets for the whole treatment and finishes the same one.\n\n" +
     "HIS SISTER EMI, 28, feels well. French advice for relatives is a simple test, without gastroscopy, between the ages of 20 and 30.";
 
   const LABS = [
@@ -124,7 +126,7 @@
     { q: en("Breath or stool test for Helicobacter pylori"), indicated: true, imaging: false,
       a: en("Positive.") },
     { q: en("Gastroscopy with biopsies"), indicated: true, imaging: false,
-      a: en("The stomach lining is inflamed, with mild thinning (atrophy). No ulcer and no tumour. Biopsies: Helicobacter pylori is present, no precancerous cells.") }
+      a: en("The stomach lining is inflamed, with mild thinning (atrophy). No ulcer and no tumour. Biopsies: Helicobacter pylori is present, no precancerous cells. Its resistance to antibiotics was not tested.") }
   ];
 
   /* ── The four countries' guidelines ───────────────────────────────────── */
@@ -155,6 +157,7 @@
           "14 days",
           "Breath test for everyone, 4 weeks after the antibiotics and 2 weeks after the PPI.",
           [["HAS, 2021", "https://www.has-sante.fr/upload/docs/application/pdf/2021-08/fiche_memo_helicobacter_probabiliste_durees_antibiotherapies.pdf"],
+           ["HAS, 2021, resistance known", "https://www.has-sante.fr/upload/docs/application/pdf/2021-08/fiche_memo_helicobacter_guide_durees_antibiotherapies.pdf"],
            ["Relatives of a patient", "https://www.fmcgastro.org/wp-content/uploads/2025/07/409-026-CHAPELLE.pdf"]]),
         country("Japan",
           "Gastroscopy: health insurance requires it before treating gastritis.",
@@ -171,7 +174,7 @@
           [["NICE, summary", "https://gpnotebook.com/en-GB/pages/gastroenterology/h-pylori-eradication-therapy-nice"],
            ["NICE, gastroscopy", "https://www.nice.org.uk/guidance/qs96/chapter/Quality-statement-2-Urgent-endoscopy"]]),
         country("United States",
-          "Under 60: breath or stool test first. From 60: gastroscopy. Earlier if there is a family history of stomach cancer.",
+          "Under 60: breath or stool test first. From 60: gastroscopy. It can be offered earlier if there is a family history of stomach cancer.",
           ["A PPI, twice a day", "Bismuth subsalicylate 300 mg, 4 times a day", "Tetracycline 500 mg, 4 times a day", "Metronidazole 500 mg, 3 or 4 times a day"],
           "14 days",
           "Test for everyone, at least 4 weeks after treatment.",
@@ -180,6 +183,8 @@
       ],
       bullets: [
         "Relatives of a person with stomach cancer, France: between 20 and 30, a simple test without gastroscopy.",
+        "France: the 14-day treatment is for when the resistance of the bacteria is not known. If the laboratory has tested it on biopsies, the treatment is chosen from the result and lasts 10 days.",
+        "Before a breath test, in all four countries: no PPI or vonoprazan for 2 weeks. They can hide the infection.",
         "Vonoprazan is the Japanese acid blocker. In France it seems to be available only by special access.",
         "Before you prescribe, ask about other medicines, past reactions, weight and alcohol.",
         "These are short summaries made for this session. They do not replace the guidelines."
@@ -233,14 +238,14 @@
       ["France: 14 days, a PPI and three antibiotics", true,
         "One complete guideline: keep its medicines, its doses and its 14 days." + BEFORE_YOU_WRITE],
       ["Japan: 7 days, vonoprazan and two antibiotics", true,
-        "One complete guideline: keep its medicines, its doses and its 7 days. Think about where Ken can collect it." + BEFORE_YOU_WRITE],
+        "One complete guideline: keep its medicines, its doses and its 7 days. In Japan, health insurance requires a gastroscopy first: if you chose the breath test, add one. Think about where Ken can collect the medicines." + BEFORE_YOU_WRITE],
       ["United Kingdom: 7 days, a PPI and two antibiotics", true,
         "One complete guideline: keep its medicines, its doses and its 7 days. Say which second antibiotic you choose." + BEFORE_YOU_WRITE],
       ["United States: 14 days, a PPI, bismuth and two antibiotics", true,
         "One complete guideline: keep its medicines, its doses and its 14 days." + BEFORE_YOU_WRITE],
       ["A mixture: the medicines of one country for the number of days of another", false,
         "Each treatment was studied as a whole. A mixture has no guideline behind it, and may be too short or too long. Choose one and follow it completely."]
-    ], { afterDecision: "dec_ken_test", labsRevealed: 1 })
+    ], { afterDecision: "dec_ken_test", revealedAny: ["labs:3", "labs:4"] })
   ];
 
   /* ── Scoring (formative) ──────────────────────────────────────────────── */
@@ -252,27 +257,26 @@
       fam("ken_a_infection", 8, "Named the infection", ["pylori", "helicobacter"]),
       fam("ken_a_father", 5, "Took his father's cancer into account", ["father", "family history", "family risk"]),
       fam("ken_a_duration", 6, "Wrote the number of days", ["7 days", "14 days", "seven days", "fourteen days", "one week", "two weeks", "for 7 d", "for 14 d"]),
-      fam("ken_a_statin", 10, "Dealt with his cholesterol tablet", ["statin", "cholesterol"]),
+      fam("ken_a_statin", 10, "Thought about his cholesterol tablet", ["statin", "cholesterol"]),
       fam("ken_a_ibuprofen", 6, "Dealt with the ibuprofen", ["ibuprofen", "nsaid"]),
-      fam("ken_a_check", 6, "Planned to check that it worked", ["4 weeks after", "four weeks after", "test again", "check that it worked", "control test", "breath test after", "retest", "eradication test"])
+      fam("ken_a_check", 6, "Planned to check that it worked", ["4 weeks after", "four weeks after", "4 weeks later", "four weeks later", "in 4 weeks", "in four weeks", "after 4 weeks", "after four weeks", "weeks after the antibiotic", "weeks after treatment", "test again", "check that it worked", "control test", "breath test after", "retest", "eradication test"])
     ],
     moduleA_questions: [
       fam("ken_q_pain", 3, "Asked about the pain itself", ["where is the pain", "where does it hurt", "describe the pain", "when did it start", "when did the pain", "after you eat", "after eating", "after meals", "how long have you", "kind of pain"]),
       fam("ken_q_danger", 6, "Looked for danger signs", ["lost weight", "lose weight", "losing weight", "weight loss", "vomit", "swallow", "black stool", "blood in"]),
       fam("ken_q_ibuprofen", 4, "Asked about painkillers", ["ibuprofen", "painkiller", "pain killer", "headache", "anti-inflammatory", "nsaid", "aspirin"]),
-      fam("ken_q_medicines", 8, "Asked what other medicines he takes", ["other medicine", "other medication", "other drug", "other tablet", "other pill", "any medicine", "any medication", "what medicine", "which medicine", "what medication", "which medication", "current medication", "take every day", "regular medicine", "regular medication", "usual medicine", "usual medication", "daily medication", "daily medicine"]),
+      fam("ken_q_medicines", 8, "Asked what other medicines he takes", ["other medicine", "other medication", "other drug", "other tablet", "other pill", "any medicine", "any medication", "what medicine", "which medicine", "what medication", "which medication", "current medication", "take every day", "regular medicine", "regular medication", "usual medicine", "usual medication", "daily medication", "daily medicine", "on medication", "take medication", "taking medication", "your medication", "your medicine", "any tablets", "any pills", "any drugs"]),
       fam("ken_q_allergy", 6, "Asked about allergies", ["allerg", "reaction to a", "bad reaction"]),
       fam("ken_q_antibiotics", 4, "Asked about earlier antibiotics", ["antibiotic"]),
       fam("ken_q_family", 5, "Asked about his family", ["your family", "in the family", "your father", "your mother", "your sister", "relatives", "family history"]),
       fam("ken_q_alcohol", 4, "Asked about alcohol", ["alcohol", "drink wine", "drink beer", "do you drink"]),
       fam("ken_q_weight", 4, "Asked how much he weighs", ["how much do you weigh", "your weight", "you weigh", "how heavy"]),
       fam("ken_q_travel", 4, "Asked where he will be during the treatment", ["travel", "where will you be", "next month", "in nagoya", "in caen", "go back to", "where do you live"]),
-      fam("ken_q_worry", 4, "Asked what worries him", ["worries you", "worried", "worry", "afraid", "scared", "how do you feel about"])
+      fam("ken_q_worry", 4, "Asked what worries him", ["worries you", "worried", "worry", "afraid", "scared", "how do you feel about", "do you think you have", "do you think it's", "do you think it is"])
     ],
-    moduleA_question_penalties: [
-      { id: "ken_p_cancer", points: 4, label: en("Told Ken he has cancer before any test"),
-        any: ["you have cancer", "you have stomach cancer", "you probably have cancer", "it is cancer", "it's cancer"] }
-    ]
+    /* None. Ken is afraid of cancer and is meant to be asked about it, and a
+       stem cannot tell "are you worried you have cancer?" from an announcement. */
+    moduleA_question_penalties: []
   };
 
   const PENALTIES = [{
@@ -309,7 +313,7 @@
       "A breath test or a stool test finds the infection. A gastroscopy also shows the stomach lining and allows biopsies."),
     mcq("q4", "Treatment for Helicobacter pylori has ended. When can a breath or stool test show whether it worked?",
       [["At least 4 weeks after the antibiotics", true], ["The next day", false], ["After 1 week", false], ["Only after 1 year", false]],
-      "Too early, the test can be falsely negative. Wait at least 4 weeks after the antibiotics.")
+      "Too early, the test can be falsely negative. Wait at least 4 weeks after the antibiotics, and 2 weeks after the acid medicine.")
   ];
 
   const POST = [
@@ -319,7 +323,7 @@
       [["Pause the simvastatin during the treatment", true], ["Double the simvastatin", false], ["Take them at different times of the day", false], ["Change nothing", false]],
       "Clarithromycin makes the amount of simvastatin in the blood rise sharply, which can damage the muscles. Taking them at different times does not prevent it."),
     mcq("q4", "Which prescription for Ken is NOT acceptable?",
-      [["The Japanese medicines for 10 days", true], ["The complete French treatment", false], ["The complete Japanese treatment", false], ["The complete American treatment", false]],
+      [["The Japanese medicines for 10 days", true], ["The complete French treatment, with simvastatin paused", false], ["The complete Japanese treatment, with simvastatin paused", false], ["The complete American treatment", false]],
       "Follow one guideline completely: its medicines, its doses and its number of days. A mixture has no guideline behind it.")
   ];
 
@@ -369,7 +373,8 @@
       "20–33 MIN: vote on the treatment, then write the prescription in Debate & answers. Ask: \"Which guideline did you use, and why for Ken?\"\n" +
       "TOGETHER, 12 MIN: each group shows its prescription in one minute. What is different, and why? Correct anything unsafe. Then Emi, 28: would you test her?\n" +
       "THE TRAP: simvastatin 20 mg every evening. It must be paused if the treatment contains clarithromycin (France, Japan, and the United Kingdom if that antibiotic is chosen). Do not mention it before the prescriptions are written.\n" +
-      "CHECK EACH PRESCRIPTION: one guideline followed completely; amoxicillin for 60 kg if French (about 1 g three times a day); simvastatin; no alcohol with metronidazole; ibuprofen stopped; medicines he can collect where he is (vonoprazan seems to need special access in France); a test at least 4 weeks after.\n" +
+      "CHECK EACH PRESCRIPTION: one guideline followed completely; amoxicillin for 60 kg if French (about 1 g three times a day); simvastatin; no alcohol with metronidazole; ibuprofen stopped; medicines he can collect where he is (vonoprazan seems to need special access in France); a gastroscopy before the Japanese treatment (insurance); a test at least 4 weeks after the antibiotics and 2 weeks after the acid medicine.\n" +
+      "IF A GROUP ASKS ABOUT RESISTANCE: it was not tested in Ken's biopsies, so France means 14 days. With a result, it would be 10 days.\n" +
       "TWO TESTS CAN BE DEFENDED: gastroscopy (France, Japan) or breath/stool test first (United Kingdom, United States). The scan is not needed.\n" +
       "IF THE AI PATIENT FAILS: read Ken's answers yourself from the plan.\n" +
       "STATUS: clinical content awaiting review in Caen and Nagoya."

@@ -44,6 +44,13 @@ const prompts = () => {
   return ctx;
 };
 const vote = (id) => KEN.decisions.find((d) => d.id === id);
+const labIndex = (re) => KEN.case.labs.findIndex((l) => !l.key && re.test(l.q.en));
+/* One top-level function of script.js, by name, as source. */
+const fnSource = (src, name) => {
+  const m = new RegExp("\\nfunction " + name + "\\([\\s\\S]*?\\n}\\n").exec(src);
+  assert.ok(m, name + " exists");
+  return m[0];
+};
 
 /* ── shape ─────────────────────────────────────────────────────────────── */
 
@@ -133,7 +140,43 @@ test("the treatment vote: each country's treatment is correct, a mixture is not"
   assert.equal(wrong.length, 1);
   assert.match(wrong[0].text.en, /mix/i);
   assert.equal(d.unlockWhen.afterDecision, "dec_ken_test", "decided after the test");
-  assert.equal(d.unlockWhen.labsRevealed, 1, "and after a result");
+  assert.deepEqual(d.unlockWhen.revealedAny,
+    ["labs:" + labIndex(/breath or stool/i), "labs:" + labIndex(/gastroscopy/i)],
+    "and after a result that shows the infection");
+});
+
+test("the treatment vote opens on a result that shows the infection, not on any result", () => {
+  // eslint-disable-next-line no-new-func
+  const gate = new Function("revealed", "roomVotes",
+    fnSource(read("script.js"), "revealedCountByGroup") + fnSource(read("script.js"), "decisionUnlocked") +
+    "return decisionUnlocked;");
+  const voted = { dec_ken_test: { committed: { choice: 1 } } };
+  const open = (revealed, votes) => gate(revealed, votes)(vote("dec_ken_treatment")).unlocked;
+  assert.equal(open({ ["labs:" + labIndex(/scan/i)]: true, ["labs:" + labIndex(/blood count/i)]: true }, voted), false);
+  assert.equal(open({ ["labs:" + labIndex(/breath or stool/i)]: true }, voted), true);
+  assert.equal(open({ ["labs:" + labIndex(/gastroscopy/i)]: true }, voted), true);
+  assert.equal(open({ ["labs:" + labIndex(/gastroscopy/i)]: true }, {}), false, "still after the test vote");
+});
+
+test("the guidelines say what a careful student would otherwise miss", () => {
+  const g = KEN.references.guidelines;
+  const text = (c) => JSON.stringify(g.blocks.find((b) => b.title === c));
+  const shared = g.bullets.join("\n");
+  assert.match(shared, /France:[^\n]*resistance[^\n]*10 days/i, "the French treatment guided by a resistance test");
+  assert.match(text("France"), /helicobacter_guide_durees/, "with its source");
+  assert.match(KEN.case.labs[labIndex(/gastroscopy/i)].a.en, /resistance[^.]*not/i, "and Ken's resistance is not known");
+  assert.match(text("United States"), /can be offered earlier/i, "an offer, not a rule");
+  assert.match(shared, /breath test[^\n]*2 weeks/i, "acid medicine stopped before the test, in every country");
+  [KEN.case.labs[0].a.en, KEN.preTest[3].explanation.en, globalThis.FACILITATOR_NOTES
+    ? globalThis.FACILITATOR_NOTES[KEN.id].en : read("ken-seed.js")].forEach((t) => assert.match(t, /2 weeks/));
+  const japan = vote("dec_ken_treatment").options.find((o) => /^Japan/.test(o.text.en));
+  assert.match(japan.why.en, /insurance[^.]*gastroscopy/i, "the Japanese treatment needs a gastroscopy first");
+});
+
+test("the after-test does not call a treatment with clarithromycin acceptable as it stands", () => {
+  const q = KEN.postTest.find((x) => /NOT acceptable/.test(x.q.en));
+  q.options.filter((o) => /French|Japanese treatment/.test(o.text.en)).forEach((o) =>
+    assert.match(o.text.en, /simvastatin paused/, o.text.en));
 });
 
 test("every vote option explains itself, and vote ids are unique", () => {
@@ -146,7 +189,17 @@ test("every vote option explains itself, and vote ids are unique", () => {
 
 test("a vote with several correct options does not call one of them THE safest answer", () => {
   const src = read("script.js");
-  assert.match(src, /Locked in — a safe answer/);
+  const verdict = load(["section-content.js"])._answerVerdict;
+  const test2 = vote("dec_ken_test");
+  assert.equal(verdict(test2, test2.options[0]), "a safe answer");
+  assert.equal(verdict(test2, test2.options[3]), "not the safest answer");
+  const one = { options: [{ correct: true }, {}] };
+  assert.equal(verdict(one, one.options[0]), "the safest answer");
+  // Seen, heard, scored and printed: no reader is told there was only one.
+  assert.equal(src.split("_answerVerdict(").length - 1, 2, "the card and the screen-reader text use the same words");
+  assert.doesNotMatch(src, /locked in the safest answer/);
+  assert.doesNotMatch(read("takehome.js"), /safest/i);
+  assert.doesNotMatch(read("i18n.js"), /team chose the safest/);
 });
 
 /* ── results, scoring, tests ───────────────────────────────────────────── */
@@ -187,10 +240,22 @@ test("chat questions score on what they ask, and stems are safe substrings", () 
     ken_q_alcohol: "Do you drink alcohol?",
     ken_q_antibiotics: "When did you last take antibiotics?",
     ken_q_weight: "How much do you weigh?",
-    ken_q_travel: "Where will you be in the next month?"
+    ken_q_travel: "Where will you be in the next month?",
+    ken_q_worry: "Are you worried you have cancer?"
   };
   Object.keys(cases).forEach((id) => assert.ok(award(cases[id]).includes(id), id + " ← " + cases[id]));
+  ["Are you on medication?", "Are you taking any tablets?"].forEach((q) => assert.ok(award(q).includes("ken_q_medicines"), q));
   assert.deepEqual(award("Good morning, I am your doctor today."), [], "a greeting earns nothing");
+  /* Ken is afraid of cancer and is meant to be asked about it. A stem cannot
+     tell the question from the announcement, so nothing here costs points. */
+  ["Are you worried you have cancer?", "Do you think it's cancer?", "I don't think you have cancer."].forEach((q) =>
+    assert.deepEqual(SC.scoreQuestion(q, {}, who).penalty, [], q));
+  const written = (t) => KEN.scoring.moduleA.filter((f) => f.any.some((st) => t.toLowerCase().includes(st))).map((f) => f.id);
+  ["Breath test 4 weeks later", "Stool test in 4 weeks", "Test at least 4 weeks after the antibiotics"].forEach((t) =>
+    assert.ok(written(t).includes("ken_a_check"), t));
+  /* "Continue simvastatin" is right with the American treatment and wrong with
+     the French one: the point is for having thought of it. */
+  assert.doesNotMatch(KEN.scoring.moduleA.find((f) => f.id === "ken_a_statin").label.en, /dealt/i);
 });
 
 test("every knowledge item has one correct option and an explanation", () => {
@@ -206,16 +271,59 @@ test("every knowledge item has one correct option and an explanation", () => {
 
 /* ── plumbing ──────────────────────────────────────────────────────────── */
 
-test("the author's validate() accepts the case", () => {
+test("a panel left open does not leave its button saying so after Ken's case", () => {
+  /* Open the back-pain case's History, move to Ken (who has no History panel),
+     then to a case with none of its own: the button comes back CLOSED, so the
+     first tap opens it. */
+  const nodes = {};
+  const node = (id) => (nodes[id] = nodes[id] || {
+    hidden: true, childNodes: [], attrs: { "aria-expanded": "false" }, cls: new Set(),
+    replaceChildren() {}, appendChild() {}, set textContent(_) {}, style: { setProperty() {} },
+    setAttribute(k, v) { this.attrs[k] = String(v); },
+    classList: { toggle(c, on) { nodes[id].cls[on ? "add" : "delete"](c); }, remove(c) { nodes[id].cls.delete(c); }, add() {} }
+  });
+  const make = () => node("made-" + Object.keys(nodes).length);
+  const win = {};
+  // eslint-disable-next-line no-new-func
+  new Function("window", "document", read("section-content.js")).call(win, win,
+    { getElementById: node, createElement: make, createTextNode: make, querySelectorAll: () => [], querySelector: () => null });
+  node("refA-panel-history").hidden = false;
+  node("refA-btn-history").attrs["aria-expanded"] = "true";
+  win.CURRENT_SECTION_REFERENCES = KEN.references;
+  win.renderPblPanels();
+  assert.equal(nodes["refA-panel-history"].hidden, true);
+  assert.ok(nodes["refA-btn-history"].cls.has("hidden"));
+  win.CURRENT_SECTION_REFERENCES = null;
+  win.renderPblPanels();
+  assert.ok(!nodes["refA-btn-history"].cls.has("hidden"), "the button is back");
+  assert.equal(nodes["refA-btn-history"].attrs["aria-expanded"], String(!nodes["refA-panel-history"].hidden));
+});
+
+test("the author's validate() refuses a gate on a result that does not exist", () => {
+  const errs = authorErrors(Object.assign({}, KEN, { decisions: KEN.decisions.map((d) => d.id === "dec_ken_treatment"
+    ? Object.assign({}, d, { unlockWhen: { revealedAny: ["labs:3", "labs:99"] } }) : d) }));
+  assert.equal(errs.length, 1);
+  assert.match(errs[0], /labs:99/);
+  // The room reads a list; a bare id would stop the votes from being drawn.
+  const bare = authorErrors(Object.assign({}, KEN, { decisions: KEN.decisions.map((d) => d.id === "dec_ken_treatment"
+    ? Object.assign({}, d, { unlockWhen: { revealedAny: "labs:3" } }) : d) }));
+  assert.match(bare.join(), /must be a list/);
+});
+
+function authorErrors(scenario) {
   const win = {};
   // eslint-disable-next-line no-new-func
   new Function("window", "document", read("scenario-author.js"))(win, { readyState: "loading", addEventListener() {} });
   const api = win.__scenarioAuthor;
-  const parsed = api.fromJson(JSON.parse(JSON.stringify(KEN)));
+  const parsed = api.fromJson(JSON.parse(JSON.stringify(scenario)));
   const live = api.getState();
   Object.keys(live).forEach((k) => { delete live[k]; });
   Object.assign(live, parsed);
-  assert.deepStrictEqual(api.validate(), []);
+  return Array.from(api.validate());
+}
+
+test("the author's validate() accepts the case", () => {
+  assert.deepStrictEqual(authorErrors(KEN), []);
 });
 
 test("the seed is chained before the registry everywhere the library is built", () => {

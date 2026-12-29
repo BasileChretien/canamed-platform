@@ -494,6 +494,7 @@
   "modA.decision.unlock.history": "interroger le patient au moins une fois",
   "modA.decision.unlock.exam": "examiner au moins une fois",
   "modA.decision.unlock.labs": "lancer au moins une investigation",
+  "modA.decision.unlock.result": "lire le résultat de l’examen dont dépend cette décision",
   "modA.decision.unlock.synthesis": "écrire une hypothèse de travail",
   "modA.decision.unlock.after": "l'équipe verrouille la décision précédente",
   // modA.chart.subtitle retiré 2026-06-01 — fusionné dans team-click-warning.
@@ -647,7 +648,7 @@
   "debrief.student.score": "Votre équipe a marqué",
   "debrief.student.score-suffix": "points",
   "debrief.student.decisions-locked": "décisions validées",
-  "debrief.student.agreed": "Décisions où votre équipe a choisi la réponse la plus sûre",
+  "debrief.student.agreed": "Décisions où votre équipe a choisi une réponse recommandée",
   "debrief.student.disagreed": "Décisions à revoir",
   "debrief.student.top-concept": "Le concept le mieux abordé par votre équipe",
   "debrief.student.missed-concept": "Concept que votre équipe n'a pas mis en avant",

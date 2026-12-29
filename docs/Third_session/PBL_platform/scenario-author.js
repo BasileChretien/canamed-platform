@@ -2241,6 +2241,15 @@
         errs.push("decisions[" + i + "] unlockWhen.historyRevealed (" + uw.historyRevealed + ") exceeds the " + groupLen.history + " history item(s).");
       if (typeof uw.examRevealed === "number" && uw.examRevealed > groupLen.exam)
         errs.push("decisions[" + i + "] unlockWhen.examRevealed (" + uw.examRevealed + ") exceeds the " + groupLen.exam + " exam item(s).");
+      if (uw.revealedAny != null) {
+        if (!Array.isArray(uw.revealedAny))
+          errs.push("decisions[" + i + "] unlockWhen.revealedAny must be a list of items.");
+        [].concat(uw.revealedAny).forEach(function (id) {
+          var m = /^(history|exam|labs):(\d+)$/.exec(String(id));
+          if (!m || Number(m[2]) >= groupLen[m[1]])
+            errs.push("decisions[" + i + "] unlockWhen.revealedAny names '" + id + "', which is not an item of this case.");
+        });
+      }
     });
 
     // pre/post knowledge tests (optional; validated only when present)

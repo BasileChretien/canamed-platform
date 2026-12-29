@@ -1480,7 +1480,7 @@ function scoreEventMeta(ev) {
       points: d.decision.points, tier: "milestone", module: d.decision.module,
       title: "Team decision: " + decisionShort(d.decision, lang),
       why: tc(d.option && d.option.why, lang),
-      did: "Your team voted together and locked in the safest answer."
+      did: "Your team voted together and locked in a recommended answer."
     };
   }
   /* triage rewards live in the LAZY modA-triage.js chunk */
@@ -8227,6 +8227,12 @@ function decisionUnlocked(d) {
       if (!ok) unmet.push({ key: "afterDecision", depId: depId, needOption: needOpt });
       return;
     }
+    // One of THESE items has been opened: for a decision that needs a given
+    // result, where a count would accept any other one.
+    if (key === "revealedAny") {
+      if (!w[key].some(id => revealed[id])) unmet.push({ key: key });
+      return;
+    }
     const need = w[key] || 0;
     if ((have[key] || 0) < need) unmet.push({ key: key, need: need, have: have[key] || 0 });
   });
@@ -8283,6 +8289,8 @@ function decisionUnlockHint(unmet) {
         return t("modA.decision.unlock.exam", "examine");
       case "labsRevealed":
         return t("modA.decision.unlock.labs", "investigate");
+      case "revealedAny":
+        return t("modA.decision.unlock.result", "investigate");
       case "synthesis":
         return t("modA.decision.unlock.synthesis", "write a working hypothesis");
       default:
@@ -8655,11 +8663,7 @@ function buildDecision(d, srSink) {
     const res = document.createElement("div");
     res.className = "dec-result " + (opt.correct ? "good" : "bad");
     const tag = document.createElement("strong");
-    /* More than one option can be right (ken-seed.js: one per country). */
-    tag.textContent = opt.correct
-      ? (d.options.filter(o => o.correct).length > 1
-          ? "✓ Locked in — a safe answer" : "✓ Locked in — the safest answer")
-      : "Locked in — not the safest answer";
+    tag.textContent = (opt.correct ? "✓ " : "") + "Locked in — " + _answerVerdict(d, opt);
     const why = document.createElement("p");
     why.textContent = tc(opt.why, lang);
     res.appendChild(tag); res.appendChild(why);
@@ -8733,7 +8737,7 @@ function buildDecision(d, srSink) {
     if (committed != null) {
       const _cOpt = d.options[committed] || {};
       srSink.push(_lbl + ": locked in — " +
-        (_cOpt.correct ? "the safest answer" : "not the safest answer"));
+        _answerVerdict(d, _cOpt));
     } else {
       const _present = votablePresentCount();
       srSink.push(_lbl + ": " +

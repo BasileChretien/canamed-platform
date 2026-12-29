@@ -493,6 +493,7 @@
   "modA.decision.unlock.history": "患者に少なくとも1回問診する",
   "modA.decision.unlock.exam": "少なくとも1回診察する",
   "modA.decision.unlock.labs": "少なくとも1つの検査を行う",
+  "modA.decision.unlock.result": "この決定に必要な検査の結果を読む",
   "modA.decision.unlock.synthesis": "作業仮説を1つ書く",
   "modA.decision.unlock.after": "チームが前の意思決定を確定する",
   // modA.chart.subtitle は 2026-06-01 に廃止 — team-click-warning に統合。
@@ -646,7 +647,7 @@
   "debrief.student.score": "あなたのチームの獲得点数:",
   "debrief.student.score-suffix": "点",
   "debrief.student.decisions-locked": "件の意思決定を確定",
-  "debrief.student.agreed": "あなたのチームが最も安全な答えを選んだ意思決定",
+  "debrief.student.agreed": "あなたのチームが推奨される答えを選んだ意思決定",
   "debrief.student.disagreed": "再考すべき意思決定",
   "debrief.student.top-concept": "あなたのチームが最もよく扱った概念",
   "debrief.student.missed-concept": "あなたのチームが触れられなかった概念",

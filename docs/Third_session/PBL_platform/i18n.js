@@ -670,6 +670,7 @@
       "modA.decision.unlock.history": "ask the patient at least once",
       "modA.decision.unlock.exam": "examine at least once",
       "modA.decision.unlock.labs": "run at least one investigation",
+      "modA.decision.unlock.result": "read the result it depends on",
       "modA.decision.unlock.synthesis": "write a working hypothesis",
       "modA.decision.unlock.after": "the team locks in the previous decision",
       // modA.chart.subtitle RETIRED 2026-06-01 — merged into team-click-warning.
@@ -845,7 +846,7 @@
       "debrief.student.score": "Your team scored",
       "debrief.student.score-suffix": "points",
       "debrief.student.decisions-locked": "decisions locked in",
-      "debrief.student.agreed": "Decisions where your team chose the safest answer",
+      "debrief.student.agreed": "Decisions where your team chose a recommended answer",
       "debrief.student.disagreed": "Decisions to revisit",
       "debrief.student.top-concept": "Top concept your team hit",
       "debrief.student.missed-concept": "Concept your team didn't surface",
@@ -969,7 +970,7 @@
   // v10s cover DISJOINT locale changes: a browser holding main's v10 would
   // never refetch and would miss the picker's strings entirely. The union
   // therefore needs a number neither side has used.
-  const LOCALE_VERSION = "v42";  // texts nothing shows removed
+  const LOCALE_VERSION = "v43";  // the hint for a vote that waits for a given result
   const _localeLoads = {}; // lang -> Promise<table>; de-dupes concurrent loads
 
   function dispatchLangChange(lang) {

@@ -9,7 +9,8 @@
  *   2. the student meets Ken alone, and an answer he gives comes from his facts;
  *   3. the Guidelines panel shows four countries, fits the screen without
  *      sideways scrolling, and the default case's panels are gone;
- *   4. the treatment vote stays shut until a test is chosen AND a result read,
+ *   4. the treatment vote stays shut until a test is chosen AND a result that
+ *      shows the infection is read (a normal blood count is not one),
  *      and a country's treatment is accepted as a safe answer;
  *   5. the two answer boxes ask about Ken, and a prescription line is saved
  *      under the database key it has always used;
@@ -161,7 +162,7 @@ test.describe("Ken's stomach pain — one case, four countries", () => {
     await expect(panel).toBeVisible();
     await expect(panel.locator(".ref-block h4")).toHaveText(["France", "Japan", "United Kingdom", "United States"]);
     await expect(panel).not.toContainText(/opioid|low-back/i);
-    expect(await panel.locator("a").count()).toBe(8);
+    expect(await panel.locator("a").count()).toBe(9);
     // Side by side, the same question starts at the same height in every country.
     const tops = await panel.locator(".ref-block").evaluateAll((els) => els.map((el) => ({
       top: Math.round(el.getBoundingClientRect().top),
@@ -193,8 +194,16 @@ test.describe("Ken's stomach pain — one case, four countries", () => {
     await decide(student, "dec_ken_test", /^A gastroscopy/);
     await expect(decisions).toContainText("Locked in — a safe answer");
     await expect(card(student, "dec_ken_treatment"), "a chosen test is not yet a result").toHaveCount(0);
-    const scoreBefore = await student.evaluate(() => window.CASE.labs.findIndex((l) => /Gastroscopy/.test(l.q.en)));
-    await student.evaluate((i) => window.reveal("labs:" + i), scoreBefore);
+    await expect(student.locator("#dec-live-A"), "a screen reader hears what the card shows").toContainText("locked in — a safe answer");
+    const open = (name) => student.evaluate((n) => {
+      const id = "labs:" + window.CASE.labs.findIndex((l) => l.q.en.startsWith(n));
+      window.reveal(id);
+      return id;
+    }, name);
+    const blood = await open("Blood count");
+    await student.waitForFunction((id) => !!revealed[id], blood);
+    await expect(card(student, "dec_ken_treatment"), "a normal blood count is not the result").toHaveCount(0);
+    await open("Gastroscopy");
     await expect(card(student, "dec_ken_treatment")).toHaveCount(1, { timeout: 10_000 });
     await decide(student, "dec_ken_treatment", /^Japan: 7 days/);
     await expect(decisions.locator(".dec-result.good")).toHaveCount(2);

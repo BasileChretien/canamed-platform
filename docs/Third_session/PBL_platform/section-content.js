@@ -192,6 +192,14 @@
      session that moves on to a case with none of its own gets them back. Before
      this, the earlier case's panels stayed on screen. */
   const _shippedPanels = {};
+
+  /* What a locked-in option is called, on the card and by a screen reader. More
+     than one option can be right (ken-seed.js: one per country). Used by
+     buildDecision (script.js), which only a room runs. */
+  function _answerVerdict(d, opt) {
+    if (!opt.correct) return "not the safest answer";
+    return d.options.filter(o => o.correct).length > 1 ? "a safe answer" : "the safest answer";
+  }
   function _restoreShippedPanels() {
     PBL_PANEL_IDS.forEach(id => {
       const node = el("refA-panel-" + id);
@@ -214,7 +222,13 @@
       const on = !!(spec && typeof spec === "object");
       if (btn) btn.classList.toggle("hidden", !on);
       if (!node) return;
-      if (!on) { node.hidden = true; node.textContent = ""; return; }
+      if (!on) {
+        node.hidden = true;
+        node.textContent = "";
+        // Closed for its button too, which comes back with the next case.
+        if (btn) btn.setAttribute("aria-expanded", "false");
+        return;
+      }
       _fillRoleplayPanel(node, spec);
     });
   }
@@ -632,6 +646,7 @@
   root._answerText = _answerText;
   root._refBlock = _refBlock;
   root._shippedPanels = _shippedPanels;
+  root._answerVerdict = _answerVerdict;
   root._restoreShippedPanels = _restoreShippedPanels;
   root.reapplyPblStrings = reapplyPblStrings;
   root.renderPblView = renderPblView;
