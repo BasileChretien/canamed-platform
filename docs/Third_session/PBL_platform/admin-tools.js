@@ -75,7 +75,7 @@ var CANAMED_COMPETENCY_MAP = {
   }
 
   /* Cross-room outcome for a single decision id: of the rooms that LOCKED it
-     in, how many chose the clinically-safest (correct) option. */
+     in, how many chose a recommended (correct) option. */
   function decisionOutcome(decId) {
     const rooms = activeRooms();
     const dec = (typeof DECISIONS !== "undefined" && Array.isArray(DECISIONS))
@@ -174,7 +174,7 @@ var CANAMED_COMPETENCY_MAP = {
         ? r.activities.map(function (a) {
             return "<div>" + esc(a.prompt) +
               (a.pct != null ? " <span class='tag'>" + a.correct + "/" + a.committed +
-              " safest (" + a.pct + "%)</span>" : " <span class='tag'>not yet decided</span>") + "</div>";
+              " recommended (" + a.pct + "%)</span>" : " <span class='tag'>not yet decided</span>") + "</div>";
           }).join("")
         : "<em>—</em>";
       return "<tr><td><strong>" + esc(r.label) + "</strong>" +
@@ -195,15 +195,15 @@ var CANAMED_COMPETENCY_MAP = {
 "</strong> · generated " + esc(when.toLocaleString()) + "</p>" +
 "<p class='note'>This summary maps the session's structured activities to communication / clinical-" +
 "reasoning competencies and shows how each was <strong>exercised and assessed</strong> (team decisions " +
-"committed against the clinically-safest option). Cross-reference each row's <em>local code</em> to your " +
+"committed against a recommended option). Cross-reference each row's <em>local code</em> to your " +
 "national framework (FR: EDN ; JP: model core curriculum / CBME) — the mapping lives in " +
 "<code>CANAMED_COMPETENCY_MAP</code> and is editable per curriculum.</p>" +
 "<h2>Competencies exercised &amp; assessed</h2>" +
 "<table><thead><tr><th>Competency (framework)</th><th>Evidenced by — activity &amp; outcome</th>" +
-"<th class='num'>safest %</th></tr></thead><tbody>" + body + "</tbody></table>" +
+"<th class='num'>recommended %</th></tr></thead><tbody>" + body + "</tbody></table>" +
 gainBlock +
 "<div class='foot'>Figures are aggregate + pseudonymous, computed client-side from this session. " +
-"'Safest %' is the share of rooms whose committed team decision matched the clinically-safest option " +
+"'Recommended %' is the share of rooms whose committed team decision matched a recommended option " +
 "defined in the case — a deliberate, discussed choice (reasoning evidence, not recall). Knowledge gain " +
 "(pre/post) and satisfaction are captured separately via the session instruments.</div>" +
 "</body></html>";
@@ -424,7 +424,7 @@ gainBlock +
          pre/post test scores (+ maxima + normalized gain), and one column per
          feedback-survey question (the response value).
        • decisions    — one row per room × team decision (committed choice +
-         whether it matched the clinically-safest option).
+         whether it matched a recommended option).
      Heterogeneous tables don't fit one sheet, so the participant join (presence
      ⨝ tests ⨝ survey, by the per-room participant index) is the primary file
      and decisions ship alongside. No names; no new Firebase path. */
@@ -728,7 +728,7 @@ gainBlock +
     decList.forEach(function (dec) {
       (dec.options || []).forEach(function (opt, i) {
         rows.push({ table: "votes/decisions", field: dec.id, code: i,
-          meaning: tcf(opt.text, lang), extra: (opt.correct ? "clinically-safest option" : ""),
+          meaning: tcf(opt.text, lang), extra: (opt.correct ? "recommended option" : ""),
           module: dec.module || "" });
       });
     });
@@ -1001,15 +1001,15 @@ cards +
 "<p class='sub'>Decisions ranked hardest-first · across the live session + your closed-session rollup · " +
 esc(when.toLocaleString()) + "</p>" +
 (items.length
-  ? "<p class='note'>The lower the safest-answer rate, the more a decision is tripping teams up — a signal " +
+  ? "<p class='note'>The lower the recommended-answer rate, the more a decision is tripping teams up — a signal " +
     "to reteach the underlying concept or revisit the item's wording/options. 'n' is how many sessions " +
     "(live + rollup) contributed.</p>" +
-    "<table><thead><tr><th>Team decision</th><th class='num'>safest %</th><th class='num'>n</th>" +
+    "<table><thead><tr><th>Team decision</th><th class='num'>recommended %</th><th class='num'>n</th>" +
     "<th>status</th></tr></thead><tbody>" + rows + "</tbody></table>"
   : "<p class='note'>No committed decisions yet — this view fills in from the live session and from each " +
     "session you close. It then shows which decisions consistently trip rooms up, so you know what to reteach.</p>") +
 "<div class='foot'>Aggregate + pseudonymous. Per-decision correct-rate = share of rooms whose committed " +
-"team decision matched the clinically-safest option. Use this to target curriculum revision.</div>" +
+"team decision matched a recommended option. Use this to target curriculum revision.</div>" +
 "</body></html>";
     openReport(html, "item_difficulty");
     if (typeof toast === "function") toast("Item-difficulty report generated.");

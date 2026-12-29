@@ -1029,6 +1029,11 @@ const TTI_LIMIT_MS = onCI ? 6000 : 3000;
 //     twenty-two texts nothing shows went (the old "custom content" of the
 //     create form; five coach hints and the four old answer prompts of Module
 //     A): 158.82 KB. MARGIN ~0.18 KB.
+//   2026-12-30: CAP UNCHANGED (159). "Ken's stomach pain" (shell v227): a vote
+//     that waits for named results and says so, more than one right option.
+//     159.02 KB, over the cap; sixteen texts nothing shows went (first
+//     impressions, the phase stepper's names and times, the first roleplay's
+//     setup): 158.41 KB. MARGIN ~0.59 KB.
 const FIRST_PARTY_BYTES_LIMIT_KB = 159;
 
 test.describe("Perf budget — splash", () => {
@@ -1139,6 +1144,8 @@ test.describe("Perf budget — splash", () => {
       // after branched-seed.js in the same idle prefetch and merges six PBL
       // sections into the registry — room content, never splash code.
       "mayumi-seed.js",
+      // "Ken's stomach pain" (Session 4, part 1): same class, same prefetch.
+      "ken-seed.js",
       // branched-render.js (2026-06-29): the lazy in-room branched render
       // helpers (documents → final-diagnosis), chained after branched-seed.js
       // in ensureCaseContent(). Room-only, off the splash critical path.

@@ -490,7 +490,7 @@ function buildRoomTakeawayMarkdown(data) {
   if (decIds.length) {
     lines.push("## Your team's decisions");
     lines.push("");
-    lines.push("| Decision | Team's choice | Safest? |");
+    lines.push("| Decision | Team's choice | Recommended? |");
     lines.push("| --- | --- | --- |");
     decIds.forEach(decId => {
       const dec = decById[decId] || {};
@@ -540,7 +540,7 @@ function buildRoomTakeawayMarkdown(data) {
     if (b && typeof b.choice === "number" && dec.options) {
       const opt = dec.options[b.choice];
       myVotes.push("- **" + decPrompt(dec, decId) + ":** " + _mdEsc(opt ? tc(opt.text, lang) : "?") +
-        (opt && opt.correct ? " (safest)" : ""));
+        (opt && opt.correct ? " (recommended)" : ""));
     }
   });
   if (myVotes.length) { mineAny = true; lines.push("### My votes"); myVotes.forEach(l => lines.push(l)); }

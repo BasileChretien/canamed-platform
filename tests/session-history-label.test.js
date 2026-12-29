@@ -49,7 +49,7 @@ const RULES = JSON.parse(read("database.rules.json")).rules;
 /* The shipped section library, loaded the way the browser loads it. */
 function loadSections() {
   const win = {};
-  ["case-content.js", "branched-seed.js", "mayumi-seed.js"].forEach(f => {
+  ["case-content.js", "branched-seed.js", "mayumi-seed.js", "ken-seed.js"].forEach(f => {
     // eslint-disable-next-line no-new-func
     new Function("window", "self", fs.readFileSync(path.join(P, f), "utf8")).call(win, win, win);
   });

@@ -2781,3 +2781,46 @@ body.moda-llm-active #group-history {
 .lti-status[data-state="notsent"] { border-left-color: var(--key); }
 .lti-status[data-state="sent"] { border-left-color: var(--ok); }
 .lti-retry { margin-top: var(--s-2); }
+
+/* A reference panel's side-by-side blocks (section-content.js _refBlock): one
+   per country, each answering the same questions. Four columns on a wide
+   screen, two by two on a tablet, one under the other on a phone; never a
+   table to scroll sideways. */
+.ref-blocks {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s-3);
+  margin: var(--s-3) 0;
+}
+@media (min-width: 560px) { .ref-blocks { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (min-width: 1000px) { .ref-blocks { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.ref-block {
+  min-width: 0;
+  padding: var(--s-3);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-md);
+  background: var(--card);
+}
+/* The same question sits at the same height in every block, to compare them. */
+@supports (grid-template-rows: subgrid) {
+  .ref-blocks { row-gap: 0; }
+  .ref-block {
+    display: grid;
+    grid-row: span var(--ref-rows, 7);
+    grid-template-rows: subgrid;
+    margin-bottom: var(--s-3);
+  }
+  .ref-block dl { display: contents; }
+}
+.ref-block h4 { margin: 0 0 var(--s-2); font-size: var(--fs-2); }
+.ref-block dl { margin: 0; }
+.ref-block dt { margin-top: var(--s-2); font-size: var(--fs-1); font-weight: 600; color: var(--primary); }
+.ref-block dd { margin: 0; font-size: 0.92rem; line-height: 1.45; overflow-wrap: anywhere; }
+.ref-block dd + dd { margin-top: 2px; }
+.ref-block-links { margin: var(--s-3) 0 0; font-size: var(--fs-1); }
+.ref-block-links a { color: var(--primary); }
+/* On a phone the pinned bar sits under the settings button, which covered the
+   middle of a full-width button's text. */
+@media (max-width: 520px) {
+  .reference-btn { justify-content: flex-start; }
+}

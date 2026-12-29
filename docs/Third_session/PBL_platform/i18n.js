@@ -484,11 +484,6 @@
       "stage.modB.intro.hint": "This module is a roleplay your group runs together. Work through the six phases in order — an observer keeps time.",
 
       "stage.modB.phase1.title": "Phase 1 — Set up (5 min)",
-      "stage.modB.phase1.intro": "Assign one volunteer to each role; everyone else is an observer. Read your own short brief, then begin.",
-      "stage.modB.phase1.role.physician": "<strong>Physician</strong> — you have the test results. Deliver the news honestly and with empathy, and handle whatever happens in the room. Keep SPIKES in mind (see the strip below) but do not recite it. You do not have to \"win\" or fix everything — a good consultation can end with the patient still upset.",
-      "stage.modB.phase1.role.patient": "<strong>Patient</strong> — you are 60. You suspected something was wrong but hoped it was nothing. Choose privately how you react, and you may change as the scene goes on. <strong>Decide one thing in advance: deep down, do you want to know everything, or not?</strong> Don't announce it — let the physician discover it.",
-      "stage.modB.phase1.role.family": "<strong>Family member (adult child)</strong> — you love your parent and you are frightened. Partway through — not at the start — find a natural moment to <strong>lower your voice and speak to the physician aside</strong>: ask them not to tell your parent everything. Have a reason ready in your head. Keep it quiet and well-meant, not a demand.",
-      "stage.modB.phase1.role.observer": "<strong>Observer(s)</strong> — you are the timekeeper and you run Phase 3. Stay silent during the scene. Watch <em>for the SPIKES steps</em>: what built trust, what created distance, and what the physician did at the moment the family member spoke to them. Note one thing the physician <em>said</em> that worked, and one moment that was hard.",
 
       // stage.modB.spikes.* mnemonic-strip keys DELETED 2026-06-26 (the SPIKES
       // strip was removed — the Recap-table tab carries the full SPIKES).
@@ -547,15 +542,6 @@
       // fall back via tc() until a coverage pass is run.
       // ────────────────────────────────────────────────────────────────
 
-      // Module A — phase stepper
-      "modA.phase.setup.label": "Set up",
-      "modA.phase.setup.time": "2 min",
-      "modA.phase.case.label": "Work the case",
-      "modA.phase.case.time": "22 min",
-      "modA.phase.exchange.label": "The Exchange",
-      "modA.phase.exchange.time": "10 min",
-      "modA.phase.bullets.label": "Write bullets",
-      "modA.phase.bullets.time": "5 min",
 
       // Module A — vignette hints REMOVED 2026-06-01 (de-dup): modA.vignette.hint
       // duplicated the state-aware coach + the investigations-locked hint;
@@ -577,10 +563,10 @@
       "modA.answers.bullet.culture.who-link": "↗ WHO analgesic ladder reference",
       "modA.answers.bullet.unsorted.label": "Other points (not yet attached to a bullet)",
       // Completion CTA — appears once all four Module A bullets have an entry.
-      "modA.answers.complete.msg": "✓ Both answers are in. Ready for the roleplay?",
-      "modA.answers.complete.cta": "Call a facilitator to move to Module B →",
+      "modA.answers.complete.msg": "✓ Both answers are in. Ready for the next part?",
+      "modA.answers.complete.cta": "Call a facilitator for the next part →",
       // facilitator-facing message sent on the help-call (shown on the dashboard)
-      "modA.answers.complete.callMsg": "Module A done — ready to move on to Module B.",
+      "modA.answers.complete.callMsg": "Both answers are in — ready for the next part.",
 
       // Module B — phase stepper time chips (titles re-use existing
       // stage.modB.phaseN.title keys for cross-version stability)
@@ -670,16 +656,14 @@
       "modA.decision.unlock.history": "ask the patient at least once",
       "modA.decision.unlock.exam": "examine at least once",
       "modA.decision.unlock.labs": "run at least one investigation",
+      "modA.decision.unlock.result": "read one of these results",
       "modA.decision.unlock.synthesis": "write a working hypothesis",
       "modA.decision.unlock.after": "the team locks in the previous decision",
       // modA.chart.subtitle RETIRED 2026-06-01 — merged into team-click-warning.
       "modA.chart.hypotheses.title": "Working hypotheses",
       "modA.chart.hypotheses.cta": "Ready to write your working hypotheses?",
       "modA.chart.hypotheses.hint": "Agree as a team: <strong>what do you suspect?</strong> List the differentials you want to rule in or rule out. Writing <strong>one</strong> unlocks the discussion prompts.",
-      "modA.chart.impressions.title": "First impressions (optional)",
-      "modA.chart.impressions.hint": "Your gut-feel before you ask the patient. Just for you — no one else sees this, and you'll come back to refine it after History + Examination.",
-      "modA.chart.impressions.placeholder": "A line or two — what do you suspect, what would surprise you?",
-      "modA.chart.hypotheses.placeholder": "e.g. \"mechanical low back pain\"",
+      "modA.chart.hypotheses.placeholder": "One diagnosis you suspect",
       "modA.chart.hypotheses.add": "Add",
       "modA.chart.hypotheses.empty": "No hypotheses yet — add one below.",
       "modA.chart.history.title": "History — ask the patient",
@@ -711,7 +695,7 @@
       "modA.chart.investigations.hint": "Order any investigation you think is indicated — these are yours to choose, like the examination. Ordering one that isn't indicated still costs points.",
       "modA.coach.read-case": "Read the case, then ask {patientName}, examine and investigate to work it up.",
       "modA.coach.gather": "Work the case up — ask, examine, investigate. When you're ready, write a working hypothesis to unlock the discussion.",
-      "modA.coach.open-discussion": "✓ Hypotheses in — open Debate & answers and tackle the two questions together: your diagnosis & plan, and pain across cultures.",
+      "modA.coach.open-discussion": "✓ Hypotheses in — open Debate & answers and answer the two questions together.",
       "modA.coach.bullets-partial": "Capturing answers — {n} still to add to cover both questions.",
       "modA.coach.bullets-complete": "✓ Both questions answered. Add more refinements or wait for your facilitator.",
       "modB.coach.pick-role": "Read the situation together, then take a seat below — there's no wrong choice, and you'll swap roles and replay.",
@@ -845,7 +829,7 @@
       "debrief.student.score": "Your team scored",
       "debrief.student.score-suffix": "points",
       "debrief.student.decisions-locked": "decisions locked in",
-      "debrief.student.agreed": "Decisions where your team chose the safest answer",
+      "debrief.student.agreed": "Decisions where your team chose a recommended answer",
       "debrief.student.disagreed": "Decisions to revisit",
       "debrief.student.top-concept": "Top concept your team hit",
       "debrief.student.missed-concept": "Concept your team didn't surface",
@@ -969,7 +953,7 @@
   // v10s cover DISJOINT locale changes: a browser holding main's v10 would
   // never refetch and would miss the picker's strings entirely. The union
   // therefore needs a number neither side has used.
-  const LOCALE_VERSION = "v42";  // texts nothing shows removed
+  const LOCALE_VERSION = "v43";  // the hint for a vote that waits for a given result
   const _localeLoads = {}; // lang -> Promise<table>; de-dupes concurrent loads
 
   function dispatchLangChange(lang) {

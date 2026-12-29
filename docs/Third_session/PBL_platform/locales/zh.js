@@ -203,7 +203,7 @@
   "debrief.student.score": "您小组的得分:",
   "debrief.student.score-suffix": "分",
   "debrief.student.decisions-locked": "项决策已确认",
-  "debrief.student.agreed": "您小组选择了最稳妥答案的决策",
+  "debrief.student.agreed": "您小组选择了推荐答案的决策",
   "debrief.student.disagreed": "需要再讨论的决策",
   "debrief.student.top-concept": "您小组涉及最充分的概念",
   "debrief.student.missed-concept": "您小组未能突出的概念",
