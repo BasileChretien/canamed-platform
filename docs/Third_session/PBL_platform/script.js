@@ -5187,6 +5187,8 @@ function setTabBadge(id, text) {
    tabs' state here. Taps proxy to switchRcolTab(); the active / badge / locked
    state is copied FROM the real .rcol-tab buttons (single source of truth). */
 let _mTabbarTyping = false;
+let _mTabbarPressed = false;
+let _mTabbarTimer = 0;
 function initMobileTabbar() {
   const bar = document.getElementById("mobile-rcol-tabbar");
   if (!bar || bar.dataset.wired) return;
@@ -5202,14 +5204,29 @@ function initMobileTabbar() {
   // being typed into.
   document.addEventListener("focusin", _mTabbarFocusChange);
   document.addEventListener("focusout", _mTabbarFocusChange);
+  document.addEventListener("mousedown", () => { _mTabbarPressed = true; }, true);
+  document.addEventListener("mouseup", () => { _mTabbarPressed = false; }, true);
   updateMobileTabbar();
 }
 function _mTabbarFocusChange() {
   const a = document.activeElement;
   const typing = !!a && (a.tagName === "INPUT" || a.tagName === "TEXTAREA" ||
     a.isContentEditable === true);
+  clearTimeout(_mTabbarTimer);
   if (typing === _mTabbarTyping) return;
-  _mTabbarTyping = typing;
+  /* Coming back waits for the end of the tap that took the focus away. A tap on
+     a button at the bottom of the screen blurs the field on the press; a bar
+     that returned at once was under the finger at the release, so the button
+     never got its click ("Add" did nothing). */
+  if (!typing) {
+    _mTabbarTimer = setTimeout(() => {
+      if (_mTabbarPressed) { _mTabbarFocusChange(); return; }
+      _mTabbarTyping = false;
+      updateMobileTabbar();
+    }, 100);
+    return;
+  }
+  _mTabbarTyping = true;
   updateMobileTabbar();
 }
 /* Sync the mirror from the canonical tabs, then decide visibility. Safe to
