@@ -25,14 +25,15 @@ if (typeof window === "undefined") { var window = globalThis; }
     // student who can't spell the symptom they're asking about probably
     // didn't ask it well enough to score. (Mirror of the script.js
     // `familyHits` behaviour at line 446.)
-    return (s == null ? "" : String(s)).toLowerCase();
+    // A phone types a curly apostrophe; the stems have a straight one.
+    return (s == null ? "" : String(s)).toLowerCase().replace(/\u2019/g, "'");
   }
 
   function _hits(family, lowered) {
     var stems = family && family.any;
     if (!stems || !stems.length) return false;
     for (var i = 0; i < stems.length; i++) {
-      var stem = String(stems[i]).toLowerCase();
+      var stem = _norm(stems[i]);
       if (stem && lowered.indexOf(stem) >= 0) return true;
     }
     return false;

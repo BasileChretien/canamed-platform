@@ -187,6 +187,9 @@ test.describe("Ken's stomach pain — one case, four countries", () => {
     await expect(student.locator("#hypothesis-list li")).toHaveCount(1);
     await expect(student.locator("#modA-next-step-text")).not.toContainText(/across cultures/);
 
+    // The session was built from sections: the back-pain case's screening steps are gone.
+    expect(await student.evaluate(() => SYNTH_PREREQS)).toEqual([]);
+
     // 4. Votes. The treatment is shut until a test is chosen and a result read.
     await tap(student.locator("#rcol-tab-decisions"));
     const decisions = student.locator("#decisions-A");
