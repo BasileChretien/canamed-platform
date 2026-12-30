@@ -2081,6 +2081,8 @@
       list.forEach(function (r, i) {
         if (!r.cohorts && (!r.any || r.any.length === 0))
           errs.push(label + "[" + i + "] (id='" + r.id + "') needs either cohorts:true or at least one 'any' stem.");
+        if (r.not !== undefined && !(Array.isArray(r.not) && r.not.every(function (p) { return typeof p === "string" && p; })))
+          errs.push(label + "[" + i + "] (id='" + r.id + "') 'not' must be a list of phrases.");
         if (!r.label || !r.label.en)
           errs.push(label + "[" + i + "] (id='" + r.id + "') needs an English label.");
       });

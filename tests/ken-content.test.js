@@ -247,6 +247,7 @@ test("chat questions score on what they ask, and stems are safe substrings", () 
   assert.equal(new Set(fams.map((f) => f.id)).size, fams.length);
   fams.forEach((f) => f.any.forEach((st) => {
     assert.equal(st, st.toLowerCase(), f.id + ": the scorer lower-cases the question only");
+    assert.equal(st, st.trim(), f.id + ": the case editor trims stems, so a space at either end would not survive an export");
     assert.ok(st.trim().length >= 4 || ["ppi", "emi"].includes(st.trim()), f.id + " stem '" + st + "' is too short to be safe");
   }));
   const SC = prompts().modAQuestionScoring;
@@ -276,13 +277,85 @@ test("chat questions score on what they ask, and stems are safe substrings", () 
      tell the question from the announcement, so nothing here costs points. */
   ["Are you worried you have cancer?", "Do you think it's cancer?", "I don't think you have cancer."].forEach((q) =>
     assert.deepEqual(SC.scoreQuestion(q, {}, who).penalty, [], q));
-  const written = (t) => KEN.scoring.moduleA.filter((f) => f.any.some((st) => t.toLowerCase().includes(st))).map((f) => f.id);
+  const written = writtenConcepts();
   ["Breath test 4 weeks later", "Stool test in 4 weeks", "Test at least 4 weeks after the antibiotics"].forEach((t) =>
     assert.ok(written(t).includes("ken_a_check"), t));
   assert.ok(!written("breath test within 4 weeks").includes("ken_a_check"), "too early");
   /* "Continue simvastatin" is right with the American treatment and wrong with
      the French one: the point is for having thought of it. */
   assert.doesNotMatch(KEN.scoring.moduleA.find((f) => f.id === "ken_a_statin").label.en, /dealt/i);
+});
+
+/* The words a team is likely to type, and what each is worth. `not` lists the
+   phrases a rule does not see ("don't worry" is not a question about worries). */
+test("points follow the meaning of a sentence, not a word in it", () => {
+  const SC = prompts().modAQuestionScoring;
+  const award = (q) => SC.scoreQuestion(q, {}, KEN.characters[0].id).award;
+  const asks = (id, yes, no) => {
+    yes.forEach((q) => assert.ok(award(q).includes(id), id + " missed: " + q));
+    no.forEach((q) => assert.ok(!award(q).includes(id), id + " wrongly given: " + q));
+  };
+  asks("ken_q_medicines",
+    ["What drugs do you take?", "What tablets do you take?", "Which pills are you taking?", "What medicines do you take?",
+      "Do you have any medication at home?", "Are you allergic to any drugs, and what medicines do you take?"],
+    ["Do you have any medical problems?", "Do you have any other medical conditions?", "What medicines are you allergic to?",
+      "Are you allergic to any other medicines?", "Do you have any medication allergies?", "Do you have any drug allergies?"]);
+  ["What medicines are you allergic to?", "Do you have any drug allergies?"].forEach((q) =>
+    assert.deepEqual(award(q), ["ken_q_allergy"], q));
+  asks("ken_q_worry",
+    ["What worries you most?", "Are you worried?", "Are you afraid of something?", "Don't worry. What are you afraid of?", "Do you think it\u2019s cancer?"],
+    ["Don't worry, Mr Morel.", "Don\u2019t worry, Mr Morel.", "Please do not worry.", "There is nothing to worry about.", "Don't be afraid."]);
+
+  const written = writtenConcepts();
+  const says = (id, yes, no) => {
+    yes.forEach((t) => assert.ok(written(t).includes(id), id + " missed: " + t));
+    no.forEach((t) => assert.ok(!written(t).includes(id), id + " wrongly given: " + t));
+  };
+  says("ken_a_check",
+    ["Breath test 4 weeks after treatment", "Stool test in 4 weeks", "Breath test after the antibiotics", "Four weeks after the antibiotics, breath test"],
+    ["Breath test within 4 weeks after treatment", "Breath test less than four weeks after treatment", "Breath test two weeks after the antibiotics", "Breath test after 2 weeks"]);
+  says("ken_a_duration",
+    ["Amoxicillin 1 g twice a day for 14 days", "Take everything for two weeks, after meals", "One week of treatment", "14 days. Breath test two weeks after stopping the PPI"],
+    ["Breath test two weeks after stopping the PPI", "Stop the PPI for two weeks before the breath test", "Breath test two weeks later"]);
+});
+
+test("an exported copy of the case keeps its scoring rules, and a badly written one is refused", () => {
+  const change = (not) => Object.assign({}, KEN, { scoring: Object.assign({}, KEN.scoring, {
+    moduleA: KEN.scoring.moduleA.map((f) => f.id === "ken_a_check" ? Object.assign({}, f, { not }) : f) }) });
+  const copy = JSON.parse(JSON.stringify(openInEditor(KEN).toJson())).scoring;
+  const rules = (list) => JSON.parse(JSON.stringify(list.map((f) => [f.id, f.points, f.any, f.not || null])));
+  ["moduleA", "moduleA_questions"].forEach((k) => assert.deepEqual(rules(copy[k]), rules(KEN.scoring[k]), k));
+  assert.match(authorErrors(change("within 4 weeks")).join(), /'not' must be a list/);
+});
+
+/* The three screening awards name the back-pain case ("cauda equina", "the
+   legs"). Ken's third question is about ibuprofen. */
+test("Ken's room is not told it screened for cauda equina, and declining a blood count costs nothing", () => {
+  const src = read("script.js");
+  const run = (o) => {
+    const got = [];
+    const env = Object.assign({
+      isRoomAdmin: false, roomScore: { auto: {} }, refScore: { child: () => ({ child: (ev) => ev }) },
+      scoreEventMeta: () => ({ points: 1 }), ITEM_IDS: [], revealed: {}, triage: {}, TRIAGE_ON: false,
+      CASE: KEN.case, SYNTH_PREREQS: KEN.synthPrereqs, phaseGateOpen: () => true, answers: {},
+      SCORE_MICRO_BULLETS: { A: [], B: [] }, COHORT_IDS: [], normalizeForScore: String, familyHits: () => false,
+      SCORING: undefined, PENALTIES: undefined, _triageWants: undefined, DECISIONS: [],
+      serverNow: () => 1, logEvent: () => {}, myRoom: 1,
+      scoreTx: (ev) => { got.push(ev); return Promise.resolve(null); }
+    }, o);
+    // eslint-disable-next-line no-new-func
+    new Function(...Object.keys(env), fnSource(src, "checkScoreEvents") + "checkScoreEvents();")(...Object.values(env));
+    return got;
+  };
+  const screening = { revealed: { "history:1": true, "history:2": true, "exam:3": true } };
+  const flags = (got) => got.filter((e) => /^redflag/.test(e));
+  assert.deepEqual(flags(run(screening)), []);
+  assert.deepEqual(flags(run(Object.assign({ SYNTH_PREREQS: ["history:1", "history:2", "exam:3"] }, screening))),
+    ["redflag1", "redflag2", "redflag3"], "the back-pain case keeps them");
+
+  const declined = (id) => run({ TRIAGE_ON: true, triage: { [id]: { disposition: "ruleout" } } }).includes("restraint");
+  assert.equal(declined("labs:2"), true, "a blood count is not a scan");
+  assert.equal(declined("labs:1"), false, "declining the scan is already paid by the triage award");
 });
 
 test("every knowledge item has one correct option and an explanation", () => {
@@ -295,6 +368,13 @@ test("every knowledge item has one correct option and an explanation", () => {
     });
   });
 });
+
+/* The scorer the page runs on what a team writes. */
+function writtenConcepts() {
+  // eslint-disable-next-line no-new-func
+  const hits = new Function(fnSource(read("script.js"), "familyHits") + "return familyHits;")();
+  return (t) => KEN.scoring.moduleA.filter((f) => hits(f, t.toLowerCase())).map((f) => f.id);
+}
 
 /* ── plumbing ──────────────────────────────────────────────────────────── */
 
@@ -340,7 +420,7 @@ test("the author's validate() refuses a gate on a result that does not exist", (
   assert.match(none.join(), /must be a list/, "an empty list would never open");
 });
 
-function authorErrors(scenario) {
+function openInEditor(scenario) {
   const win = {};
   // eslint-disable-next-line no-new-func
   new Function("window", "document", read("scenario-author.js"))(win, { readyState: "loading", addEventListener() {} });
@@ -349,8 +429,9 @@ function authorErrors(scenario) {
   const live = api.getState();
   Object.keys(live).forEach((k) => { delete live[k]; });
   Object.assign(live, parsed);
-  return Array.from(api.validate());
+  return api;
 }
+function authorErrors(scenario) { return Array.from(openInEditor(scenario).validate()); }
 
 test("the author's validate() accepts the case", () => {
   assert.deepStrictEqual(authorErrors(KEN), []);

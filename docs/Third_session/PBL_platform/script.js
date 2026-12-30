@@ -1508,6 +1508,8 @@ const _libScoreTotal = scoreTotal;
 scoreTotal = function (roomData) { return _libScoreTotal(roomData, MANUAL_CAP); };
 // normalizeForScore is in lib.js (covered by tests/)
 function familyHits(family, text) {
+  // `not`: phrases this rule does not see ("within 4 weeks after" is not "4 weeks after")
+  if (Array.isArray(family.not)) text = family.not.reduce((s, p) => s.split(p).join("|"), text);
   if (family.any) return family.any.some(stem => text.indexOf(stem) >= 0);
   // "cohorts": the answers name two or more partner universities - works for any
   // partnership, not only France/Japan (cohort tokens come from platform-config.js)
@@ -7760,13 +7762,17 @@ function checkScoreEvents() {
   if (hasGroup("history")) setWant("firstAsk");
   if (hasGroup("exam")) setWant("firstExam");
   if (hasGroup("labs")) setWant("firstTest");
-  if (revealed["history:1"]) setWant("redflag1");
-  if (revealed["history:2"]) setWant("redflag2");
-  if (revealed["exam:3"]) setWant("redflag3");
+  // a case that lists no screening steps has none to reward
+  if (SYNTH_PREREQS.length) {
+    if (revealed["history:1"]) setWant("redflag1");
+    if (revealed["history:2"]) setWant("redflag2");
+    if (revealed["exam:3"]) setWant("redflag3");
+  }
 
   /* A case can say that one of these four is not imaging (`imaging: false`). */
-  const imaging = [1, 2, 3, 4].some(i => revealed["labs:" + i] &&
-    ((CASE.labs || [])[i] || {}).imaging !== false);
+  const scans = ["labs:1", "labs:2", "labs:3", "labs:4"].filter(id =>
+    ((CASE.labs || [])[id.slice(5)] || {}).imaging !== false);
+  const imaging = scans.some(id => revealed[id]);
   const prereqsDone = SYNTH_PREREQS.every(id => revealed[id]);
   // SYNTH_ID is no longer revealable (the synthesis button was removed
   // 2026-06-02); the "reached the synthesis / Exchange opens" milestone now
@@ -7782,7 +7788,7 @@ function checkScoreEvents() {
   // Suppress the coarse "restraint" milestone (+20 for never imaging) when the
   // team earned per-item decline rewards via triage — otherwise restraint is
   // paid twice for the same clinical judgment.
-  const anyImagingDeclined = TRIAGE_ON && ["labs:1", "labs:2", "labs:3", "labs:4"]
+  const anyImagingDeclined = TRIAGE_ON && scans
     .some(id => triage[id] && triage[id].disposition === "ruleout");
   if (reachedSynthesis && !imaging && !anyImagingDeclined) setWant("restraint");
 
