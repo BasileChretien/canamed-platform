@@ -285,6 +285,59 @@ test("chat questions score on what they ask, and stems are safe substrings", () 
   assert.doesNotMatch(KEN.scoring.moduleA.find((f) => f.id === "ken_a_statin").label.en, /dealt/i);
 });
 
+/* A phone types a curly apostrophe. */
+test("a curly apostrophe in a chat question counts as a straight one", () => {
+  const award = (q) => prompts().modAQuestionScoring.scoreQuestion(q, {}, KEN.characters[0].id).award;
+  assert.deepEqual(award("Do you think it\u2019s cancer?"), ["ken_q_worry"]);
+  assert.deepEqual(award("Do you think it's cancer?"), ["ken_q_worry"]);
+});
+
+/* The three screening awards name the back-pain case ("cauda equina", "the
+   legs"). Ken's third question is about ibuprofen. */
+test("Ken's room is not told it screened for cauda equina, and declining a blood count costs nothing", () => {
+  const src = read("script.js");
+  const run = (o) => {
+    const got = [];
+    const env = Object.assign({
+      isRoomAdmin: false, roomScore: { auto: {} }, refScore: { child: () => ({ child: (ev) => ev }) },
+      scoreEventMeta: () => ({ points: 1 }), ITEM_IDS: [], revealed: {}, triage: {}, TRIAGE_ON: false,
+      CASE: KEN.case, SYNTH_PREREQS: KEN.synthPrereqs, phaseGateOpen: () => true, answers: {},
+      SCORE_MICRO_BULLETS: { A: [], B: [] }, COHORT_IDS: [], normalizeForScore: String, familyHits: () => false,
+      SCORING: undefined, PENALTIES: undefined, _triageWants: undefined, DECISIONS: [],
+      serverNow: () => 1, logEvent: () => {}, myRoom: 1,
+      scoreTx: (ev) => { got.push(ev); return Promise.resolve(null); }
+    }, o);
+    // eslint-disable-next-line no-new-func
+    new Function(...Object.keys(env), fnSource(src, "checkScoreEvents") + "checkScoreEvents();")(...Object.values(env));
+    return got;
+  };
+  const screening = { revealed: { "history:1": true, "history:2": true, "exam:3": true } };
+  const flags = (got) => got.filter((e) => /^redflag/.test(e));
+  assert.deepEqual(flags(run(screening)), []);
+  assert.deepEqual(flags(run(Object.assign({ SYNTH_PREREQS: ["history:1", "history:2", "exam:3"] }, screening))),
+    ["redflag1", "redflag2", "redflag3"], "the back-pain case keeps them");
+
+  const declined = (id) => run({ TRIAGE_ON: true, triage: { [id]: { disposition: "ruleout" } } }).includes("restraint");
+  assert.equal(declined("labs:2"), true, "a blood count is not a scan");
+  assert.equal(declined("labs:1"), false, "declining the scan is already paid by the triage award");
+});
+
+/* A session built by picking sections starts on the default (back-pain) case
+   and then puts the picked section's content over it. */
+test("a picked section brings its own screening steps, even when it has none", () => {
+  const src = read("script.js");
+  const after = (content) => {
+    const win = { CANAMED_SECTIONS: { s: { content } } };
+    // eslint-disable-next-line no-new-func
+    return new Function("window", "let _appliedSectionId = null, SYNTH_PREREQS = ['history:1', 'history:2', 'exam:3'], SYNTH_ID;" +
+      "const rebuildCaseDerived = () => {}, namespaceDecisions = (d) => d, SECTION_MODULE_FOR_TYPE = { pbl: 'A' };" +
+      fnSource(src, "applySectionContent") + "applySectionContent({ position: 1, sectionId: 's', type: 'pbl' }); return SYNTH_PREREQS;")(win);
+  };
+  assert.deepEqual(after({ synthPrereqs: KEN.synthPrereqs }), []);
+  assert.deepEqual(after({ synthPrereqs: ["exam:0"] }), ["exam:0"]);
+  assert.deepEqual(after({}), ["history:1", "history:2", "exam:3"], "a section that says nothing leaves them alone");
+});
+
 test("every knowledge item has one correct option and an explanation", () => {
   [["pre", KEN.preTest], ["post", KEN.postTest]].forEach(([which, items]) => {
     assert.equal(items.length, 4, which);
