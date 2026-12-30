@@ -1508,8 +1508,8 @@ const _libScoreTotal = scoreTotal;
 scoreTotal = function (roomData) { return _libScoreTotal(roomData, MANUAL_CAP); };
 // normalizeForScore is in lib.js (covered by tests/)
 function familyHits(family, text) {
-  // `not`: phrases this rule does not see ("within 4 weeks after" is not "4 weeks after")
-  if (Array.isArray(family.not)) text = family.not.reduce((s, p) => s.split(p).join("|"), text);
+  // `not`: phrases this rule does not see ("7 days after stopping" is not a treatment of 7 days)
+  if (Array.isArray(family.not)) text = family.not.reduce((s, p) => s.split(normalizeForScore(p)).join("|"), text);
   if (family.any) return family.any.some(stem => text.indexOf(stem) >= 0);
   // "cohorts": the answers name two or more partner universities - works for any
   // partnership, not only France/Japan (cohort tokens come from platform-config.js)
@@ -2505,7 +2505,8 @@ function applySectionContent(slot) {
   }
   if (Array.isArray(c.penalties)) window.PENALTIES = c.penalties;
   if (c.synthId) { window.SYNTH_ID = c.synthId; SYNTH_ID = c.synthId; }
-  if (Array.isArray(c.synthPrereqs) && c.synthPrereqs.length) {
+  // an empty list too: it says "none", not "keep the last case's"
+  if (Array.isArray(c.synthPrereqs)) {
     window.SYNTH_PREREQS = c.synthPrereqs; SYNTH_PREREQS = c.synthPrereqs;
   }
   /* Scoring is stored per section as a FLAT family list, but the engine reads

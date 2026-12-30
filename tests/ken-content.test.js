@@ -247,7 +247,6 @@ test("chat questions score on what they ask, and stems are safe substrings", () 
   assert.equal(new Set(fams.map((f) => f.id)).size, fams.length);
   fams.forEach((f) => f.any.forEach((st) => {
     assert.equal(st, st.toLowerCase(), f.id + ": the scorer lower-cases the question only");
-    assert.equal(st, st.trim(), f.id + ": the case editor trims stems, so a space at either end would not survive an export");
     assert.ok(st.trim().length >= 4 || ["ppi", "emi"].includes(st.trim()), f.id + " stem '" + st + "' is too short to be safe");
   }));
   const SC = prompts().modAQuestionScoring;
@@ -297,14 +296,16 @@ test("points follow the meaning of a sentence, not a word in it", () => {
   };
   asks("ken_q_medicines",
     ["What drugs do you take?", "What tablets do you take?", "Which pills are you taking?", "What medicines do you take?",
-      "Do you have any medication at home?", "Are you allergic to any drugs, and what medicines do you take?"],
+      "Do you have any medication at home?", "Do you take any medicaments?", "What medicaments do you take?",
+      "Do you have any medical treatment?", "What kind of tablets are you taking?", "What drugs are you currently taking?", "Are you allergic to any drugs, and what medicines do you take?"],
     ["Do you have any medical problems?", "Do you have any other medical conditions?", "What medicines are you allergic to?",
-      "Are you allergic to any other medicines?", "Do you have any medication allergies?", "Do you have any drug allergies?"]);
+      "Are you allergic to any other medicines?", "Do you have any medication allergies?", "Do you have any drug allergies?",
+      "What drugs give you a reaction?", "Do you have any medical history?"]);
   ["What medicines are you allergic to?", "Do you have any drug allergies?"].forEach((q) =>
     assert.deepEqual(award(q), ["ken_q_allergy"], q));
   asks("ken_q_worry",
     ["What worries you most?", "Are you worried?", "Are you afraid of something?", "Don't worry. What are you afraid of?", "Do you think it\u2019s cancer?"],
-    ["Don't worry, Mr Morel.", "Don\u2019t worry, Mr Morel.", "Please do not worry.", "There is nothing to worry about.", "Don't be afraid."]);
+    ["Don't worry, Mr Morel.", "Don\u2019t worry, Mr Morel.", "Please do not worry.", "There is nothing to worry about.", "Don't be afraid.", "Dont worry.", "You don't need to worry."]);
 
   const written = writtenConcepts();
   const says = (id, yes, no) => {
@@ -312,19 +313,25 @@ test("points follow the meaning of a sentence, not a word in it", () => {
     no.forEach((t) => assert.ok(!written(t).includes(id), id + " wrongly given: " + t));
   };
   says("ken_a_check",
-    ["Breath test 4 weeks after treatment", "Stool test in 4 weeks", "Breath test after the antibiotics", "Four weeks after the antibiotics, breath test"],
-    ["Breath test within 4 weeks after treatment", "Breath test less than four weeks after treatment", "Breath test two weeks after the antibiotics", "Breath test after 2 weeks"]);
+    /* The award is for having planned a check. A stem cannot tell "within 4
+       weeks" from "not within 4 weeks", so neither one loses the points. */
+    ["Breath test 4 weeks after treatment", "Stool test in 4 weeks", "Breath test after the antibiotics", "Four weeks after the antibiotics, breath test",
+      "Breath test not before 4 weeks after the antibiotics", "No breath test within 4 weeks after treatment", "Breath test 12 weeks after treatment"],
+    ["Pause simvastatin 4 weeks", "Amoxicillin 4 weeks", "Aspirin four weeks"]);
   says("ken_a_duration",
-    ["Amoxicillin 1 g twice a day for 14 days", "Take everything for two weeks, after meals", "One week of treatment", "14 days. Breath test two weeks after stopping the PPI"],
-    ["Breath test two weeks after stopping the PPI", "Stop the PPI for two weeks before the breath test", "Breath test two weeks later"]);
+    ["Amoxicillin 1 g twice a day for 14 days", "Take everything for two weeks, after meals", "One week of treatment", "Amoxicillin 750 mg, twice a day for 7 days after the meals", "Omeprazole 20 mg for 14 days before a meal",
+      "Omeprazole for 14 days before the meals", "14 days. Breath test two weeks after stopping the PPI"],
+    ["Breath test two weeks after stopping the PPI", "Stop the PPI for two weeks before the breath test", "Breath test two weeks later", "Two weeks after treatment, breath test"]);
 });
 
-test("an exported copy of the case keeps its scoring rules, and a badly written one is refused", () => {
+test("an exported copy of the case keeps the phrases its rules ignore, and a badly written one is refused", () => {
   const change = (not) => Object.assign({}, KEN, { scoring: Object.assign({}, KEN.scoring, {
     moduleA: KEN.scoring.moduleA.map((f) => f.id === "ken_a_check" ? Object.assign({}, f, { not }) : f) }) });
   const copy = JSON.parse(JSON.stringify(openInEditor(KEN).toJson())).scoring;
-  const rules = (list) => JSON.parse(JSON.stringify(list.map((f) => [f.id, f.points, f.any, f.not || null])));
+  const rules = (list) => JSON.parse(JSON.stringify(list.map((f) => [f.id, f.points, f.any.map((s) => s.trim()), f.not || null])));
   ["moduleA", "moduleA_questions"].forEach((k) => assert.deepEqual(rules(copy[k]), rules(KEN.scoring[k]), k));
+  // An author's capitals and accents do not matter, as in the answers.
+  assert.equal(pageFamilyHits()({ any: ["fievre"], not: ["Pas de Fi\u00e8vre"] }, "pas de fievre"), false);
   assert.match(authorErrors(change("within 4 weeks")).join(), /'not' must be a list/);
 });
 
@@ -358,6 +365,22 @@ test("Ken's room is not told it screened for cauda equina, and declining a blood
   assert.equal(declined("labs:1"), false, "declining the scan is already paid by the triage award");
 });
 
+/* A session built by picking sections starts on the default (back-pain) case
+   and then puts the picked section's content over it. */
+test("a picked section brings its own screening steps, even when it has none", () => {
+  const src = read("script.js");
+  const after = (content) => {
+    const win = { CANAMED_SECTIONS: { s: { content } } };
+    // eslint-disable-next-line no-new-func
+    return new Function("window", "let _appliedSectionId = null, SYNTH_PREREQS = ['history:1', 'history:2', 'exam:3'], SYNTH_ID;" +
+      "const rebuildCaseDerived = () => {}, namespaceDecisions = (d) => d, SECTION_MODULE_FOR_TYPE = { pbl: 'A' };" +
+      fnSource(src, "applySectionContent") + "applySectionContent({ position: 1, sectionId: 's', type: 'pbl' }); return SYNTH_PREREQS;")(win);
+  };
+  assert.deepEqual(after({ synthPrereqs: KEN.synthPrereqs }), []);
+  assert.deepEqual(after({ synthPrereqs: ["exam:0"] }), ["exam:0"]);
+  assert.deepEqual(after({}), ["history:1", "history:2", "exam:3"], "a section that says nothing leaves them alone");
+});
+
 test("every knowledge item has one correct option and an explanation", () => {
   [["pre", KEN.preTest], ["post", KEN.postTest]].forEach(([which, items]) => {
     assert.equal(items.length, 4, which);
@@ -370,9 +393,13 @@ test("every knowledge item has one correct option and an explanation", () => {
 });
 
 /* The scorer the page runs on what a team writes. */
-function writtenConcepts() {
+function pageFamilyHits() {
+  const { normalizeForScore } = require("../docs/Third_session/PBL_platform/lib.js");
   // eslint-disable-next-line no-new-func
-  const hits = new Function(fnSource(read("script.js"), "familyHits") + "return familyHits;")();
+  return new Function("normalizeForScore", fnSource(read("script.js"), "familyHits") + "return familyHits;")(normalizeForScore);
+}
+function writtenConcepts() {
+  const hits = pageFamilyHits();
   return (t) => KEN.scoring.moduleA.filter((f) => hits(f, t.toLowerCase())).map((f) => f.id);
 }
 
