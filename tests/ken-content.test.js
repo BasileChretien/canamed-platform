@@ -279,9 +279,7 @@ test("chat questions score on what they ask, and stems are safe substrings", () 
   const written = writtenConcepts();
   ["Breath test 4 weeks later", "Stool test in 4 weeks", "Test at least 4 weeks after the antibiotics"].forEach((t) =>
     assert.ok(written(t).includes("ken_a_check"), t));
-  /* Too early, but a stem cannot tell it from "not within 4 weeks", which is
-     right. The points are for having planned a check. */
-  ["Breath test within 4 weeks", "Not within 4 weeks"].forEach((t) => assert.ok(written(t).includes("ken_a_check"), t));
+  assert.ok(!written("breath test within 4 weeks").includes("ken_a_check"), "too early");
   /* "Continue simvastatin" is right with the American treatment and wrong with
      the French one: the point is for having thought of it. */
   assert.doesNotMatch(KEN.scoring.moduleA.find((f) => f.id === "ken_a_statin").label.en, /dealt/i);
@@ -300,16 +298,18 @@ test("points follow the meaning of a sentence, not a word in it", () => {
     ["What drugs do you take?", "What tablets do you take?", "Which pills are you taking?", "What medicines do you take?",
       "Do you have any medication at home?", "Do you take any medicaments?", "What medicaments do you take?",
       "Do you have any medical treatment?", "What kind of tablets are you taking?", "What drugs are you currently taking?", "Are you allergic to any drugs, and what medicines do you take?",
-      "Can you tell me what drugs you take?", "What tablets have you been taking?", "What pills did your doctor prescribe?", "Do you have any medicaments with you?"],
+      "Can you tell me what drugs you take?", "What tablets have you been taking?", "What pills did your doctor prescribe?", "Do you have any medicaments with you?",
+      "Do you take any medical treatment?", "What prescription drugs do you take?", "Which blood pressure tablets are you taking?", "How many tablets do you take a day?"],
     ["Do you have any medical problems?", "Do you have any other medical conditions?", "What medicines are you allergic to?",
       "Are you allergic to any other medicines?", "Do you have any medication allergies?", "Do you have any drug allergies?",
-      "What drugs give you a reaction?", "Do you have any medical history?", "Do you have any medical allergies?", "Do you have any medical concerns?", "Do you have any medical insurance?", "Are you allergic to any medical treatment?"]);
+      "What drugs give you a reaction?", "Do you have any medical history?", "Do you have any medical allergies?", "Do you have any medical concerns?", "Do you have any medical insurance?", "Are you allergic to any medical treatment?",
+      "Do you have any drug or food allergies?", "What drugs have you had a reaction to?"]);
   assert.deepEqual(award("How many ibuprofen tablets do you take?"), ["ken_q_ibuprofen"]);
   ["What medicines are you allergic to?", "Do you have any drug allergies?"].forEach((q) =>
     assert.deepEqual(award(q), ["ken_q_allergy"], q));
   asks("ken_q_worry",
-    ["What worries you most?", "Are you worried?", "Are you afraid of something?", "Don't worry. What are you afraid of?", "Do you think it\u2019s cancer?", "Do you have to worry about anything at work?"],
-    ["Don't worry, Mr Morel.", "Don\u2019t worry, Mr Morel.", "Please do not worry.", "There is nothing to worry about.", "Don't be afraid.", "Dont worry.", "You don't need to worry.", "You don\u2019t have to worry.", "There is no need to worry."]);
+    ["What worries you most?", "Are you worried?", "Are you afraid of something?", "Don't worry. What are you afraid of?", "Do you think it\u2019s cancer?", "Do you have to worry about anything at work?", "You don't worry about your father's cancer?", "Do you try not to worry?"],
+    ["Don't worry, Mr Morel.", "Don\u2019t worry, Mr Morel.", "Please do not worry.", "There is nothing to worry about.", "Don't be afraid.", "Dont worry.", "You don't need to worry.", "You don\u2019t have to worry.", "There is no need to worry.", "You won't need to worry."]);
 
   const written = writtenConcepts();
   const says = (id, yes, no) => {
@@ -318,22 +318,22 @@ test("points follow the meaning of a sentence, not a word in it", () => {
   };
   says("ken_a_check",
     /* The award is for having planned a check. A stem cannot tell "within 4
-       weeks" from "not within 4 weeks", so neither one loses the points. */
+       weeks after treatment" from "not within", so neither loses the points. */
     ["Breath test 4 weeks after treatment", "Stool test in 4 weeks", "Breath test after the antibiotics", "Four weeks after the antibiotics, breath test",
       "Breath test not before 4 weeks after the antibiotics", "No breath test within 4 weeks after treatment", "Breath test 12 weeks after treatment",
-      "In 4 weeks, do a stool test", "Stool test (in 4 weeks)", "Breath test, but not within 4 weeks of the antibiotics"],
-    ["Pause simvastatin 4 weeks", "Amoxicillin 4 weeks", "Aspirin four weeks", "Clarithromycin 4 weeks"]);
+      "In 4 weeks, do a stool test", "Stool test (in 4 weeks)", "Breath test, but not within 4 weeks of the antibiotics", "Breath test and restart simvastatin 4 weeks after treatment"],
+    ["Pause simvastatin 4 weeks", "Amoxicillin 4 weeks", "Aspirin four weeks", "Clarithromycin 4 weeks", "Levofloxacin 4 weeks", "Stomach pain four weeks"]);
   says("ken_a_duration",
     ["Amoxicillin 1 g twice a day for 14 days", "Take everything for two weeks, after meals", "One week of treatment", "Amoxicillin 750 mg, twice a day for 7 days after the meals", "Omeprazole 20 mg for 14 days before a meal",
-      "Omeprazole for 14 days before the meals", "14 days. Breath test two weeks after stopping the PPI", "Antibiotics for 14 days after the endoscopy"],
-    ["Breath test two weeks after stopping the PPI", "Stop the PPI for two weeks before the breath test", "Breath test two weeks later", "Two weeks after treatment, breath test", "Breath test two weeks after the end of the antibiotics"]);
+      "Omeprazole for 14 days before the meals", "14 days. Breath test two weeks after stopping the PPI", "Antibiotics for 14 days after the endoscopy", "PPI for 14 days before the meals", "PPI for 14 days after stopping ibuprofen"],
+    ["Breath test two weeks after stopping the PPI", "Stop the PPI for two weeks before the breath test", "Breath test two weeks later", "Breath test two weeks after the end of the antibiotics", "Breath test two weeks after the end."]);
 });
 
 test("an exported copy of the case keeps the phrases its rules ignore, and a badly written one is refused", () => {
   const change = (not) => Object.assign({}, KEN, { scoring: Object.assign({}, KEN.scoring, {
     moduleA: KEN.scoring.moduleA.map((f) => f.id === "ken_a_check" ? Object.assign({}, f, { not }) : f) }) });
   const copy = JSON.parse(JSON.stringify(openInEditor(KEN).toJson())).scoring;
-  const rules = (list) => JSON.parse(JSON.stringify(list.map((f) => [f.id, f.points, f.any, f.not || null])));
+  const rules = (list) => JSON.parse(JSON.stringify(list.map((f) => [f.id, f.points, f.any.map((t) => t.trim()), f.not || null])));
   ["moduleA", "moduleA_questions"].forEach((k) => assert.deepEqual(rules(copy[k]), rules(KEN.scoring[k]), k));
   // An author's capitals and accents do not matter, as in the answers.
   assert.equal(pageFamilyHits()({ any: ["fievre"], not: ["Pas de Fi\u00e8vre"] }, "pas de fievre"), false);

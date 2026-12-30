@@ -1509,6 +1509,7 @@ scoreTotal = function (roomData) { return _libScoreTotal(roomData, MANUAL_CAP); 
 // normalizeForScore is in lib.js (covered by tests/)
 function familyHits(family, text) {
   // `not`: phrases this rule does not see ("7 days after stopping" is not a treatment of 7 days)
+  text = " " + text;   // a stem that starts with a space can be the first word
   if (Array.isArray(family.not)) text = family.not.reduce((s, p) => s.split(normalizeForScore(p)).join("|"), text);
   if (family.any) return family.any.some(stem => text.indexOf(stem) >= 0);
   // "cohorts": the answers name two or more partner universities - works for any
