@@ -255,14 +255,18 @@
     Object.assign({ id: id, points: points, label: en(label), any: stems }, not ? { not: not } : {});
   const each = (words, write) => [].concat(...words.map(write));
 
-  const NOT_MEDICINES = each(["problem", "condition", "histor", "issue", "disease", "antecedent", "background"], (w) => ["medical " + w])
-    .concat(each(["medicine", "medication", "medicament", "drug", "tablet", "pill"], (m) =>
-      ["allergic to any other " + m, "allergic to other " + m, m + " are you allergic", m + "s are you allergic", m + "s you are allergic", m + " allerg"]));
+  // "medicin": also "medicine", and the French spelling of it
+  const MEDICINES = ["medicin", "medication", "medicament", "drug", "tablet", "pill"];
+  const ABOUT_ALLERGY = each(MEDICINES.concat("medicine"), (m) =>
+    ["allergic to any other " + m, "allergic to other " + m, m + " are you allergic", m + "s are you allergic", m + "s you are allergic", m + " allerg", m + "s give you a reaction"]);
+  // a medicine taken for 4 weeks, not a check "in 4 weeks": their names end in -in
+  const FOR_WEEKS = each(["statin", "cillin", "mycin", "aspirin"], (d) => [d + " 4 weeks", d + " four weeks"]);
   const ABOUT_THE_TEST = each(["7 days", "14 days", "seven days", "fourteen days", "one week", "two weeks"], (d) =>
-    [" after stopping", " after the ppi", " after the antibiotic", " after the treatment", " after treatment", " after the end",
+    [" after stopping", " after the ppi", " after the antibiotic", " after the treatment", " after treatment", " after the end of",
       " before the test", " before the breath", " before the stool", " before a test", " before a breath", " later"].map((w) => d + w));
-  const REASSURANCE = ["don't worry", "dont worry", "do not worry", "not to worry", "need to worry", "have to worry", "no reason to worry", "nothing to worry",
-    "don't be worried", "do not be worried", "don't be afraid", "do not be afraid", "don't be scared", "do not be scared"];
+  const REASSURANCE = ["don't worry", "dont worry", "do not worry", "not to worry", "no need to worry", "no reason to worry", "nothing to worry",
+    "don't be worried", "do not be worried", "don't be afraid", "do not be afraid", "don't be scared", "do not be scared"]
+    .concat(each(["don't ", "dont ", "do not "], (n) => [n + "need to worry", n + "have to worry"]));
 
   const SCORING = {
     moduleA: [
@@ -271,14 +275,13 @@
       fam("ken_a_duration", 6, "Wrote the number of days", ["7 days", "14 days", "seven days", "fourteen days", "one week", "two weeks", "for 7 d", "for 14 d"], ABOUT_THE_TEST),
       fam("ken_a_statin", 10, "Thought about his cholesterol tablet", ["statin", "cholesterol"]),
       fam("ken_a_ibuprofen", 6, "Dealt with the ibuprofen", ["ibuprofen", "nsaid"]),
-      fam("ken_a_check", 6, "Planned to check that it worked", ["4 weeks after", "four weeks after", "4 weeks later", "four weeks later", " in 4 weeks", " in four weeks", "after 4 weeks", "after four weeks", "weeks after the antibiotic", "weeks after treatment", "test again", "check that it worked", "control test", "breath test after", "retest", "eradication test"])
+      fam("ken_a_check", 6, "Planned to check that it worked", ["4 weeks after", "four weeks after", "4 weeks later", "four weeks later", "in 4 weeks", "in four weeks", "after 4 weeks", "after four weeks", "weeks after the antibiotic", "weeks after treatment", "test again", "check that it worked", "control test", "breath test after", "retest", "eradication test"], FOR_WEEKS)
     ],
     moduleA_questions: [
       fam("ken_q_pain", 3, "Asked about the pain itself", ["where is the pain", "where does it hurt", "describe the pain", "when did it start", "when did the pain", "after you eat", "after eating", "after meals", "how long have you", "kind of pain"]),
       fam("ken_q_danger", 6, "Looked for danger signs", ["lost weight", "lose weight", "losing weight", "weight loss", "vomit", "swallow", "black stool", "blood in"]),
       fam("ken_q_ibuprofen", 4, "Asked about painkillers", ["ibuprofen", "painkiller", "pain killer", "headache", "anti-inflammatory", "nsaid", "aspirin"]),
-      fam("ken_q_medicines", 8, "Asked what other medicines he takes", each(["drug", "tablet", "pill", "medicament"], (m) =>
-        [m + " do you take", m + "s do you take", m + "s are you taking", m + "s are you on", m + "s are you currently"]).concat(["other medicine", "other medication", "other medicament", "other drug", "other tablet", "other pill", "take any medic", "taking any medic", "on any medic", "have any medic", "use any medic", "what medicine", "which medicine", "what medication", "which medication", "current medication", "take every day", "regular medicine", "regular medication", "usual medicine", "usual medication", "daily medication", "daily medicine", "on medication", "take medication", "taking medication", "your medication", "your medicine", "take any tablet", "taking any tablet", "take any pill", "taking any pill", "take any drug", "taking any drug", "on any drug"]), NOT_MEDICINES),
+      fam("ken_q_medicines", 8, "Asked what other medicines he takes", each(MEDICINES, (m) => ["other " + m, "what " + m, "which " + m, "kind of " + m, "take any " + m, "taking any " + m, "on any " + m, "have any " + m, "use any " + m]).concat(["have any medical treatment", "taking any medical treatment", "on any medical treatment", "current medication", "take every day", "regular medicine", "regular medication", "usual medicine", "usual medication", "daily medication", "daily medicine", "on medication", "take medication", "taking medication", "your medication", "your medicine"]), ABOUT_ALLERGY),
       fam("ken_q_allergy", 6, "Asked about allergies", ["allerg", "reaction to a", "bad reaction"]),
       fam("ken_q_antibiotics", 4, "Asked about earlier antibiotics", ["antibiotic"]),
       fam("ken_q_family", 5, "Asked about his family", ["your family", "in the family", "your father", "your mother", "your sister", "relatives", "family history"]),
