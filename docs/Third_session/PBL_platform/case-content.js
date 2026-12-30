@@ -419,8 +419,6 @@ var CASE = {
  *
  *   { id, points, label,
  *     any:     [stems]    -> hits if the answers contain ANY one stem
- *     not:     [phrases]  -> optional: phrases taken out before the stems are
- *                            looked for ("don't worry" for a "worry" stem)
  *     cohorts: true       -> hits if the answers name TWO OR MORE partner
  *                            universities (built from platform-config.js, so it
  *                            works for any partnership, not only France/Japan) }

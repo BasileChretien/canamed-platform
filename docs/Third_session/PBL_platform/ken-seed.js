@@ -250,48 +250,29 @@
 
   /* ── Scoring (formative) ──────────────────────────────────────────────── */
 
-  /* `not`: phrases a rule does not see, taken out before the stems are looked for. */
-  const fam = (id, points, label, stems, not) =>
-    Object.assign({ id: id, points: points, label: en(label), any: stems }, not ? { not: not } : {});
-  const each = (words, write) => [].concat(...words.map(write));
-
-  /* The lists in SCORING are broad on purpose. A correction is a phrase added
-     to a list (`concat`) or a phrase a rule does not see (`not`). Keep each one
-     narrow: a wide one silently breaks sentences that already score well. */
-  const PILLS = ["medicament", "drug", "tablet", "pill"];
-  const TAKES = each(PILLS, (m) => [" do you take", "s do you take", "s you take", "s are you taking", "s are you on", "s are you currently", "s have you been taking", "s did your doctor"].map((w) => m + w));
-  const NOT_MEDICINES = each(["problem", "condition", "histor", "issue", "disease", "allerg", "concern", "insurance"], (w) => ["medical " + w])
-    .concat(each(["medicine", "medication"], (m) => [m + " are you allergic", m + "s are you allergic", m + " allerg"]),
-      each(["medicine", "medication", "drug", "tablet", "pill"], (m) => ["allergic to any other " + m, "allergic to other " + m]),
-      each(["ibuprofen", "headache", "painkiller", "pain"], (p) => [p + " tablet", p + " pill"]));
-  const ABOUT_THE_TEST = each(["7 days", "14 days", "seven days", "fourteen days", "one week", "two weeks"], (d) =>
-    ["test " + d + " after", "test " + d + " later", d + " after stopping the ppi", d + " after stopping ppi",
-      "stop the ppi " + d + " before", "stop the ppi for " + d + " before", "stop ppi " + d + " before", "stop ppi for " + d + " before"]);
-  const REASSURANCE = each(["don't worry", "dont worry", "do not worry"], (p) => [p + ",", p + ".", p + "!", p + " mr", p + " ken"])
-    .concat(each(["don't ", "dont ", "do not ", "won't "], (n) => [n + "need to worry", n + "have to worry"]),
-      ["no need to worry", "no reason to worry", "nothing to worry about", "don't be worried", "do not be worried", "don't be afraid", "do not be afraid", "don't be scared", "do not be scared"]);
+  const fam = (id, points, label, stems) => ({ id: id, points: points, label: en(label), any: stems });
 
   const SCORING = {
     moduleA: [
       fam("ken_a_infection", 8, "Named the infection", ["pylori", "helicobacter"]),
       fam("ken_a_father", 5, "Took his father's cancer into account", ["father", "family history", "family risk"]),
-      fam("ken_a_duration", 6, "Wrote the number of days", ["7 days", "14 days", "seven days", "fourteen days", "one week", "two weeks", "for 7 d", "for 14 d"], ABOUT_THE_TEST),
+      fam("ken_a_duration", 6, "Wrote the number of days", ["7 days", "14 days", "seven days", "fourteen days", "one week", "two weeks", "for 7 d", "for 14 d"]),
       fam("ken_a_statin", 10, "Thought about his cholesterol tablet", ["statin", "cholesterol"]),
       fam("ken_a_ibuprofen", 6, "Dealt with the ibuprofen", ["ibuprofen", "nsaid"]),
-      fam("ken_a_check", 6, "Planned to check that it worked", ["4 weeks after", "four weeks after", "4 weeks later", "four weeks later", " in 4 weeks", " in four weeks", "after 4 weeks", "after four weeks", "weeks after the antibiotic", "weeks after treatment", "test again", "check that it worked", "control test", "breath test after", "retest", "eradication test"].concat(["(in 4 weeks", "(in four weeks", "not within 4 weeks", "not within four weeks"]))
+      fam("ken_a_check", 6, "Planned to check that it worked", ["4 weeks after", "four weeks after", "4 weeks later", "four weeks later", " in 4 weeks", " in four weeks", "after 4 weeks", "after four weeks", "weeks after the antibiotic", "weeks after treatment", "test again", "check that it worked", "control test", "breath test after", "retest", "eradication test"])
     ],
     moduleA_questions: [
       fam("ken_q_pain", 3, "Asked about the pain itself", ["where is the pain", "where does it hurt", "describe the pain", "when did it start", "when did the pain", "after you eat", "after eating", "after meals", "how long have you", "kind of pain"]),
       fam("ken_q_danger", 6, "Looked for danger signs", ["lost weight", "lose weight", "losing weight", "weight loss", "vomit", "swallow", "black stool", "blood in"]),
       fam("ken_q_ibuprofen", 4, "Asked about painkillers", ["ibuprofen", "painkiller", "pain killer", "headache", "anti-inflammatory", "nsaid", "aspirin"]),
-      fam("ken_q_medicines", 8, "Asked what other medicines he takes", ["other medicine", "other medication", "other drug", "other tablet", "other pill", "take any medic", "taking any medic", "on any medic", "have any medic", "use any medic", "what medicine", "which medicine", "what medication", "which medication", "current medication", "take every day", "regular medicine", "regular medication", "usual medicine", "usual medication", "daily medication", "daily medicine", "on medication", "take medication", "taking medication", "your medication", "your medicine", "take any tablet", "taking any tablet", "take any pill", "taking any pill", "take any drug", "taking any drug", "on any drug"].concat(["other medicament"], TAKES), NOT_MEDICINES),
+      fam("ken_q_medicines", 8, "Asked what other medicines he takes", ["other medicine", "other medication", "other drug", "other tablet", "other pill", "take any medic", "taking any medic", "on any medic", "have any medic", "use any medic", "what medicine", "which medicine", "what medication", "which medication", "current medication", "take every day", "regular medicine", "regular medication", "usual medicine", "usual medication", "daily medication", "daily medicine", "on medication", "take medication", "taking medication", "your medication", "your medicine", "take any tablet", "taking any tablet", "take any pill", "taking any pill", "take any drug", "taking any drug", "on any drug"]),
       fam("ken_q_allergy", 6, "Asked about allergies", ["allerg", "reaction to a", "bad reaction"]),
       fam("ken_q_antibiotics", 4, "Asked about earlier antibiotics", ["antibiotic"]),
       fam("ken_q_family", 5, "Asked about his family", ["your family", "in the family", "your father", "your mother", "your sister", "relatives", "family history"]),
       fam("ken_q_alcohol", 4, "Asked about alcohol", ["alcohol", "drink wine", "drink beer", "do you drink"]),
       fam("ken_q_weight", 4, "Asked how much he weighs", ["how much do you weigh", "your weight", "you weigh", "how heavy"]),
       fam("ken_q_travel", 4, "Asked where he will be during the treatment", ["travel", "where will you be", "next month", "in nagoya", "in caen", "go back to", "where do you live"]),
-      fam("ken_q_worry", 4, "Asked what worries him", ["worries you", "worried", "worry", "afraid", "scared", "how do you feel about", "do you think you have", "do you think it's cancer", "do you think it is cancer"], REASSURANCE)
+      fam("ken_q_worry", 4, "Asked what worries him", ["worries you", "worried", "worry", "afraid", "scared", "how do you feel about", "do you think you have", "do you think it's cancer", "do you think it is cancer"])
     ],
     /* None. Ken is afraid of cancer and is meant to be asked about it, and a
        stem cannot tell "are you worried you have cancer?" from an announcement. */

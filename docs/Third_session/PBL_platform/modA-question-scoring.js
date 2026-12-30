@@ -32,11 +32,6 @@ if (typeof window === "undefined") { var window = globalThis; }
   function _hits(family, lowered) {
     var stems = family && family.any;
     if (!stems || !stems.length) return false;
-    // `not`: phrases this family does not see ("don't worry" asks nothing).
-    // Mirror of familyHits in script.js.
-    (Array.isArray(family.not) ? family.not : []).forEach(function (p) {
-      lowered = lowered.split(_norm(p)).join("|");
-    });
     for (var i = 0; i < stems.length; i++) {
       var stem = _norm(stems[i]);
       if (stem && lowered.indexOf(stem) >= 0) return true;

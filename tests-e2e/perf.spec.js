@@ -1034,8 +1034,8 @@ const TTI_LIMIT_MS = onCI ? 6000 : 3000;
 //     159.02 KB, over the cap; sixteen texts nothing shows went (first
 //     impressions, the phase stepper's names and times, the first roleplay's
 //     setup): 158.41 KB. MARGIN ~0.59 KB.
-//   2026-12-30: CAP UNCHANGED (159). Scoring rules can name phrases to ignore
-//     (shell v228): 158.41 -> 158.46 KB. MARGIN ~0.54 KB.
+//   2026-12-30: CAP UNCHANGED (159). Screening awards follow the case's own list
+//     (shell v228): 158.41 KB, as before. MARGIN ~0.59 KB.
 const FIRST_PARTY_BYTES_LIMIT_KB = 159;
 
 test.describe("Perf budget — splash", () => {
