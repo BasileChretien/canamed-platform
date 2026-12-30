@@ -2440,8 +2440,10 @@ function refreshActiveSlotState() {
   /* S2b-2 — and the WRITE refs follow the same slot, so an item revealed while
      looking at section 3 lands in section 3's node, not section 1's. */
   if (typeof pointSectionRefs === "function") pointSectionRefs();
-  /* S3c — and so does the CONTENT. */
+  /* S3c — and so does the CONTENT. The score waits for it (checkScoreEvents). */
+  const before = _appliedSectionId;
   applySectionContent(slot);
+  if (_appliedSectionId !== before) checkScoreEvents();
   // Per-slot chat: the panel is mounted once per room; tell it the slot on screen.
   window.CANAMED_ACTIVE_SLOT = activeSlot;
   window.CANAMED_FIRST_PBL_SLOT = _legacySlotFor("pbl");
@@ -7748,6 +7750,11 @@ function renderCase() {
 function scoreTx(ref, fn) { return ref.transaction(fn, undefined, false); }
 function checkScoreEvents() {
   if (isRoomAdmin || !refScore) return;
+  /* On a reload the room's record arrives before the picked section does: until
+     then the page still holds the default case, whose items, penalties and
+     keywords would be scored against another case's room. */
+  const first = sectionSlots()[0];
+  if (first && first.sectionId && !_appliedSectionId) return;
   const earned = roomScore.auto || {};
   const want = {};                       // eventId -> points
   const setWant = ev => {
@@ -7761,12 +7768,13 @@ function checkScoreEvents() {
   if (hasGroup("history")) setWant("firstAsk");
   if (hasGroup("exam")) setWant("firstExam");
   if (hasGroup("labs")) setWant("firstTest");
-  // a case that lists no screening steps has none to reward
-  if (SYNTH_PREREQS.length) {
-    if (revealed["history:1"]) setWant("redflag1");
-    if (revealed["history:2"]) setWant("redflag2");
-    if (revealed["exam:3"]) setWant("redflag3");
-  }
+  /* Only a step the case lists is a screening step. The last two awards name
+     the back-pain case's own ("cauda equina", "the legs"). */
+  const lists = id => SYNTH_PREREQS.indexOf(id) !== -1;
+  const backPain = lists("history:1") && lists("history:2") && lists("exam:3");
+  if (lists("history:1") && revealed["history:1"]) setWant("redflag1");
+  if (backPain && revealed["history:2"]) setWant("redflag2");
+  if (backPain && revealed["exam:3"]) setWant("redflag3");
 
   /* A case can say that one of these four is not imaging (`imaging: false`). */
   const scans = ["labs:1", "labs:2", "labs:3", "labs:4"].filter(id =>

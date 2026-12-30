@@ -415,7 +415,8 @@
       anyRow.appendChild(anyIn);
       anyRow.appendChild(el("p", { class: "field-hint",
         text: "Stems are matched against the team's typed English answer (accent-stripped, " +
-              "case-insensitive, word-prefix). Leave blank if this row uses cohorts instead." }));
+              "case-insensitive, word-prefix). Leave blank if this row uses cohorts instead. " +
+              "Put a stem in \"double quotes\" to keep a space at its start or end." }));
       shell.appendChild(anyRow);
 
       // unlocks — optional reveal-id opened when this family is earned
@@ -1496,10 +1497,19 @@
     return String(str).split(",").map(function (s) { return s.trim(); })
       .filter(function (s) { return s.length > 0; });
   }
+  /* A stem in "double quotes" keeps the spaces at its ends (and its commas):
+     " in 4 weeks" must not become "in 4 weeks", which "within 4 weeks" holds. */
   function parseStems(str) {
-    if (!str) return [];
-    return String(str).split(",").map(function (s) { return s.trim(); })
-      .filter(function (s) { return s.length > 0; });
+    return (String(str || "").match(/\s*"[^"]*"\s*(?=,|$)|[^,]+/g) || []).map(function (s) {
+      var q = /^\s*"([^"]*)"\s*$/.exec(s);
+      return q ? q[1] : s.trim();
+    }).filter(function (s) { return s.trim().length > 0; });
+  }
+  function stemsToText(list) {
+    return list.map(function (s) {
+      s = String(s);
+      return s !== s.trim() || s.indexOf(",") !== -1 ? '"' + s + '"' : s;
+    }).join(", ");
   }
 
   /* Passthrough bag — round-trip fidelity for fields the standard editor does
@@ -2248,6 +2258,8 @@
           var m = /^(history|exam|labs):(\d+)$/.exec(String(id));
           if (!m || Number(m[2]) >= groupLen[m[1]])
             errs.push("decisions[" + i + "] unlockWhen.revealedAny names '" + id + "', which is not an item of this case.");
+          else if (String(id) === json.synthId)
+            errs.push("decisions[" + i + "] unlockWhen.revealedAny names '" + id + "', the answer key, which students never open.");
         });
       }
     });
@@ -2354,7 +2366,8 @@
         var li = el("li", { text: (o.text && o.text.en) || "(no text)" });
         if (o.correct) {
           li.appendChild(document.createTextNode("  "));
-          li.appendChild(el("span", { class: "preview-correct", text: "✓ safest" }));
+          li.appendChild(el("span", { class: "preview-correct",
+            text: d.options.filter(function (x) { return x.correct; }).length > 1 ? "✓ recommended" : "✓ safest" }));
         }
         ul.appendChild(li);
       });
@@ -2510,7 +2523,7 @@
     return {
       id: r.id || "", points: r.points || 0,
       label: asTrio(r.label),
-      any: Array.isArray(r.any) ? r.any.join(", ") : "",
+      any: Array.isArray(r.any) ? stemsToText(r.any) : "",
       cohorts: !!r.cohorts,
       unlocks: (typeof r.unlocks === "string") ? r.unlocks : "",
       _extra: extraKeys(r, ["id", "points", "label", "any", "cohorts", "unlocks"])

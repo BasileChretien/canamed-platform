@@ -292,3 +292,38 @@ test("the cloud picker offers Clone as well as Load, and only Clone re-ids", () 
   assert.match(CLOUD, /asClone[\s\S]{0,200}cloneJson\(/,
     "clone mode must re-id via the author's cloneJson");
 });
+
+/* ── a copy of a shipped case keeps what the form shows ───────────────────── */
+
+const roundTrip = (stems) => {
+  const api = loadAuthor();
+  const s = api.skeleton();
+  s.scoring.moduleA[0].any = stems;
+  install(api, s);
+  return api.toJson().scoring.moduleA[0].any;
+};
+
+test("a copy keeps the spaces and commas inside a keyword", () => {
+  // " in 4 weeks" without its space is found in "within 4 weeks".
+  assert.deepEqual(roundTrip([" in 4 weeks", "after 4 weeks", "yes, twice", "night "]),
+    [" in 4 weeks", "after 4 weeks", "yes, twice", "night "]);
+});
+
+test("keywords typed the usual way are read as before", () => {
+  const api = loadAuthor();
+  const s = api.skeleton();
+  install(api, s);
+  const read = (typed) => { api.getState().scoringA[0].any = typed; return api.toJson().scoring.moduleA[0].any; };
+  assert.deepEqual(read("activ, exercise ,walk,, "), ["activ", "exercise", "walk"]);
+  assert.deepEqual(read('5" tall, walk'), ['5" tall', "walk"], "a lone quote is a character");
+  assert.deepEqual(read('"", " "'), []);
+  assert.deepEqual(read(""), []);
+});
+
+test("a vote cannot wait for the answer key, which students never open", () => {
+  const api = loadAuthor();
+  const s = api.skeleton();
+  s.decisions[0].unlockWhen = { revealedAny: [s.synthId] };
+  install(api, s);
+  assert.ok(api.validate(api.toJson()).some((e) => /revealedAny names 'labs:0', the answer key/.test(e)));
+});
