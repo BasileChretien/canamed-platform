@@ -24,7 +24,7 @@ async function tap(locator) {
   await locator.click();
 }
 
-async function createSession(page) {
+async function createSession(page, picks = ["ken-pbl", "chronic-pain-pbl"]) {
   await page.goto("/");
   await page.locator("#splash-go-create").click();
   await page.evaluate(() => window.CanamedLoader.ensureCaseContent());
@@ -36,7 +36,7 @@ async function createSession(page) {
     .evaluateAll((els) => els.map((e) => e.value).filter((v) => v.startsWith("ken")));
   expect(offered).toEqual(["ken-pbl"]);
   await page.evaluate(() => { splashSectionPick.length = 0; renderSectionPick(); });
-  for (const id of ["ken-pbl", "chronic-pain-pbl"]) {
+  for (const id of picks) {
     await page.selectOption("#splash-section-add", id);
     await page.locator("#splash-section-add-btn").click();
   }
@@ -265,6 +265,34 @@ test.describe("Ken's stomach pain — one case, four countries", () => {
     await student.waitForTimeout(1500);
     expect(await student.evaluate(() => Object.keys(roomScore.penalties || {}))).toEqual([]);
     expect(await student.evaluate(() => Object.keys(roomScore.auto || {}).filter((k) => /^redflag/.test(k)))).toEqual([]);
+  });
+
+  test("a reload during the next roleplay does not score Ken's answers as the back-pain case's", async ({ page, context }) => {
+    test.setTimeout(180_000);
+    const code = await createSession(page, ["ken-pbl", "chronic-pain-roleplay"]);
+    const student = await joinAsStudent(context, code);
+    await expect(page.locator("#prestart-count")).not.toHaveText("0", { timeout: 10_000 });
+    await page.locator("#start-session-btn").click();
+    await expect(student.locator("#app")).toBeVisible({ timeout: 15_000 });
+    const total = (await student.evaluate(() => window.stageFlow())).length;
+    await advanceFrom(page, 0, total);
+    await expect(student.locator("#modA-vignette-text")).toContainText("Ken Morel", { timeout: 10_000 });
+    // "ibuprofen" is a keyword of the back-pain case's "no strong opioids" idea.
+    await student.evaluate(() => refAnswers.moduleA.push({ name: myName, cid: clientId, text: "Stop the ibuprofen", at: Date.now() }));
+    await student.waitForFunction(() => Object.values(answers.moduleA).some((a) => /ibuprofen/.test(a.text)));
+    await advanceFrom(page, 1, total);
+    const onRoleplay = () => student.waitForFunction(() => activeSlot === 2 && /^2:/.test(_appliedSectionId || "") &&
+      Object.values(answers.moduleA).some((a) => /ibuprofen/.test(a.text)), null, { timeout: 30_000 });
+    await onRoleplay();
+    const ideas = () => student.evaluate(() => Object.keys(roomScore.auto || {}).filter((k) => /^conceptA_/.test(k)).sort());
+    const before = await ideas();
+    expect(before).not.toContain("conceptA_noopioid");
+
+    await student.reload();
+    await onRoleplay();
+    await student.evaluate(() => checkScoreEvents());
+    await student.waitForTimeout(1500);
+    expect(await ideas()).toEqual(before);
   });
 
   test.describe("without section-content.js", () => {

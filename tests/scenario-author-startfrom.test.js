@@ -305,6 +305,7 @@ const roundTrip = (stems) => {
 
 test("a copy keeps the spaces and commas inside a keyword", () => {
   // " in 4 weeks" without its space is found in "within 4 weeks".
+  assert.deepEqual(roundTrip(['"allergic"', '5", tall', '"']), ['"allergic"', '5", tall', '"'], "a quote inside a keyword");
   assert.deepEqual(roundTrip([" in 4 weeks", "after 4 weeks", "yes, twice", "night "]),
     [" in 4 weeks", "after 4 weeks", "yes, twice", "night "]);
 });

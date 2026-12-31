@@ -1498,17 +1498,18 @@
       .filter(function (s) { return s.length > 0; });
   }
   /* A stem in "double quotes" keeps the spaces at its ends (and its commas):
-     " in 4 weeks" must not become "in 4 weeks", which "within 4 weeks" holds. */
+     " in 4 weeks" must not become "in 4 weeks", which "within 4 weeks" holds.
+     A quote inside one is written twice. */
   function parseStems(str) {
-    return (String(str || "").match(/\s*"[^"]*"\s*(?=,|$)|[^,]+/g) || []).map(function (s) {
-      var q = /^\s*"([^"]*)"\s*$/.exec(s);
-      return q ? q[1] : s.trim();
+    return (String(str || "").match(/\s*"(?:[^"]|"")*"\s*(?=,|$)|[^,]+/g) || []).map(function (s) {
+      var q = /^\s*"((?:[^"]|"")*)"\s*$/.exec(s);
+      return q ? q[1].replace(/""/g, '"') : s.trim();
     }).filter(function (s) { return s.trim().length > 0; });
   }
   function stemsToText(list) {
     return list.map(function (s) {
       s = String(s);
-      return s !== s.trim() || s.indexOf(",") !== -1 ? '"' + s + '"' : s;
+      return s !== s.trim() || /[",]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
     }).join(", ");
   }
 

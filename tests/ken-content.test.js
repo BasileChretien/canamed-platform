@@ -300,7 +300,7 @@ const scored = (o) => {
     const got = [];
     const env = Object.assign({
       isRoomAdmin: false, roomScore: { auto: {} }, refScore: { child: () => ({ child: (ev) => ev }) },
-      sectionSlots: () => [], _appliedSectionId: null,
+      sectionSlots: () => [], _appliedSectionId: null, _sectionScoring: {},
       scoreEventMeta: () => ({ points: 1 }), ITEM_IDS: [], revealed: {}, triage: {}, TRIAGE_ON: false,
       CASE: KEN.case, SYNTH_PREREQS: KEN.synthPrereqs, phaseGateOpen: () => true, answers: {},
       SCORE_MICRO_BULLETS: { A: [], B: [] }, COHORT_IDS: [], normalizeForScore: String, familyHits: () => false,
@@ -363,6 +363,18 @@ test("the score is checked again when the picked section arrives", () => {
     "_legacySlotFor = () => 1, checkScoreEvents = () => { n++; }, applySectionContent = () => { _appliedSectionId = '1:s'; };" +
     fnSource(src, "refreshActiveSlotState") + "refreshActiveSlotState(); refreshActiveSlotState(); return n;")({ dispatchEvent() {} }, Object);
   assert.equal(calls, 1);
+});
+
+/* Ken, then a roleplay: a reload during the roleplay puts in the roleplay only,
+   and the page still holds the back-pain case's keywords. */
+test("answers are scored only against keywords that a picked section put in", () => {
+  const room = (o) => scored(Object.assign({
+    sectionSlots: () => [{ position: 1, type: "pbl", sectionId: "ken-pbl" }, { position: 2, type: "roleplay", sectionId: "r" }],
+    _appliedSectionId: "2:r", SCORING: { moduleA: [{ id: "noopioid" }], moduleB: [{ id: "spikes" }] }, familyHits: () => true
+  }, o)).filter((e) => /^concept/.test(e));
+  assert.deepEqual(room({ _sectionScoring: { B: true } }), ["conceptB_spikes"]);
+  assert.deepEqual(room({ _sectionScoring: { A: true, B: true } }), ["conceptA_noopioid", "conceptB_spikes"], "both were put in");
+  assert.deepEqual(room({ sectionSlots: () => [] }), ["conceptA_noopioid", "conceptB_spikes"], "a session with no picked section");
 });
 
 /* A session built by picking sections starts on the default (back-pain) case
