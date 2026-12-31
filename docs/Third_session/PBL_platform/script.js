@@ -1866,6 +1866,18 @@ function toast(msg, sub, kind, lang, ms) {
   // longer dwell for the two-line formative toast - second-language readers
   toastTimer = setTimeout(() => t.classList.remove("show"), ms || (sub ? 8000 : 3600));
 }
+/* A result this student has just opened keeps the toast for its 8 seconds.
+   Points and the news of a vote wait for that, then follow one another. */
+let toastBusyUntil = 0;
+function toastInTurn(show, waited) {
+  const room = myRoom, wait = toastBusyUntil - performance.now();
+  if (wait > 0) {
+    setTimeout(() => { if (myRoom === room) toastInTurn(show, true); }, wait);
+    return;
+  }
+  show();
+  if (waited) toastBusyUntil = performance.now() + 4000;
+}
 function sharedAvailable() {
   return !!(window.CANAMED_FIREBASE && typeof firebase !== "undefined" &&
             firebase.initializeApp);
@@ -5321,6 +5333,7 @@ function enterRoom(roomName, asAdmin) {
   answers = { moduleA: {}, moduleB: {}, moduleBranched: {} }; callForHelp = null;
   roomScore = {}; teamName = ""; celebratedEvents = {}; penalisedEvents = {};
   roomVotes = {}; committedDecisions = {}; firstVoteFire = true;
+  lastGates.clear();
   firstScoreFire = true; wrapCelebrated = false;
   modBPhase = 0;
   // reset in-platform test runtime — a re-join is a fresh attempt UI-side
@@ -5480,6 +5493,9 @@ function bindSectionRefs(base) {
       // (red-flag screen: history:1 + history:2 + exam:3). Re-render
       // the hypotheses block so its visible lock state stays in sync.
       if (typeof renderHypotheses === "function") renderHypotheses();
+      // A vote can wait for a result (decisionUnlocked): open it now, not at the
+      // next event in the room. LOCAL mode redraws everything, so it hid this.
+      renderDecisions();
     });
     R.hypotheses.on("value", snap => {
       slotState(slot).hypotheses = snap.val() || {};
@@ -5749,7 +5765,7 @@ function startRoom() {
     });
     firstScoreFire = false;
     if (fresh.length) celebrateEvents(fresh);
-    if (freshPen.length) penaltyToast(freshPen);
+    if (freshPen.length) toastInTurn(() => penaltyToast(freshPen));
   });
 
   // team decisions: the Kahoot-style votes. A fresh "committed" node means the
@@ -7394,6 +7410,7 @@ function reveal(id) {
     const q = (typeof tc === "function") ? tc(item.q, lang) : item.q;
     const a = (typeof tc === "function") ? tc(item.a, lang) : item.a;
     toast("✓ " + q, a);
+    toastBusyUntil = performance.now() + 8000;
   }
 
   const entry = { by: myName, at: serverNow() };
@@ -7979,10 +7996,10 @@ function celebrateEvents(evs) {
   }
   if (metas.length === 1) {
     const m = metas[0];
-    toast("+" + m.points + " — " + m.title, m.why || m.did || "");
+    toastInTurn(() => toast("+" + m.points + " — " + m.title, m.why || m.did || ""));
   } else {
-    toast("+" + pts + " — " + metas.length + " goals reached!",
-      metas.map(m => m.title).join("  ·  "));
+    toastInTurn(() => toast("+" + pts + " — " + metas.length + " goals reached!",
+      metas.map(m => m.title).join("  ·  ")));
   }
 }
 
@@ -8366,9 +8383,10 @@ function decisionUnlockHint(unmet) {
   return parts.join(" · ");
 }
 
-/* Track which Module A decisions were previously unlocked so we can
- * fire a coach-card "🗳️ A new decision opened" nudge on transitions. */
-let lastUnlockedDecisionIds = new Set();
+/* The decisions drawn last: id -> open or not. One that was shut and opens is
+ * announced ("🗳️ A new decision opened"); one that was not there (a new section)
+ * only brings its panel up. */
+let lastGates = new Map();
 
 
 /* ── Live-vote a11y (2026-06-01) ───────────────────────────────────────────
@@ -8444,11 +8462,11 @@ function renderDecisions() {
   const _ratState = _captureRationaleInputs();
   // M4c: keyed per rendered module (A, B, and — in a composed session — branched).
   const srLines = {};
-  // Combined across modules: which decisions are unlocked right now. Chained
+  // Combined across modules: which decisions have just opened. Chained
   // branches live in Module B (a committed decision unlocks a follow-up), so
   // the unlock-transition nudge must span both modules — a single tracker
   // keeps A and B from clobbering each other's "newly opened" state.
-  const allUnlockedNow = new Set();
+  const justOpened = [], gates = new Map();
   /* M4c: render every module that has a decisions container, not a hardcoded
      ["A","B"]. MODULE_REGISTRY is the source of truth, so a composed branched
      module renders into #decisions-branched on its own stage with no new engine.
@@ -8493,8 +8511,11 @@ function renderDecisions() {
       // are always unlocked (back-compat), so only opted-in decisions gate —
       // including Module B chained branches (unlockWhen.afterDecision).
       const gate = decisionUnlocked(d);
+      const was = lastGates.get(d.id);
+      // Until the room's votes are loaded, "shut" may only mean "not known yet".
+      gates.set(d.id, gate.unlocked || (firstVoteFire ? null : false));
       if (gate.unlocked) {
-        allUnlockedNow.add(d.id);
+        if (!was && lastGates.size) justOpened.push({ d, told: was === false });
         box.appendChild(buildDecision(d, srLines[mod]));
       } else if (d.hideWhenLocked) {
         // Chained-branch follow-ups stay invisible until they open, so the
@@ -8524,20 +8545,13 @@ function renderDecisions() {
   _restoreDecisionFocus(_focusKey);
   // Coach nudge on unlock transitions (locked → unlocked), across both modules.
   // Surfaces a one-liner via toast() so the team sees a new decision opened
-  // without auto-stealing focus. Skipped on the initial paint (empty tracker).
-  allUnlockedNow.forEach(id => {
-    if (lastUnlockedDecisionIds.has(id) || lastUnlockedDecisionIds.size === 0) return;
-    const d = (typeof DECISIONS !== "undefined" ? DECISIONS : []).find(x => x.id === id);
-    if (!d) return;
-    const lang = _curLang();
-    if (typeof toast === "function") {
-      toast((typeof window.t === "function" ?
-            (window.t("modA.decision.unlocked") !== "modA.decision.unlocked"
-              ? window.t("modA.decision.unlocked")
-              : "A new team decision just opened")
-            : "A new team decision just opened"),
-            tc(d.prompt, lang));
-    }
+  // without auto-stealing focus. Skipped on the initial paint.
+  justOpened.forEach(({ d, told }) => {
+    const stage = roomStage;
+    if (told) toastInTurn(() => {
+      if (roomStage !== stage || (roomVotes[d.id] || {}).committed) return;
+      toast(window.t("modA.decision.unlocked"), tc(d.prompt, _curLang()));
+    });
     // Auto-open the decide-together / vote panel when a vote becomes due
     // (dry-run: students missed that a decision had opened). Module A's panel
     // lives in the right-column "decisions" tab; Module B's is always visible.
@@ -8551,12 +8565,12 @@ function renderDecisions() {
     }
     try {
       const box = el("decisions-" + (d.module || "A"));
-      if (box && !typing && typeof box.scrollIntoView === "function") {
+      if (box && !typing && performance.now() > toastBusyUntil) {
         box.scrollIntoView({ behavior: reducedMotion() ? "auto" : "smooth", block: "nearest" });
       }
     } catch (_) { /* scrollIntoView unsupported / detached — non-fatal */ }
   });
-  lastUnlockedDecisionIds = allUnlockedNow;
+  lastGates = gates;
 
   // Keep the progressive tab reveal in sync with decision-unlock transitions
   // (the Decide-together tab appears when the plan decisions become live).
