@@ -1942,7 +1942,14 @@ function _debriefConceptsSection() {
   const lang = _curLang();
   const totalRooms = rooms.length;
   ["moduleA", "moduleB"].forEach(mk => {
-    const fams = (SCORING && SCORING[mk]) || [];
+    const letter = mk.slice(-1);
+    /* The ideas of the parts this session plays: with picked sections, the page
+       still holds the default case's until a room is opened. */
+    const slots = sectionSlots().filter(s => SECTION_MODULE_FOR_TYPE[s.type] === letter);
+    const seen = {};
+    const fams = slots.reduce((all, s) => all.concat(s.sectionId
+      ? (((window.CANAMED_SECTIONS || {})[s.sectionId] || {}).content || {}).scoring || []
+      : (SCORING && SCORING[mk]) || []), []).filter(f => !seen[f.id] && (seen[f.id] = true));
     if (!fams.length) return;
     const sub = document.createElement("div");
     const sh = document.createElement("strong");

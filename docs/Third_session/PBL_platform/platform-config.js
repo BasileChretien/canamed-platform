@@ -24,7 +24,7 @@ window.CANAMED_CONFIG = {
 
   /* what this workshop is called - shown in the header, the lobby hero and the
      browser title. Change freely for a new partnership / session. */
-  workshopName: "CaNaMED Session 3",
+  workshopName: "CaNaMED workshop",
   tagline: "Learning From Each Other",
   subtitle: "Franco-Japanese Medical Workshop",
   institutionsLine: "Université de Caen Normandie × Nagoya University",

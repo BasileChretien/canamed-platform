@@ -143,7 +143,7 @@
   "stage.label.section": "Abschnitt {n} — {title}",
   "stage.label.0": "Willkommen",
   "stage.label.4": "Abschluss",
-  "stage.welcome.title": "Willkommen zur Sitzung 3",
+  "stage.welcome.title": "Willkommen zur heutigen Sitzung",
   "stage.welcome.intro": "Thema: Voneinander lernen — eine von Studierenden geleitete Austauschsitzung. Der gesamte heutige Ablauf läuft über diese Plattform. Sie arbeiten gemeinsam; eine Lehrperson schaltet Ihren Raum von einem Block zum nächsten.",
   "stage.welcome.grade-note": "Ihre Note und Ihre Stellung werden durch diesen Workshop nicht beeinflusst. Die von der Plattform vergebenen Punkte dienen ausschließlich dem Lernen während der Sitzung — sie fließen nicht in Ihre Universitätsnote ein. Falls Sie mit einem Punkt oder einer Abwertung nicht einverstanden sind, sprechen Sie Ihre Lehrperson an; die Bewertung ist überprüfbar.",
   "room.call-facilitator": "Lehrperson rufen",

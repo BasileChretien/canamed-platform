@@ -153,4 +153,15 @@ async function claimRoom(page, sessionBase, roomId, uid, clientId) {
   return cid;
 }
 
-module.exports = { test, expect, useEmulator, PROJECT, claimRoom, clientIdFor, dbReadAsOwner };
+/* Remove paths in ONE update as the OWNER, as an operator's erasure script does
+ * (the Admin SDK bypasses the rules). For setting up what a client then meets. */
+async function dbEraseAsOwner(paths) {
+  const res = await fetch("http://" + EMU_HOST + ":" + EMU_DB_PORT + "/.json?ns=" + DB_NAMESPACE, {
+    method: "PATCH",
+    headers: { Authorization: "Bearer owner", "Content-Type": "application/json" },
+    body: JSON.stringify(Object.fromEntries(paths.map((p) => [p, null])))
+  });
+  if (!res.ok) throw new Error("dbEraseAsOwner → HTTP " + res.status);
+}
+
+module.exports = { test, expect, useEmulator, PROJECT, claimRoom, clientIdFor, dbReadAsOwner, dbEraseAsOwner };

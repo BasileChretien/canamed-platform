@@ -143,7 +143,7 @@
   "stage.label.section": "Secção {n} — {title}",
   "stage.label.0": "Boas-vindas",
   "stage.label.4": "Encerramento",
-  "stage.welcome.title": "Bem-vindo(a) à Sessão 3",
+  "stage.welcome.title": "Bem-vindo(a) à sessão de hoje",
   "stage.welcome.intro": "Tema: Aprender uns com os outros — uma sessão de intercâmbio conduzida pelos alunos. Tudo o que acontece hoje é executado nesta plataforma. Vocês avançam juntos; um(a) facilitador(a) leva sua sala de um bloco ao próximo.",
   "stage.welcome.grade-note": "Sua nota e sua situação acadêmica não são afetadas por este workshop. Os pontos atribuídos pela plataforma são apenas para o aprendizado durante a sessão — eles não contam para sua nota universitária. Se você discordar de um ponto ou de uma penalidade, fale com o(a) facilitador(a); a pontuação é revisável.",
   "room.call-facilitator": "Chamar um(a) facilitador(a)",

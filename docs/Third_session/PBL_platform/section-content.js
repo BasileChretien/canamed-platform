@@ -73,6 +73,44 @@
   function roleplayRoleIds() { return roleplayRoles().map(r => r.id); }
   function roleplayRole(id) { return roleplayRoles().find(r => r.id === id) || null; }
 
+  /* Rebuild the chip row from the section's cast. A no-op when the row already
+     shows it, so the built-in roleplays keep their hand-authored chips and i18n
+     attributes; the names count as well as the ids, or an own case that renames
+     the shipped roles would keep the names of the case before. Built with
+     createElement + textContent, never innerHTML — a role name is
+     facilitator-authored text. */
+  function renderRoleChips() {
+    const row = document.querySelector("#modB-role-picker .role-chip-row");
+    if (!row) return;
+    const nameOf = r => r.name ? String(tc(r.name, _curLang())) : "";
+    const keyOf = cast => cast.map(r => r.id + "=" + (nameOf(r) || r.nameKey || r.id)).join("\n");
+    const cast = roleplayRoles();
+    if (keyOf(cast) === (row._cast || keyOf(ROLEPLAY_DEFAULT_ROLES))) return;
+    row._cast = keyOf(cast);
+
+    row.textContent = "";
+    cast.forEach(r => {
+      const b = document.createElement("button");
+      b.className = "role-chip";
+      b.type = "button";
+      b.setAttribute("data-role", r.id);
+      b.setAttribute("role", "radio");
+      b.setAttribute("aria-checked", "false");
+      const span = document.createElement("span");
+      span.className = "role-chip-name";
+      if (!r.name && r.nameKey) span.setAttribute("data-i18n", r.nameKey);
+      span.textContent = nameOf(r) || r.id;
+      b.appendChild(span);
+      row.appendChild(b);
+    });
+    _translate(row);
+    /* The picker wires its listeners once, over the chips that existed then —
+       re-arm it against the new ones. */
+    const picker = el("modB-role-picker");
+    if (picker) picker._wired = false;
+    if (typeof root.initRolePicker === "function") root.initRolePicker();
+  }
+
   /* ── S1c-2 — the roleplay's REFERENCE PANELS become optional section data ─────
    * The four panels behind the roleplay toolbar (historical context, guidelines,
    * recap, useful sentences) are static case-specific prose in index.html, shown
@@ -192,23 +230,27 @@
      session that moves on to a case with none of its own gets them back. Before
      this, the earlier case's panels stayed on screen. */
   const _shippedPanels = {};
-  function _restoreShippedPanels() {
-    PBL_PANEL_IDS.forEach(id => {
-      const node = el("refA-panel-" + id);
-      const btn = el("refA-btn-" + id);
-      if (!node || !_shippedPanels[id]) return;
-      node.replaceChildren.apply(node, _shippedPanels[id]);
+  function _keepShippedPanel(node) {
+    if (node && !_shippedPanels[node.id]) _shippedPanels[node.id] = Array.from(node.childNodes);
+  }
+  function _restoreShippedPanels(prefix, ids) {
+    ids.forEach(id => {
+      const node = el(prefix + "-panel-" + id);
+      const btn = el(prefix + "-btn-" + id);
+      if (!node || !_shippedPanels[node.id]) return;
+      node.replaceChildren.apply(node, _shippedPanels[node.id]);
       if (btn) btn.classList.remove("hidden");
-      delete _shippedPanels[id];
+      delete _shippedPanels[node.id];
+      _translate(node);               // the language may have changed since
     });
   }
   function renderPblPanels() {
     const panels = pblPanels();
-    if (!panels) _restoreShippedPanels();
+    if (!panels) _restoreShippedPanels("refA", PBL_PANEL_IDS);
     if (!panels) return;              // built-in: leave the shipped markup alone
     PBL_PANEL_IDS.forEach(id => {
       const node = el("refA-panel-" + id);
-      if (node && !_shippedPanels[id]) _shippedPanels[id] = Array.from(node.childNodes);
+      _keepShippedPanel(node);
       const btn = el("refA-btn-" + id);
       const spec = panels[id];
       const on = !!(spec && typeof spec === "object");
@@ -227,9 +269,11 @@
 
   function renderRoleplayPanels() {
     const panels = roleplayPanels();
+    if (!panels) _restoreShippedPanels("refB", ROLEPLAY_PANEL_IDS);
     if (!panels) return;              // built-in: leave the shipped markup alone
     ROLEPLAY_PANEL_IDS.forEach(id => {
       const node = el("refB-panel-" + id);
+      _keepShippedPanel(node);
       const btn = el("refB-btn-" + id);
       const spec = panels[id];
       const on = !!(spec && typeof spec === "object");
@@ -238,7 +282,13 @@
          buttons the accordion wiring walks. */
       if (btn) btn.classList.toggle("hidden", !on);
       if (!node) return;
-      if (!on) { node.textContent = ""; node.hidden = true; return; }
+      if (!on) {
+        node.textContent = "";
+        node.hidden = true;
+        // Closed for its button too, which comes back with the next case.
+        if (btn) btn.setAttribute("aria-expanded", "false");
+        return;
+      }
       _fillRoleplayPanel(node, spec);
     });
   }
@@ -307,14 +357,44 @@
     }
     return null;
   }
+  /* A list a section replaces: the shipped lines are set aside, and put back
+     for a built-in roleplay later in the same session. True = put back. */
+  function _swapList(list, own) {
+    if (own) {
+      if (!list._shipped) list._shipped = Array.from(list.children);
+    } else if (list._shipped) {
+      list.replaceChildren(...list._shipped);
+      list._shipped = null;
+      return true;
+    }
+    return false;
+  }
+  function _translate(node) {
+    const I = (typeof window !== "undefined") && window.CanamedI18n;
+    if (I && typeof I.applyI18n === "function") I.applyI18n(node);
+  }
   function renderObserverChecklist() {
     const fw = observationFramework();
-    if (!fw) return;                 // built-in: leave the shipped SPIKES list
     const root = document.getElementById("observer-checklist");
     if (!root) return;
     const ul = root.querySelector("ul");
     if (!ul) return;
     const lang = (typeof _curLang === "function") ? _curLang() : "en";
+    /* The shipped title names SPIKES and the two note boxes give examples from
+       a bad-news talk: another framework has its own name, and no example. */
+    const own = !!fw && fw !== OBSERVATION_FRAMEWORKS.spikes;
+    _answerText(root.querySelector("summary [data-i18n], summary [data-shipped-i18n]"),
+      own ? ((typeof tc === "function") ? tc(fw.label, lang) : String(fw.label)) : null);
+    root.querySelectorAll("textarea").forEach(box => _answerText(box, own ? "" : null));
+    const back = _swapList(ul, !!fw);
+    if (!own) _translate(root);
+    if (!fw) {                       // built-in: the shipped SPIKES list
+      if (back) {
+        root.dataset.wired = "";
+        if (typeof initObserverChecklist === "function") initObserverChecklist();
+      }
+      return;
+    }
     ul.textContent = "";
     fw.steps.forEach(step => {
       const li = document.createElement("li");
@@ -427,11 +507,23 @@
      built-ins, so their hand-authored chips and i18n attributes survive. */
   function renderPhaseStepper() {
     const authored = roleplayPhases();
-    if (!authored) return;
     const stage = document.getElementById(MODULE_PROGRESS.B.stageId);
     const nav = stage && stage.querySelector(".phase-stepper");
     const list = nav && nav.querySelector(".phase-stepper-list");
     if (!list) return;
+    /* The shipped sentence gives the observer a task in "Phase 3". */
+    const ask = stage.querySelector(".role-picker-prompt");
+    _answerText(ask, authored ? "Pick your role for this roleplay." : null);
+    const back = _swapList(list, !!authored);
+    if (!authored) {
+      if (!back) return;
+      nav.setAttribute("data-steps", String(list.children.length));
+      if (ask) _translate(ask.parentNode);
+      _translate(list);
+      nav._wired = false;
+      if (typeof initModBPhaseNav === "function") initModBPhaseNav();
+      return;
+    }
     const lang = (typeof _curLang === "function") ? _curLang() : "en";
     nav.setAttribute("data-steps", String(authored.length));
     list.textContent = "";
@@ -478,10 +570,10 @@
    * own title, not a module label.
    *
    * `vignette` accepts a string or an array of paragraphs, so the situation can
-   * be read out in beats. Declaring neither leaves the shipped markup alone. */
+   * be read out in beats. What a section does not declare is the shipped text:
+   * left alone, or put back after an own case. */
   function renderRoleplayVignette() {
-    const rp = (typeof window !== "undefined") && window.CURRENT_SECTION_ROLEPLAY;
-    if (!rp || (!rp.title && !rp.vignette)) return;
+    const rp = (typeof window !== "undefined") && window.CURRENT_SECTION_ROLEPLAY || {};
     const stage = document.getElementById("stage-2");
     const card = stage && stage.querySelector(".vignette");
     if (!card) return;
@@ -489,28 +581,31 @@
     const str = v => (v && typeof v === "object" && typeof tc === "function")
       ? tc(v, lang) : String(v == null ? "" : v);
 
-    if (rp.title) {
-      const h = card.querySelector("h2");
-      if (h) {
-        /* Drop the i18n binding as well as the text: applyI18n() runs on every
-           language switch and would otherwise put the shipped heading straight
-           back over the authored one. */
-        h.removeAttribute("data-i18n");
-        h.removeAttribute("data-i18n-html");
-        h.textContent = str(rp.title);
-      }
-    }
-    if (rp.vignette) {
+    /* The i18n binding is set aside as well as the text: applyI18n() runs on
+       every language switch and would otherwise put the shipped heading
+       straight back over the authored one. */
+    const h = card.querySelector("h2");
+    let back = !rp.title && !!h && !!h.dataset.shippedI18n;
+    _answerText(h, rp.title ? str(rp.title) : null);
+    if (rp.vignette || card._shipped) {
+      const shipped = card._shipped || Array.from(card.querySelectorAll("p"));
       const paras = Array.isArray(rp.vignette) ? rp.vignette : [rp.vignette];
+      card._shipped = rp.vignette ? shipped : null;
       /* Replace only the prose, never the whole card — the editorial SVG spot is
          shell decoration and belongs to the layout, not to the section. */
       Array.prototype.slice.call(card.querySelectorAll("p")).forEach(p => p.remove());
-      paras.forEach(t => {
-        const p = document.createElement("p");
-        p.textContent = str(t);
-        card.appendChild(p);
-      });
+      if (rp.vignette) {
+        paras.forEach(t => {
+          const p = document.createElement("p");
+          p.textContent = str(t);
+          card.appendChild(p);
+        });
+      } else {
+        shipped.forEach(p => card.appendChild(p));
+        back = true;
+      }
     }
+    if (back) _translate(card);
   }
 
   /* ── The PBL view follows the section ───────────────────────────────────────
@@ -617,12 +712,15 @@
   root.roleplayRoles = roleplayRoles;
   root.roleplayRoleIds = roleplayRoleIds;
   root.roleplayRole = roleplayRole;
+  root.renderRoleChips = renderRoleChips;
   root.ROLEPLAY_PANEL_IDS = ROLEPLAY_PANEL_IDS;
   root.roleplayPanels = roleplayPanels;
   root._fillRoleplayPanel = _fillRoleplayPanel;
   root.renderRoleplayPanels = renderRoleplayPanels;
   root.OBSERVATION_FRAMEWORKS = OBSERVATION_FRAMEWORKS;
   root.observationFramework = observationFramework;
+  root._swapList = _swapList;
+  root._translate = _translate;
   root.renderObserverChecklist = renderObserverChecklist;
   root.ROLEPLAY_CARDS = ROLEPLAY_CARDS;
   root.roleplayPhases = roleplayPhases;
@@ -638,15 +736,17 @@
   root._answerText = _answerText;
   root._refBlock = _refBlock;
   root._shippedPanels = _shippedPanels;
+  root._keepShippedPanel = _keepShippedPanel;
   root._restoreShippedPanels = _restoreShippedPanels;
   root.reapplyPblStrings = reapplyPblStrings;
   root.renderPblView = renderPblView;
   root.CanamedSectionContent = { refresh: function () {
-    try { if (typeof root.renderRoleChips === "function") root.renderRoleChips(); } catch (e) {}
+    try { renderRoleChips(); } catch (e) {}
     try { renderRoleplayPanels(); } catch (e) {}
     try { renderPblPanels(); } catch (e) {}
     try { renderPblView(); } catch (e) {}
     try { renderObserverChecklist(); } catch (e) {}
+    try { renderPhaseStepper(); } catch (e) {}
     try { renderRoleplayVignette(); } catch (e) {}
   } };
 })(typeof window !== "undefined" ? window : this);

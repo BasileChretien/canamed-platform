@@ -169,7 +169,7 @@ test("every bare-name call from script.js into the chunk resolves", () => {
     .map(l => l.replace(/^  (?:function|const) /, ""));
   /* Anything script.js calls must be in the chunk's publish list — which the
      test above proves is exhaustive — so this just documents the coupling. */
-  ["roleplayRoleIds", "roleplayRole", "roleplayRoles", "modBProgressCfg"]
+  ["roleplayRoleIds", "roleplayRole", "renderRoleChips", "modBProgressCfg"]
     .forEach(n => {
       assert.ok(SCRIPT.indexOf(n + "(") > -1, "script.js must still call " + n);
       assert.ok(declared.indexOf(n) > -1, n + " must be declared in the chunk");

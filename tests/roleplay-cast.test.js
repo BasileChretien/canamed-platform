@@ -114,12 +114,12 @@ test("applyScenario always reassigns the roleplay block, including to null", () 
 
 test("chips are rebuilt without innerHTML, and left alone when unchanged", () => {
   const i = SCRIPT.indexOf("function renderRoleChips(");
-  const fn = SCRIPT.slice(i, SCRIPT.indexOf("\nfunction initRolePicker", i));
+  const fn = SCRIPT.slice(i, SCRIPT.indexOf("\n  }\n", i));
   assert.ok(!/innerHTML/.test(fn), "a role name is facilitator-authored text");
   assert.match(fn, /createElement\("button"\)/);
-  assert.match(fn, /if \(current\.join\(","\) === cast\.map\(r => r\.id\)\.join\(","\)\) return;/,
+  assert.match(fn, /if \(keyOf\(cast\) === \(row\._cast \|\| keyOf\(ROLEPLAY_DEFAULT_ROLES\)\)\) return;/,
     "the built-in chips (and their i18n attributes) must be left untouched");
-  assert.match(fn, /picker\._wired = false;[\s\S]*initRolePicker\(\)/,
+  assert.match(fn, /picker\._wired = false;[\s\S]*initRolePicker\(\);/,
     "the picker wires its listeners once — it must be re-armed over new chips");
 });
 
