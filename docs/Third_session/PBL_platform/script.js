@@ -4488,7 +4488,8 @@ function _renderTestCard(which) {
  * renders one scrollable form (a survey gives no per-item feedback, so the
  * one-question-at-a-time runner the tests use would only add friction). */
 function _surveyBank() {
-  // an item about one case is asked only when that case was played
+  // an item about one case is asked only when that case was played (a session
+  // from before the picked sections names none, and is asked them all)
   const played = i => !i.cases || sectionSlots().some(s => !s.sectionId ||
     i.cases.some(c => s.sectionId.indexOf(c + "-") === 0));
   return Array.isArray(window.SURVEY) ? window.SURVEY.filter(played) : [];
@@ -5591,10 +5592,12 @@ function pointSectionRefs() {
 
 /* My line in the list of people present, which the votes and the role draw
    count. The server takes it out when this device loses the connection (a
-   locked phone), so it is put back when the list comes without it. A refused
-   line is not written again: each refusal would bring the same list back. */
+   locked phone), so it is put `back` when the list comes without it. An erasure
+   or a purge takes it out too, with the claim on this client id: no claim, no
+   line. A refused line is not written again: each refusal would bring the same
+   list back. */
 let presenceState = "";   // "" | "writing" | "missed" | "refused" | "left"
-function assertPresence() {
+function assertPresence(back) {
   if (isRoomAdmin || presenceState === "refused" || presenceState === "left") return;
   if (presenceState) { presenceState = "missed"; return; }
   presenceState = "writing";
@@ -5603,11 +5606,16 @@ function assertPresence() {
     if (at !== refPresence || presenceState === "left") return;
     const again = ok && presenceState === "missed" && !presence[clientId];
     presenceState = ok ? "" : "refused";
-    if (again) assertPresence();
+    if (again) assertPresence(true);
   };
-  // A role pick goes too, so that no stale claim lingers.
-  [at, refTyping, refRoleChoices].forEach(r => r.child(clientId).onDisconnect().remove());
-  at.child(clientId).set({ name: myName, at: serverNow() }).then(() => end(true), () => end(false));
+  const write = () => {
+    // A role pick goes too, so that no stale claim lingers.
+    [at, refTyping, refRoleChoices].forEach(r => r.child(clientId).onDisconnect().remove());
+    return at.child(clientId).set({ name: myName, at: serverNow() });
+  };
+  (back ? db.ref(sPath("clientMapping/" + clientId)).once("value")
+    .then(s => s.val() && at === refPresence && presenceState !== "left" ? write() : Promise.reject())
+    : write()).then(() => end(true), () => end(false));
 }
 
 function startRoom() {
@@ -5690,7 +5698,7 @@ function startRoom() {
 
   refPresence.on("value", snap => {
     presence = snap.val() || {};
-    if (!presence[clientId]) assertPresence();
+    if (!presence[clientId]) assertPresence(true);
     renderPresence();
     renderDecisions();   // voter dots + the "X of Y voted" status depend on presence
   });
@@ -8552,7 +8560,8 @@ function renderDecisions() {
 
   // Keep the progressive tab reveal in sync with decision-unlock transitions
   // (the Decide-together tab appears when the plan decisions become live).
-  if (typeof revealModARightCol === "function") revealModARightCol();
+  // The coach line too: the last vote opens the answers without a hypothesis.
+  if (typeof updateModANextStep === "function") updateModANextStep();
   // Branched OSCE: once the tree is finished, surface the team's final-diagnosis
   // deliverable. (The "before you vote" reasoning capture is now built INSIDE
   // each decision card by buildDecision, so it needs no separate render here.)
@@ -9528,51 +9537,6 @@ function showRoleObjective(role) {
     }
     panel.classList.add("hidden");
   }
-}
-
-/* S1c-1 — rebuild the chip row from the section's cast.
-   No-ops when the cast already matches the markup, so the built-in roleplays
-   keep their hand-authored chips and i18n attributes untouched; this only
-   rewrites the row for a section that declares its own roles. Built with
-   createElement + textContent, never innerHTML — a role name is
-   facilitator-authored text. */
-function renderRoleChips() {
-  const row = document.querySelector("#modB-role-picker .role-chip-row");
-  if (!row) return;
-  const cast = roleplayRoles();
-  const current = Array.prototype.map.call(
-    row.querySelectorAll(".role-chip"), c => c.getAttribute("data-role"));
-  if (current.join(",") === cast.map(r => r.id).join(",")) return;
-
-  row.textContent = "";
-  cast.forEach(r => {
-    const b = document.createElement("button");
-    b.className = "role-chip";
-    b.type = "button";
-    b.setAttribute("data-role", r.id);
-    b.setAttribute("role", "radio");
-    b.setAttribute("aria-checked", "false");
-    const span = document.createElement("span");
-    span.className = "role-chip-name";
-    if (r.name) {
-      span.textContent = (typeof tc === "function") ? tc(r.name, _curLang()) : String(r.name);
-    } else if (r.nameKey) {
-      span.setAttribute("data-i18n", r.nameKey);
-      span.textContent = r.id;
-    } else {
-      span.textContent = r.id;
-    }
-    b.appendChild(span);
-    row.appendChild(b);
-  });
-  if (typeof window !== "undefined" && typeof window.applyI18n === "function") {
-    window.applyI18n(row);
-  }
-  /* The picker wires its listeners once, over the chips that existed then —
-     re-arm it against the new ones. */
-  const picker = el("modB-role-picker");
-  if (picker) picker._wired = false;
-  initRolePicker();
 }
 
 function initRolePicker() {

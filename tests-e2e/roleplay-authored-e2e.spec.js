@@ -206,16 +206,23 @@ test.describe("An authored roleplay, end to end", () => {
     await expect(page.locator("#modB-role-picker .role-picker-prompt")).not.toContainText(/Phase 3/);
   });
 
-  test("a built-in roleplay later in the session has its own phases and checklist back", async ({ page }) => {
+  test("a built-in roleplay later in the session has its own texts, panels and roles back", async ({ page }) => {
     await runAuthoredSection(page, await authorScenarioJson(page));
     const read = () => page.evaluate(() => ({
       phases: [...document.querySelectorAll("#stage-2 .phase-step-label")].map((n) => n.textContent),
       ask: document.querySelector("#modB-role-picker .role-picker-prompt").textContent.replace(/\s+/g, " ").trim(),
       title: document.querySelector("#observer-checklist summary").textContent.trim(),
       steps: document.querySelectorAll("#observer-checklist li").length,
-      example: document.getElementById("observer-note-hard").placeholder
+      example: document.getElementById("observer-note-hard").placeholder,
+      heading: document.querySelector("#stage-2 .vignette h2").textContent.trim(),
+      situation: [...document.querySelectorAll("#stage-2 .vignette p")].map((n) => n.textContent.replace(/\s+/g, " ").trim()),
+      panels: ["history", "guidelines", "recap", "useful"].map((id) => document.getElementById("refB-panel-" + id).textContent.replace(/\s+/g, " ").trim()),
+      buttons: ["history", "guidelines", "recap", "useful"].map((id) => !document.getElementById("refB-btn-" + id).classList.contains("hidden")),
+      roles: [...document.querySelectorAll("#modB-role-picker .role-chip")].map((n) => n.textContent.trim())
     }));
     const own = await read();
+    expect(own.heading).toBe("A difficult discharge");
+    expect(own.buttons).toEqual([false, false, false, true]);
     expect(own.phases).toHaveLength(2);
     expect(own.title).toMatch(/Calgary/);
     await page.evaluate(() => {
@@ -230,6 +237,23 @@ test.describe("An authored roleplay, end to end", () => {
     expect(shipped.title).toMatch(/SPIKES/);
     expect(shipped.steps).toBe(6);
     expect(shipped.example).toMatch(/prognosis/);
+    expect(shipped.heading).toMatch(/Breaking Bad News/);
+    expect(shipped.situation).toHaveLength(1);
+    expect(shipped.situation[0]).toMatch(/Tanaka-Martin/);
+    expect(shipped.buttons).toEqual([true, true, true, true]);
+    for (const text of shipped.panels) expect(text.length).toBeGreaterThan(80);
+    expect(shipped.panels[3]).not.toContain("Ask what home actually looks like tonight.");
+    expect(shipped.roles).toEqual(["Physician", "Patient (60)", "Family (adult child)", "Observer"]);
+
+    // An own case that only renames the shipped roles, then the built-in one again.
+    const rename = (name) => page.evaluate((n) => {
+      window.CURRENT_SECTION_ROLEPLAY = n && { roles: [{ id: "physician", name: n }, { id: "patient" }, { id: "family" }, { id: "observer" }] };
+      window.CanamedSectionContent.refresh();
+    }, name);
+    await rename("Pharmacist");
+    expect((await read()).roles[0]).toBe("Pharmacist");
+    await rename(null);
+    expect((await read()).roles[0]).toBe("Physician");
   });
 
   test("ticking ONE panel hides the three the author did not write", async ({ page }) => {

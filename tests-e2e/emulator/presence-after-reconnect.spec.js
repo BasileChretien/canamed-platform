@@ -12,7 +12,7 @@
  */
 
 // @ts-check
-const { test, expect, useEmulator, dbReadAsOwner } = require("./fixtures.js");
+const { test, expect, useEmulator, dbReadAsOwner, dbEraseAsOwner } = require("./fixtures.js");
 
 async function confirmIfAsked(page) {
   const ok = page.locator("#canamed-modal[open] #canamed-modal-confirm");
@@ -80,6 +80,15 @@ test("a participant who loses the connection is on the list again once it is bac
   await expect.poll(names, { timeout: 15_000 }).toEqual(["Mate"]);
   await page.waitForTimeout(1500);
   expect(await names()).toEqual(["Mate"]);
+
+  // Nor is an erasure: it removes the line and the claim on the client id in
+  // one update (scripts/lib/erasure.js), here with the tab still open.
+  const base = "sessions/" + code.toLowerCase();
+  const cid = Object.keys(await dbReadAsOwner(base + "/rooms/Room 1/presence"))[0];
+  await dbEraseAsOwner([base + "/rooms/Room 1/presence/" + cid, base + "/pool/" + cid, base + "/clientMapping/" + cid]);
+  await expect(mate.page.locator("#presence-bar .chip")).toHaveCount(0, { timeout: 10_000 });
+  await page.waitForTimeout(2500);
+  expect(await names(), "an erased name stays erased").toEqual([]);
   await phone.ctx.close();
   await mate.ctx.close();
 });

@@ -1040,8 +1040,8 @@ const TTI_LIMIT_MS = onCI ? 6000 : 3000;
 //     (shell v229): 158.50 KB. MARGIN ~0.50 KB.
 //   2026-12-31: CAP UNCHANGED (159). The list of people present after a lost
 //     connection, answer boxes open once every vote is locked, texts for those
-//     who refused research (shell v230): 158.41 -> 158.81 KB. MARGIN ~0.19 KB;
-//     with #553 (v229) as well: 158.95 KB, ~0.05 KB.
+//     who refused research (shell v230): 158.56 -> 158.76 KB. MARGIN ~0.24 KB.
+//     The role chips' renderer moved to section-content.js (lazy).
 const FIRST_PARTY_BYTES_LIMIT_KB = 159;
 
 test.describe("Perf budget — splash", () => {

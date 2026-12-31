@@ -35,9 +35,11 @@ function room(o) {
   }) });
   // eslint-disable-next-line no-new-func
   const api = new Function("refPresence", "refTyping", "refRoleChoices", "isRoomAdmin",
-    "const clientId = 'me', myName = 'Yui', serverNow = () => 1; let presence = {}, presenceState = '';" + fn("assertPresence") +
-    "return { assertPresence, reply: () => Promise.resolve(), list: (p) => { presence = p; if (!presence[clientId]) assertPresence(); }," +
-    " state: (s) => s === undefined ? presenceState : (presenceState = s), move: (r) => { refPresence = r; presenceState = ''; } };")(
+    "const clientId = 'me', myName = 'Yui', serverNow = () => 1, sPath = (p) => p; let presence = {}, presenceState = '';" +
+    "const db = { ref: (p) => ({ once: () => api.owner(p).then((v) => ({ val: () => v })) }) };" + fn("assertPresence") +
+    "const api = { assertPresence, reply: () => Promise.resolve(), owner: () => Promise.resolve('uid')," +
+    " list: (p) => { presence = p; if (!presence[clientId]) assertPresence(true); }," +
+    " state: (s) => s === undefined ? presenceState : (presenceState = s), move: (r) => { refPresence = r; presenceState = ''; } }; return api;")(
     node("presence"), node("typing"), node("roleChoices"), !!(o && o.admin));
   return { api, log, node, sets: () => log.filter((l) => /^set/.test(l)).length };
 }
@@ -49,6 +51,7 @@ test("a participant whom the server took off the list is put back, with the remo
   r.api.list({ me: { name: "Yui" }, you: { name: "Hugo" } });
   assert.equal(r.sets(), 1, "on the list: nothing to write");
   r.api.list({ you: { name: "Hugo" } });                      // the phone was locked
+  await tick();
   assert.equal(r.sets(), 2);
   assert.deepEqual(r.log.slice(-4), ["arm presence/me", "arm typing/me", "arm roleChoices/me", "set presence/me Yui"]);
 });
@@ -62,7 +65,34 @@ test("a removal that lands while the line is being written is not lost", async (
   assert.equal(r.sets(), 1, "one write at a time");
   land();
   await tick();
+  await tick();
   assert.equal(r.sets(), 2);
+});
+
+test("someone erased from the session is not written back by a tab left open", async () => {
+  for (const owner of [() => Promise.resolve(null), () => Promise.reject(new Error("PERMISSION_DENIED"))]) {
+    const r = room();
+    r.api.assertPresence();
+    await tick();
+    r.api.owner = owner;
+    for (let i = 0; i < 3; i++) { r.api.list({ you: { name: "Hugo" } }); await tick(); await tick(); }
+    assert.equal(r.sets(), 1, "the line of the first entry only");
+  }
+  const src = SCRIPT.slice(SCRIPT.indexOf("refPresence.on("), SCRIPT.indexOf("refTyping.on("));
+  assert.match(src, /assertPresence\(true\)/, "the listener asks the server first");
+});
+
+test("moving to another room while the server is asked writes nothing in the room before", async () => {
+  const r = room();
+  r.api.assertPresence();
+  await tick();
+  let answer;
+  r.api.owner = () => new Promise((ok) => { answer = ok; });
+  r.api.list({ you: { name: "Hugo" } });
+  r.api.move(r.node("next"));
+  answer("uid");
+  await tick();
+  assert.equal(r.sets(), 1);
 });
 
 test("a refused line, a facilitator, and someone who leaves write nothing more", async () => {

@@ -4743,8 +4743,9 @@ var FACILITATOR_NOTES = {
  * and skippable — it never blocks closing the session.
  *
  * One shared instrument across all cases; an item with `cases` (section slugs)
- * is asked only in a session that plays one of them (_surveyBank, script.js),
- * so it lives as a single global rather than per-scenario. Item shape:
+ * is asked only in a session that plays one of them (_surveyBank, script.js; a
+ * session with no picked sections is asked them all), so it lives as a single
+ * global rather than per-scenario. Item shape:
  *   { id, type: "single" | "likert" | "open",
  *     section: { en, fr, ja },           // group heading (printed when it changes)
  *     q:       { en, fr, ja },           // the prompt

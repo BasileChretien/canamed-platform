@@ -212,6 +212,13 @@ test.describe("Ken's stomach pain — one case, four countries", () => {
     await expect(card(student, "dec_ken_treatment")).toHaveCount(1, { timeout: 10_000 });
     await expect(student.locator("#rcol-tab-answers"), "one vote is still open").toBeHidden();
     await decide(student, "dec_ken_treatment", /^Japan: 7 days/);
+    // Firebase tells only the votes' listener; LOCAL mode tells them all, so the vote path is called alone.
+    const coach = await student.evaluate(() => {
+      document.getElementById("modA-next-step-text").textContent = "old";
+      window.renderDecisions();
+      return document.getElementById("modA-next-step-text").textContent;
+    });
+    expect(coach, "the coach line follows the last vote").toContain("Open Debate & answers");
     await expect(decisions.locator(".dec-result.good")).toHaveCount(2);
 
     // 5b. The answer boxes are Ken's, and a language change does not undo them.

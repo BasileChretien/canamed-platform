@@ -26,15 +26,16 @@ const FN = (() => {
   return SCRIPT.slice(i, SCRIPT.indexOf("\nconst SECTION_TYPE_FOR_MODULE", i));
 })();
 
-test("declaring neither title nor vignette leaves the shipped markup alone", () => {
-  assert.match(FN, /if \(!rp \|\| \(!rp\.title && !rp\.vignette\)\) return;/);
+test("declaring neither title nor vignette leaves the shipped markup alone, or puts it back", () => {
+  assert.match(FN, /_answerText\(h, rp\.title \? str\(rp\.title\) : null\)/);
+  assert.match(FN, /if \(rp\.vignette \|\| card\._shipped\) \{/);
 });
 
 test("an authored title also DROPS the i18n binding, not just the text", () => {
   /* applyI18n() runs on every language switch and would otherwise put the
      shipped heading straight back over the authored one. */
-  assert.match(FN, /h\.removeAttribute\("data-i18n"\)/);
-  assert.match(FN, /h\.removeAttribute\("data-i18n-html"\)/);
+  const set = SCRIPT.slice(SCRIPT.indexOf("function _answerText("));
+  assert.match(set.slice(0, set.indexOf("\n  }\n")), /node\.removeAttribute\("data-i18n"\)/);
 });
 
 test("the vignette accepts one paragraph or several", () => {
