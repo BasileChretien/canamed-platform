@@ -294,12 +294,13 @@ test("a curly apostrophe in a chat question counts as a straight one", () => {
 
 /* The three screening awards name the back-pain case ("cauda equina", "the
    legs"). Ken's third question is about ibuprofen. */
-test("Ken's room is not told it screened for cauda equina, and declining a blood count costs nothing", () => {
-  const src = read("script.js");
-  const run = (o) => {
+/* checkScoreEvents() on its own: returns every award and penalty it writes. */
+const scored = (o) => {
+    const src = read("script.js");
     const got = [];
     const env = Object.assign({
       isRoomAdmin: false, roomScore: { auto: {} }, refScore: { child: () => ({ child: (ev) => ev }) },
+      sectionSlots: () => [], _appliedSectionId: null, _sectionScoring: {},
       scoreEventMeta: () => ({ points: 1 }), ITEM_IDS: [], revealed: {}, triage: {}, TRIAGE_ON: false,
       CASE: KEN.case, SYNTH_PREREQS: KEN.synthPrereqs, phaseGateOpen: () => true, answers: {},
       SCORE_MICRO_BULLETS: { A: [], B: [] }, COHORT_IDS: [], normalizeForScore: String, familyHits: () => false,
@@ -310,16 +311,70 @@ test("Ken's room is not told it screened for cauda equina, and declining a blood
     // eslint-disable-next-line no-new-func
     new Function(...Object.keys(env), fnSource(src, "checkScoreEvents") + "checkScoreEvents();")(...Object.values(env));
     return got;
-  };
+};
+const BACK_PAIN_STEPS = ["history:1", "history:2", "exam:3"];
+
+test("Ken's room is not told it screened for cauda equina, and a declined blood count does not cancel the restraint award", () => {
+  const run = scored;
   const screening = { revealed: { "history:1": true, "history:2": true, "exam:3": true } };
   const flags = (got) => got.filter((e) => /^redflag/.test(e));
   assert.deepEqual(flags(run(screening)), []);
-  assert.deepEqual(flags(run(Object.assign({ SYNTH_PREREQS: ["history:1", "history:2", "exam:3"] }, screening))),
+  assert.deepEqual(flags(run(Object.assign({ SYNTH_PREREQS: BACK_PAIN_STEPS }, screening))),
     ["redflag1", "redflag2", "redflag3"], "the back-pain case keeps them");
 
   const declined = (id) => run({ TRIAGE_ON: true, triage: { [id]: { disposition: "ruleout" } } }).includes("restraint");
   assert.equal(declined("labs:2"), true, "a blood count is not a scan");
   assert.equal(declined("labs:1"), false, "declining the scan is already paid by the triage award");
+});
+
+test("a case with other screening steps is not given the back-pain case's awards", () => {
+  const flags = (steps) => scored({ SYNTH_PREREQS: steps,
+    revealed: { "history:1": true, "history:2": true, "exam:3": true } }).filter((e) => /^redflag\d/.test(e));
+  // The jaundice case: its third question is about weight, its fourth examination about capacity.
+  assert.deepEqual(flags(["history:1", "history:2", "exam:1"]), ["redflag1"]);
+  // The sore-throat case: its third question is about a cough.
+  assert.deepEqual(flags(["history:1", "history:6", "exam:4"]), ["redflag1"]);
+  assert.deepEqual(flags(["exam:0"]), []);
+});
+
+/* On a reload, or for someone who joins late, the room's record arrives while
+   the page still holds the default (back-pain) case. Its scans that cost points
+   sit where Ken has his blood count, his breath test and his gastroscopy. */
+test("nothing is scored until the picked section has replaced the default case", () => {
+  const room = {
+    sectionSlots: () => [{ position: 1, stage: 1, type: "pbl", sectionId: "ken-pbl" }],
+    SYNTH_PREREQS: BACK_PAIN_STEPS, PENALTIES: [{ id: "pen_xray", item: "labs:2", points: 10 }],
+    revealed: { "history:1": true, "labs:2": true }
+  };
+  assert.deepEqual(scored(room), [], "before");
+  const after = scored(Object.assign({}, room, { _appliedSectionId: "1:ken-pbl",
+    SYNTH_PREREQS: KEN.synthPrereqs, PENALTIES: KEN.penalties, ITEM_IDS: ["history:1", "labs:2"] }));
+  assert.ok(after.includes("firstAsk") && after.includes("firstTest"), "after");
+  assert.ok(!after.some((e) => /^pen_|^redflag/.test(e)));
+  assert.ok(scored(Object.assign({}, room, { sectionSlots: () => [{ position: 1, sectionId: undefined }] }))
+    .includes("pen_xray"), "a session with no picked section is scored at once");
+});
+
+test("the score is checked again when the picked section arrives", () => {
+  const src = read("script.js");
+  // eslint-disable-next-line no-new-func
+  const calls = new Function("window", "CustomEvent", "let _appliedSectionId = null, activeSlot = 1, viewStage = 1, _lastAnnouncedSlot = 1," +
+    "revealed, hypotheses, triage, n = 0; const slotAtStage = () => ({ position: 1, sectionId: 's' }), slotState = () => ({})," +
+    "_legacySlotFor = () => 1, checkScoreEvents = () => { n++; }, applySectionContent = () => { _appliedSectionId = '1:s'; };" +
+    fnSource(src, "refreshActiveSlotState") + "refreshActiveSlotState(); refreshActiveSlotState(); return n;")({ dispatchEvent() {} }, Object);
+  assert.equal(calls, 1);
+});
+
+/* Ken, then a roleplay: a reload during the roleplay puts in the roleplay only,
+   and the page still holds the back-pain case's keywords. */
+test("answers are scored only against keywords that a picked section put in", () => {
+  const room = (o) => scored(Object.assign({
+    sectionSlots: () => [{ position: 1, type: "pbl", sectionId: "ken-pbl" }, { position: 2, type: "roleplay", sectionId: "r" }],
+    _appliedSectionId: "2:r", SCORING: { moduleA: [{ id: "noopioid" }], moduleB: [{ id: "spikes" }] }, familyHits: () => true
+  }, o)).filter((e) => /^concept/.test(e));
+  assert.deepEqual(room({ _sectionScoring: { B: true } }), ["conceptB_spikes"]);
+  assert.deepEqual(room({ _sectionScoring: { A: true, B: true } }), ["conceptA_noopioid", "conceptB_spikes"], "both were put in");
+  assert.deepEqual(room({ sectionSlots: () => [] }), ["conceptA_noopioid", "conceptB_spikes"], "a session with no picked section");
 });
 
 /* A session built by picking sections starts on the default (back-pain) case
