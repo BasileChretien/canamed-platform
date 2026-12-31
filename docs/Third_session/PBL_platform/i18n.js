@@ -403,7 +403,7 @@
       "stage.label.4": "Wrap-up",
 
       // stage 0 (Welcome) chrome
-      "stage.welcome.title": "Welcome to Session 3",
+      "stage.welcome.title": "Welcome to today's session",
       "stage.welcome.intro": "Theme: Learning From Each Other — a student-led exchange session. Everything for today runs from this platform. You move through the session together; a facilitator advances your room from one block to the next.",
       "stage.welcome.grade-note": "Your grade and your standing are not affected by this workshop. The points the platform awards are for in-session learning only — they do not contribute to your university grade. If you disagree with a point or a penalty, tell your facilitator; scoring is reviewable.",
 
@@ -695,7 +695,7 @@
       "modA.chart.investigations.hint": "Order any investigation you think is indicated — these are yours to choose, like the examination. Ordering one that isn't indicated still costs points.",
       "modA.coach.read-case": "Read the case, then ask {patientName}, examine and investigate to work it up.",
       "modA.coach.gather": "Work the case up — ask, examine, investigate. When you're ready, write a working hypothesis to unlock the discussion.",
-      "modA.coach.open-discussion": "✓ Hypotheses in — open Debate & answers and answer the two questions together.",
+      "modA.coach.open-discussion": "✓ Open Debate & answers and answer the two questions together.",
       "modA.coach.bullets-partial": "Capturing answers — {n} still to add to cover both questions.",
       "modA.coach.bullets-complete": "✓ Both questions answered. Add more refinements or wait for your facilitator.",
       "modB.coach.pick-role": "Read the situation together, then take a seat below — there's no wrong choice, and you'll swap roles and replay.",
@@ -750,6 +750,7 @@
       // end-of-session feedback survey (in-platform questionnaire on Wrap-up)
       "survey.title": "Your feedback on today's session",
       "survey.intro": "A short questionnaire helps us improve future sessions. Your answers are linked to you for the CaNaMED study; it's optional and does not affect your grade.",
+      "survey.intro-teaching": "A short questionnaire helps us improve future sessions. You can skip it. The facilitators can see your answers.",
       "survey.preview-intro": "Facilitator preview — this is the questionnaire students complete at wrap-up. Nothing you enter here is saved.",
       "survey.preview-note": "Facilitator preview — students fill this in at wrap-up; nothing is saved here.",
       "survey.start": "Start the questionnaire",
@@ -760,6 +761,7 @@
       "survey.prefilled": "Filled in from your profile — edit if it's not right.",
       "survey.submit": "Send my answers",
       "survey.thanks": "Thank you — your feedback helps us shape the next session. It is linked to you and used for the CaNaMED study; only the facilitators see your identity.",
+      "survey.thanks-teaching": "Thank you — your feedback helps us shape the next session.",
       "survey.likert.1": "Strongly disagree",
       "survey.likert.2": "Disagree",
       "survey.likert.3": "Neutral",
@@ -953,7 +955,7 @@
   // v10s cover DISJOINT locale changes: a browser holding main's v10 would
   // never refetch and would miss the picker's strings entirely. The union
   // therefore needs a number neither side has used.
-  const LOCALE_VERSION = "v43";  // the hint for a vote that waits for a given result
+  const LOCALE_VERSION = "v44";  // the questionnaire for those who refused research
   const _localeLoads = {}; // lang -> Promise<table>; de-dupes concurrent loads
 
   function dispatchLangChange(lang) {

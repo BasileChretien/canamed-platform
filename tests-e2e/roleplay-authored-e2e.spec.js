@@ -180,6 +180,12 @@ test.describe("An authored roleplay, end to end", () => {
     /* SPIKES' own steps must be gone — an antibiotic negotiation handed a
        breaking-bad-news checklist is the exact failure this feature exists for. */
     await expect(list).not.toContainText(/warning shot/i);
+    await page.evaluate(() => window.CanamedI18n.applyI18n(document));   // as a language change does
+    await expect(list.locator("summary")).toContainText(/Calgary/);
+    await expect(list.locator("summary")).not.toContainText(/SPIKES/);
+    for (const id of ["win", "hard"]) {
+      await expect(page.locator("#observer-note-" + id)).not.toHaveAttribute("placeholder", /./);
+    }
   });
 
   test("the phases are the authored timetable", async ({ page }) => {
@@ -190,6 +196,64 @@ test.describe("An authored roleplay, end to end", () => {
       ["brief", "Read the room", 4],
       ["play", "Have the conversation", 11]
     ]);
+    /* And the row the students read says the same: it kept the six shipped
+       phases beside "Phase 1 / 2". */
+    const row = page.locator("#stage-2 .phase-stepper");
+    await expect(row.locator(".phase-step-label")).toHaveText(["Read the room", "Have the conversation"]);
+    await expect(row.locator(".phase-step-time")).toHaveText(["4 min", "11 min"]);
+    await page.evaluate(() => window.CanamedI18n.applyI18n(document));
+    await expect(row.locator(".phase-step")).toHaveCount(2);
+    await expect(page.locator("#modB-role-picker .role-picker-prompt")).not.toContainText(/Phase 3/);
+  });
+
+  test("a built-in roleplay later in the session has its own texts, panels and roles back", async ({ page }) => {
+    await runAuthoredSection(page, await authorScenarioJson(page));
+    const read = () => page.evaluate(() => ({
+      phases: [...document.querySelectorAll("#stage-2 .phase-step-label")].map((n) => n.textContent),
+      ask: document.querySelector("#modB-role-picker .role-picker-prompt").textContent.replace(/\s+/g, " ").trim(),
+      title: document.querySelector("#observer-checklist summary").textContent.trim(),
+      steps: document.querySelectorAll("#observer-checklist li").length,
+      example: document.getElementById("observer-note-hard").placeholder,
+      heading: document.querySelector("#stage-2 .vignette h2").textContent.trim(),
+      situation: [...document.querySelectorAll("#stage-2 .vignette p")].map((n) => n.textContent.replace(/\s+/g, " ").trim()),
+      panels: ["history", "guidelines", "recap", "useful"].map((id) => document.getElementById("refB-panel-" + id).textContent.replace(/\s+/g, " ").trim()),
+      buttons: ["history", "guidelines", "recap", "useful"].map((id) => !document.getElementById("refB-btn-" + id).classList.contains("hidden")),
+      roles: [...document.querySelectorAll("#modB-role-picker .role-chip")].map((n) => n.textContent.trim())
+    }));
+    const own = await read();
+    expect(own.heading).toBe("A difficult discharge");
+    expect(own.buttons).toEqual([false, false, false, true]);
+    expect(own.phases).toHaveLength(2);
+    expect(own.title).toMatch(/Calgary/);
+    await page.evaluate(() => {
+      window.setSessionSections("custom-1,chronic-pain-roleplay");
+      window._test_setViewStage(2);
+      window.renderStage();
+    });
+    await expect.poll(async () => (await read()).phases.length).toBe(6);
+    const shipped = await read();
+    expect(shipped.phases[0]).toMatch(/Set up/);
+    expect(shipped.ask).toMatch(/Phase 3/);
+    expect(shipped.title).toMatch(/SPIKES/);
+    expect(shipped.steps).toBe(6);
+    expect(shipped.example).toMatch(/prognosis/);
+    expect(shipped.heading).toMatch(/Breaking Bad News/);
+    expect(shipped.situation).toHaveLength(1);
+    expect(shipped.situation[0]).toMatch(/Tanaka-Martin/);
+    expect(shipped.buttons).toEqual([true, true, true, true]);
+    for (const text of shipped.panels) expect(text.length).toBeGreaterThan(80);
+    expect(shipped.panels[3]).not.toContain("Ask what home actually looks like tonight.");
+    expect(shipped.roles).toEqual(["Physician", "Patient (60)", "Family (adult child)", "Observer"]);
+
+    // An own case that only renames the shipped roles, then the built-in one again.
+    const rename = (name) => page.evaluate((n) => {
+      window.CURRENT_SECTION_ROLEPLAY = n && { roles: [{ id: "physician", name: n }, { id: "patient" }, { id: "family" }, { id: "observer" }] };
+      window.CanamedSectionContent.refresh();
+    }, name);
+    await rename("Pharmacist");
+    expect((await read()).roles[0]).toBe("Pharmacist");
+    await rename(null);
+    expect((await read()).roles[0]).toBe("Physician");
   });
 
   test("ticking ONE panel hides the three the author did not write", async ({ page }) => {

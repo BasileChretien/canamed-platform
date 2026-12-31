@@ -36,7 +36,10 @@ test("declaring nothing keeps the shipped SPIKES list", () => {
   assert.equal(lib({}).observationFramework(), null,
     "null means 'leave the markup alone' — the built-ins must not re-render");
   const i = SCRIPT.indexOf("function renderObserverChecklist");
-  assert.match(SCRIPT.slice(i, i + 200), /if \(!fw\) return;/);
+  const fn = SCRIPT.slice(i, SCRIPT.indexOf("ul.textContent = \"\"", i));
+  assert.match(fn, /if \(!fw\) \{[\s\S]*return;\n    \}/,
+    "with no framework it must stop before it empties the list");
+  assert.match(fn, /_swapList\(ul, !!fw\)/, "and put back the shipped lines an earlier section replaced");
 });
 
 test("the library ships three frameworks, SPIKES keeping its i18n keys", () => {

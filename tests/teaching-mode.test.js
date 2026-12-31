@@ -782,7 +782,7 @@ test("the research questionnaire is not shown in a teaching session — to the s
     const card = fakeNode("survey-card");
     let mounted = 0, loaded = 0;
     const sandbox = {
-      sessionPurpose: purpose, isRoomAdmin, myRoom: "Room 1",
+      sessionPurpose: purpose, isRoomAdmin, myRoom: "Room 1", myConsent: null,
       el: (id) => (id === "survey-card" ? card : fakeNode(id)),
       _surveyBank: () => [{ id: "q1" }],
       _tFmt: (k, fallback) => fallback || k,
@@ -793,7 +793,7 @@ test("the research questionnaire is not shown in a teaching session — to the s
       setTimeout: () => 0, clearTimeout() {}   // the "no answer" notice: record-blocked-notice.spec
     };
     vm.createContext(sandbox);
-    vm.runInContext(["_buttonsOffUntilBound", "_markBound", "_sayIfNoAnswer", "renderSurvey"].map((n) => extractFn(SCRIPT, n)).join("\n"), sandbox);
+    vm.runInContext(["testTextKey", "_setIntro", "_buttonsOffUntilBound", "_markBound", "_sayIfNoAnswer", "renderSurvey"].map((n) => extractFn(SCRIPT, n)).join("\n"), sandbox);
     card.classList.remove("hidden");
     sandbox.renderSurvey();
     return { hidden: card.has("hidden"), mounted, loaded };
@@ -823,7 +823,7 @@ async function renderCard(which, purpose, rec, intro) {
     intro.textContent = RESEARCH_TEST_TEXTS[intro.dataset.i18n];
   }
   const sandbox = {
-    sessionPurpose: purpose, isRoomAdmin: false, myRoom: "Room 1", _TEST_RUNTIME: {},
+    sessionPurpose: purpose, isRoomAdmin: false, myRoom: "Room 1", _TEST_RUNTIME: {}, myConsent: null,
     el: (id) => (id === which + "test-card-intro" ? intro : (nodes[id] = nodes[id] || fakeNode(id))),
     _testBank: () => [{ id: "q1" }],
     _tFmt: (k) => i18n._T.en[k] || k,
@@ -832,7 +832,7 @@ async function renderCard(which, purpose, rec, intro) {
     recordBlocked() {}, console, Promise, setTimeout, clearTimeout
   };
   vm.createContext(sandbox);
-  vm.runInContext(["testTextKey", "_buttonsOffUntilBound", "_markBound", "_sayIfNoAnswer", "_renderTestCard"].map((n) => extractFn(SCRIPT, n)).join("\n"), sandbox);
+  vm.runInContext(["testTextKey", "_setIntro", "_buttonsOffUntilBound", "_markBound", "_sayIfNoAnswer", "_renderTestCard"].map((n) => extractFn(SCRIPT, n)).join("\n"), sandbox);
   sandbox._renderTestCard(which);
   intro.first = intro.textContent;                       // before the record has been read
   await new Promise((r) => setImmediate(r));

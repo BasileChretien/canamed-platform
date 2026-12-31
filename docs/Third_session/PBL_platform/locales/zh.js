@@ -143,7 +143,7 @@
   "stage.label.section": "第{n}节 — {title}",
   "stage.label.0": "欢迎",
   "stage.label.4": "总结",
-  "stage.welcome.title": "欢迎参加第 3 次会话",
+  "stage.welcome.title": "欢迎参加今天的会话",
   "stage.welcome.intro": "主题:相互学习——学生主导的交流会话。今天的全部内容都在本平台进行。请大家一同推进;主持人会将您所在的房间从一个环节切换到下一个环节。",
   "stage.welcome.grade-note": "本工作坊不会影响您的成绩或在校地位。平台所给予的分数仅用于会话期间的学习,不计入大学成绩。如对某项得分或扣分有异议,请告知主持人;评分可以复核。",
   "room.call-facilitator": "呼叫主持人",
