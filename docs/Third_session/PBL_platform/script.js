@@ -5471,6 +5471,7 @@ function bindSectionRefs(base) {
     R.revealed.on("value", snap => {
       slotState(slot).revealed = snap.val() || {};
       refreshActiveSlotState();
+      const mine = !!myPendingReveal;   // renderCase() clears it
 
       /* S2b-1 — land it in the SLOT's store, then repoint. Writing straight to
          `revealed` would make the last listener to fire win once two PBL slots
@@ -5482,7 +5483,7 @@ function bindSectionRefs(base) {
       if (typeof renderHypotheses === "function") renderHypotheses();
       // A vote can wait for a result (decisionUnlocked): open it now, not at the
       // next event in the room. LOCAL mode redraws everything, so it hid this.
-      renderDecisions();
+      renderDecisions(mine);
     });
     R.hypotheses.on("value", snap => {
       slotState(slot).hypotheses = snap.val() || {};
@@ -8439,7 +8440,8 @@ function _announceDecisions(mod, text) {
   }
 }
 
-function renderDecisions() {
+/* `afterResult`: this student has just opened a result, and its toast is up. */
+function renderDecisions(afterResult) {
   // Preserve keyboard focus + collect the per-module SR tally across the full
   // innerHTML rebuild below (see the _decLive* helpers above). Also snapshot the
   // branched in-card reasoning textareas so a rebuild never wipes typed text.
@@ -8527,20 +8529,25 @@ function renderDecisions() {
   _restoreDecisionFocus(_focusKey);
   // Coach nudge on unlock transitions (locked → unlocked), across both modules.
   // Surfaces a one-liner via toast() so the team sees a new decision opened
-  // without auto-stealing focus. Skipped on the initial paint (empty tracker).
+  // without auto-stealing focus. Skipped on the initial paint (empty tracker),
+  // and until the room's stage is known: what loads before it is not new.
   allUnlockedNow.forEach(id => {
-    if (lastUnlockedDecisionIds.has(id) || lastUnlockedDecisionIds.size === 0) return;
+    if (lastUnlockedDecisionIds.has(id) || lastUnlockedDecisionIds.size === 0 || firstStageFire) return;
     const d = (typeof DECISIONS !== "undefined" ? DECISIONS : []).find(x => x.id === id);
     if (!d) return;
     const lang = _curLang();
-    if (typeof toast === "function") {
+    const room = myRoom;
+    const tell = () => {
+      if (myRoom !== room || (roomVotes[id] || {}).committed) return;
       toast((typeof window.t === "function" ?
             (window.t("modA.decision.unlocked") !== "modA.decision.unlocked"
               ? window.t("modA.decision.unlocked")
               : "A new team decision just opened")
             : "A new team decision just opened"),
             tc(d.prompt, lang));
-    }
+    };
+    // There is one toast: the result keeps it for its 8 seconds, then the news.
+    if (afterResult) setTimeout(tell, 8000); else tell();
     // Auto-open the decide-together / vote panel when a vote becomes due
     // (dry-run: students missed that a decision had opened). Module A's panel
     // lives in the right-column "decisions" tab; Module B's is always visible.
@@ -8554,7 +8561,7 @@ function renderDecisions() {
     }
     try {
       const box = el("decisions-" + (d.module || "A"));
-      if (box && !typing && typeof box.scrollIntoView === "function") {
+      if (box && !typing && !afterResult && typeof box.scrollIntoView === "function") {
         box.scrollIntoView({ behavior: reducedMotion() ? "auto" : "smooth", block: "nearest" });
       }
     } catch (_) { /* scrollIntoView unsupported / detached — non-fatal */ }
