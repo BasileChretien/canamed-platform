@@ -24,7 +24,7 @@ async function tap(locator) {
   await locator.click();
 }
 
-async function createSession(page) {
+async function createSession(page, picks = ["ken-pbl", "chronic-pain-pbl"]) {
   await page.goto("/");
   await page.locator("#splash-go-create").click();
   await page.evaluate(() => window.CanamedLoader.ensureCaseContent());
@@ -36,7 +36,7 @@ async function createSession(page) {
     .evaluateAll((els) => els.map((e) => e.value).filter((v) => v.startsWith("ken")));
   expect(offered).toEqual(["ken-pbl"]);
   await page.evaluate(() => { splashSectionPick.length = 0; renderSectionPick(); });
-  for (const id of ["ken-pbl", "chronic-pain-pbl"]) {
+  for (const id of picks) {
     await page.selectOption("#splash-section-add", id);
     await page.locator("#splash-section-add-btn").click();
   }
@@ -60,7 +60,11 @@ async function joinAsStudent(context, code) {
       Object.defineProperty(window, name, { get: () => null, set: () => {}, configurable: true, enumerable: true });
     }
     try {
-      ["canamed_session", "canamed_resume", "canamed_name"].forEach((k) => localStorage.removeItem(k));
+      // First load only, so that a reload finds the session again.
+      if (!sessionStorage.getItem("ken_loaded")) {
+        ["canamed_session", "canamed_resume", "canamed_name"].forEach((k) => localStorage.removeItem(k));
+        sessionStorage.setItem("ken_loaded", "1");
+      }
       ["canamed_tour_done", "canamed_tour_admin_done", "canamed_tour_student_done", "canamed_tour_student_moda_done"]
         .forEach((k) => localStorage.setItem(k, "v1"));
       localStorage.setItem("canamedModALLMConsent", "1");
@@ -237,6 +241,58 @@ test.describe("Ken's stomach pain — one case, four countries", () => {
     await expect(label("culture")).toHaveText("2. Pain across cultures");
     await expect(label("diagnosis")).toHaveText("1. Your working diagnosis");
     await expect(student.locator("#answer-input-moduleA-culture")).toHaveAttribute("placeholder", /opioids/);
+  });
+
+  test("a reload does not charge Ken's room for the back-pain case's scans", async ({ page, context }) => {
+    test.setTimeout(180_000);
+    const code = await createSession(page);
+    const student = await joinAsStudent(context, code);
+    await expect(page.locator("#prestart-count")).not.toHaveText("0", { timeout: 10_000 });
+    await page.locator("#start-session-btn").click();
+    await expect(student.locator("#app")).toBeVisible({ timeout: 15_000 });
+    await advanceFrom(page, 0, (await student.evaluate(() => window.stageFlow())).length);
+    await expect(student.locator("#modA-vignette-text")).toContainText("Ken Morel", { timeout: 10_000 });
+    // The blood count, the breath test and the gastroscopy: none costs Ken's room anything.
+    await student.evaluate(() => ["labs:2", "labs:3", "labs:4"].forEach((id) => window.reveal(id)));
+    await expect.poll(() => student.evaluate(() => Object.keys(roomScore.auto || {}).includes("firstTest")), { timeout: 15_000 }).toBe(true);
+    const lost = () => student.evaluate(() => Object.keys(roomScore.penalties || {}));
+    expect(await lost()).toEqual([]);
+
+    await student.reload();
+    await expect(student.locator("#modA-vignette-text")).toContainText("Ken Morel", { timeout: 30_000 });
+    await student.waitForFunction(() => !!revealed["labs:4"] && Object.keys(roomScore.auto || {}).includes("firstTest"));
+    // What a wrong charge would need: the time for its write to come back.
+    await student.waitForTimeout(1500);
+    expect(await student.evaluate(() => Object.keys(roomScore.penalties || {}))).toEqual([]);
+    expect(await student.evaluate(() => Object.keys(roomScore.auto || {}).filter((k) => /^redflag/.test(k)))).toEqual([]);
+  });
+
+  test("a reload during the next roleplay does not score Ken's answers as the back-pain case's", async ({ page, context }) => {
+    test.setTimeout(180_000);
+    const code = await createSession(page, ["ken-pbl", "chronic-pain-roleplay"]);
+    const student = await joinAsStudent(context, code);
+    await expect(page.locator("#prestart-count")).not.toHaveText("0", { timeout: 10_000 });
+    await page.locator("#start-session-btn").click();
+    await expect(student.locator("#app")).toBeVisible({ timeout: 15_000 });
+    const total = (await student.evaluate(() => window.stageFlow())).length;
+    await advanceFrom(page, 0, total);
+    await expect(student.locator("#modA-vignette-text")).toContainText("Ken Morel", { timeout: 10_000 });
+    // "ibuprofen" is a keyword of the back-pain case's "no strong opioids" idea.
+    await student.evaluate(() => refAnswers.moduleA.push({ name: myName, cid: clientId, text: "Stop the ibuprofen", at: Date.now() }));
+    await student.waitForFunction(() => Object.values(answers.moduleA).some((a) => /ibuprofen/.test(a.text)));
+    await advanceFrom(page, 1, total);
+    const onRoleplay = () => student.waitForFunction(() => activeSlot === 2 && /^2:/.test(_appliedSectionId || "") &&
+      Object.values(answers.moduleA).some((a) => /ibuprofen/.test(a.text)), null, { timeout: 30_000 });
+    await onRoleplay();
+    const ideas = () => student.evaluate(() => Object.keys(roomScore.auto || {}).filter((k) => /^conceptA_/.test(k)).sort());
+    const before = await ideas();
+    expect(before).not.toContain("conceptA_noopioid");
+
+    await student.reload();
+    await onRoleplay();
+    await student.evaluate(() => checkScoreEvents());
+    await student.waitForTimeout(1500);
+    expect(await ideas()).toEqual(before);
   });
 
   test.describe("without section-content.js", () => {

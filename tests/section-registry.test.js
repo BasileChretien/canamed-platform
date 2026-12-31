@@ -49,6 +49,7 @@ test("the branched case keeps its existing id (branchedRef points at it)", () =>
   const b = SECTIONS["ward-escalation-branched"];
   assert.ok(b, "the branched section must be in the library");
   assert.equal(b.type, "branched");
+  assert.deepEqual([...b.content.synthPrereqs], [], "its own list, so that the last case's is not left in place");
   assert.ok(b.content.decisions.length > 0, "its graph must come through");
 });
 
