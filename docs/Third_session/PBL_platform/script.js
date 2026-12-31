@@ -2441,8 +2441,10 @@ function refreshActiveSlotState() {
   /* S2b-2 — and the WRITE refs follow the same slot, so an item revealed while
      looking at section 3 lands in section 3's node, not section 1's. */
   if (typeof pointSectionRefs === "function") pointSectionRefs();
-  /* S3c — and so does the CONTENT. */
+  /* S3c — and so does the CONTENT. The score waits for it (checkScoreEvents). */
+  const before = _appliedSectionId;
   applySectionContent(slot);
+  if (!before && _appliedSectionId) checkScoreEvents();
   // Per-slot chat: the panel is mounted once per room; tell it the slot on screen.
   window.CANAMED_ACTIVE_SLOT = activeSlot;
   window.CANAMED_FIRST_PBL_SLOT = _legacySlotFor("pbl");
@@ -2479,6 +2481,7 @@ function refreshActiveSlotState() {
  * assignments are cheap but rebuildCaseDerived() is not, and re-running it
  * mid-stage would rebuild ITEM_IDS underneath a half-rendered board. */
 let _appliedSectionId = null;
+let _sectionScoring = {};  // module letter → a picked section has put its keywords in
 function applySectionContent(slot) {
   if (typeof window === "undefined") return;
   if (!slot || !slot.sectionId) return;          // no pick ⇒ leave the globals alone
@@ -2516,6 +2519,7 @@ function applySectionContent(slot) {
     if (mod) {
       window.SCORING = window.SCORING || {};
       window.SCORING["module" + mod] = c.scoring;
+      _sectionScoring[mod] = true;
     }
   }
   /* The LLM-chat consultation scoring travels with a PBL section too. It is a
@@ -5309,6 +5313,7 @@ function enterRoom(roomName, asAdmin) {
      leave the previous room's reveals in sectionState, and the next room's
      first refreshActiveSlotState() would hand them straight back. */
   sectionState = {}; activeSlot = 1; _appliedSectionId = null; _lastAnnouncedSlot = null;
+  _sectionScoring = {};
   revealed = {}; hypotheses = {};
   presence = {}; typingState = {}; seenFindingIds = {};
   myPendingReveal = null;
@@ -7784,6 +7789,12 @@ function renderCase() {
 function scoreTx(ref, fn) { return ref.transaction(fn, undefined, false); }
 function checkScoreEvents() {
   if (isRoomAdmin || !refScore) return;
+  /* On a reload the room's record arrives before the picked section does: until
+     then the page still holds the default case, whose items, penalties and
+     keywords would be scored against another case's room. */
+  const first = sectionSlots()[0];
+  const picked = first && first.sectionId;
+  if (picked && !_appliedSectionId) return;
   const earned = roomScore.auto || {};
   const want = {};                       // eventId -> points
   const setWant = ev => {
@@ -7797,12 +7808,13 @@ function checkScoreEvents() {
   if (hasGroup("history")) setWant("firstAsk");
   if (hasGroup("exam")) setWant("firstExam");
   if (hasGroup("labs")) setWant("firstTest");
-  // a case that lists no screening steps has none to reward
-  if (SYNTH_PREREQS.length) {
-    if (revealed["history:1"]) setWant("redflag1");
-    if (revealed["history:2"]) setWant("redflag2");
-    if (revealed["exam:3"]) setWant("redflag3");
-  }
+  /* Only a step the case lists is a screening step. The last two awards name
+     the back-pain case's own ("cauda equina", "the legs"). */
+  const lists = id => SYNTH_PREREQS.indexOf(id) !== -1;
+  const backPain = lists("history:1") && lists("history:2") && lists("exam:3");
+  if (lists("history:1") && revealed["history:1"]) setWant("redflag1");
+  if (backPain && revealed["history:2"]) setWant("redflag2");
+  if (backPain && revealed["exam:3"]) setWant("redflag3");
 
   /* A case can say that one of these four is not imaging (`imaging: false`). */
   const scans = ["labs:1", "labs:2", "labs:3", "labs:4"].filter(id =>
@@ -7856,6 +7868,8 @@ function checkScoreEvents() {
   // concept families - key ideas recognised in the team's answers (case-content.js)
   if (typeof SCORING !== "undefined") {
     [["A", aEntries], ["B", bEntries]].forEach(pair => {
+      // on a reload at the roleplay, no clinical case has come yet, and vice versa
+      if (picked && !_sectionScoring[pair[0]]) return;
       const text = normalizeForScore(pair[1].map(e => e.text).join("  ||  "));
       (SCORING["module" + pair[0]] || []).forEach(fam => {
         if (familyHits(fam, text)) setWant("concept" + pair[0] + "_" + fam.id);

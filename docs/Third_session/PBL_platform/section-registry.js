@@ -341,6 +341,8 @@
           format: "branched",
           decisions: scenario.decisions || [],
           characters: scenario.characters || [],
+          // its own list, so that the last case's does not stay in place
+          synthPrereqs: scenario.synthPrereqs || [],
           finalStep: scenario.finalStep || null,
           documents: scenario.documents || null
         },
