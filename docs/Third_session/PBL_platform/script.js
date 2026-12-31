@@ -5480,6 +5480,9 @@ function bindSectionRefs(base) {
       // (red-flag screen: history:1 + history:2 + exam:3). Re-render
       // the hypotheses block so its visible lock state stays in sync.
       if (typeof renderHypotheses === "function") renderHypotheses();
+      // A vote can wait for a result (decisionUnlocked): open it now, not at the
+      // next event in the room. LOCAL mode redraws everything, so it hid this.
+      renderDecisions();
     });
     R.hypotheses.on("value", snap => {
       slotState(slot).hypotheses = snap.val() || {};

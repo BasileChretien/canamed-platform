@@ -69,6 +69,15 @@ test("listeners write into the SLOT, not straight onto the pointer", () => {
   assert.match(fn, /refreshActiveSlotState\(\)/);
 });
 
+test("an opened result redraws the votes that wait for it", () => {
+  /* decisionUnlocked() reads the opened results (labsRevealed, revealedAny), so
+     their listener has to draw the votes. Behaviour: the emulator's
+     vote-opens-after-result.spec.js; LOCAL mode cannot show the fault. */
+  const i = SCRIPT.indexOf('R.revealed.on("value"');
+  const fn = SCRIPT.slice(i, SCRIPT.indexOf("R.hypotheses.on(", i));
+  assert.match(fn, /\n\s*renderDecisions\(\);/);
+});
+
 test("teardown clears the whole store, not just the pointer", () => {
   /* Clearing only the pointer leaves the previous room's reveals behind, and
      the next room's first refresh hands them straight back. */

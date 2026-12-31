@@ -1042,6 +1042,8 @@ const TTI_LIMIT_MS = onCI ? 6000 : 3000;
 //     connection, answer boxes open once every vote is locked, texts for those
 //     who refused research (shell v230): 158.56 -> 158.76 KB. MARGIN ~0.24 KB.
 //     The role chips' renderer moved to section-content.js (lazy).
+//   2027-01-01: CAP UNCHANGED (159). A vote that waits for a result opens with
+//     it (shell v231): 158.76 -> 158.77 KB. MARGIN ~0.23 KB.
 const FIRST_PARTY_BYTES_LIMIT_KB = 159;
 
 test.describe("Perf budget — splash", () => {
