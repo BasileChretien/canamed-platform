@@ -4742,7 +4742,8 @@ var FACILITATOR_NOTES = {
  * `v` is a Likert integer 1..5, a single-choice string, or free text. Optional
  * and skippable — it never blocks closing the session.
  *
- * This bank is SCENARIO-INDEPENDENT (one shared instrument across all cases),
+ * One shared instrument across all cases; an item with `cases` (section slugs)
+ * is asked only in a session that plays one of them (_surveyBank, script.js),
  * so it lives as a single global rather than per-scenario. Item shape:
  *   { id, type: "single" | "likert" | "open",
  *     section: { en, fr, ja },           // group heading (printed when it changes)
@@ -4791,7 +4792,7 @@ var SURVEY = [
     q: { en: "I learned something new about clinical reasoning.",
          fr: "J'ai appris quelque chose de nouveau sur le raisonnement clinique.",
          ja: "臨床推論について新しいことを学んだ。" } },
-  { id: "learn_drugrequest", type: "likert",
+  { id: "learn_drugrequest", type: "likert", cases: ["chronic-pain", "sore-throat"],
     section: { en: "Learning & engagement", fr: "Apprentissage et engagement", ja: "学びと関与" },
     q: { en: "I am more confident about how to respond when a patient requests a specific medication.",
          fr: "Je me sens plus à l'aise pour répondre lorsqu'un patient demande un médicament précis.",
@@ -4803,17 +4804,17 @@ var SURVEY = [
          ja: "画像検査などの検査が適応となる場合とそうでない場合を、より理解できた。" } },
 
   /* — Responsible prescribing & communication (Likert) ——————————— */
-  { id: "rp_chronicpain", type: "likert",
+  { id: "rp_chronicpain", type: "likert", cases: ["chronic-pain"],
     section: { en: "Responsible prescribing & communication", fr: "Prescription responsable et communication", ja: "責任ある処方とコミュニケーション" },
     q: { en: "I feel better prepared to manage chronic pain without relying on strong opioids.",
          fr: "Je me sens mieux préparé·e à prendre en charge une douleur chronique sans recourir aux opioïdes forts.",
          ja: "強オピオイドに頼らずに慢性疼痛を管理する準備が、より整ったと感じる。" } },
-  { id: "rp_breakbadnews", type: "likert",
+  { id: "rp_breakbadnews", type: "likert", cases: ["chronic-pain", "jaundice"],
     section: { en: "Responsible prescribing & communication", fr: "Prescription responsable et communication", ja: "責任ある処方とコミュニケーション" },
     q: { en: "I feel more prepared to break bad news to a patient.",
          fr: "Je me sens mieux préparé·e à annoncer une mauvaise nouvelle à un patient.",
          ja: "患者に悪い知らせを伝える準備が、より整ったと感じる。" } },
-  { id: "rp_familywithhold", type: "likert",
+  { id: "rp_familywithhold", type: "likert", cases: ["chronic-pain", "jaundice"],
     section: { en: "Responsible prescribing & communication", fr: "Prescription responsable et communication", ja: "責任ある処方とコミュニケーション" },
     q: { en: "I better understand how to respond when a family asks me to withhold information from a patient.",
          fr: "Je comprends mieux comment réagir lorsqu'une famille me demande de cacher une information au patient.",
@@ -4890,7 +4891,7 @@ var SURVEY = [
     q: { en: "What did you think of the online platform — what worked well, and what should be improved?",
          fr: "Qu'avez-vous pensé de la plateforme en ligne — ce qui a bien fonctionné et ce qui devrait être amélioré ?",
          ja: "オンラインプラットフォームについてどう感じましたか — うまくいった点、改善すべき点は?" } },
-  { id: "open_request", type: "open",
+  { id: "open_request", type: "open", cases: ["chronic-pain", "sore-throat"],
     section: { en: "Your comments", fr: "Vos commentaires", ja: "ご意見" },
     q: { en: "What did you learn about handling a patient's request for a specific drug, or about prescribing responsibly?",
          fr: "Qu'avez-vous appris sur la gestion d'une demande de médicament précis, ou sur la prescription responsable ?",

@@ -172,6 +172,7 @@ async function readTestCards(page, code, research) {
     await page.locator("#year-input").selectOption({ index: 1 });
     await page.locator("#english-input").selectOption({ index: 1 });
     await page.locator("#consent-workshop").check();
+    if (research !== "refused") await page.locator("#consent-research").check();
   }
   await page.locator("#join-btn").dispatchEvent("click");
   await expect(page.locator("#waiting")).toBeVisible({ timeout: 15_000 });
@@ -540,6 +541,15 @@ test.describe("Research session — unchanged by teaching mode", () => {
     expect(shown.pre).toBe("Before today's workshop starts, your facilitator has set up a short multiple-choice check on the scenario you're about to discuss. It's optional and your answers do not affect your grade; your answers are linked to you for the CaNaMED study.");
     expect(shown.post).toBe("Now that the workshop is finished, a short multiple-choice check helps us see what changed during today's session. It's optional and your answers do not affect your grade; your answers are linked to you for the CaNaMED study.");
     expect(shown.result).toContain("They are linked to you and used for the CaNaMED study.");
+  });
+
+  test("someone who refused research reads no claim that the answers go to the study", async ({ page }) => {
+    await pinGateway(page, false);
+    const shown = await readTestCards(page, await createSession(page), "refused");
+    for (const card of ["pre", "post", "result"]) {
+      expect(shown[card].length, card).toBeGreaterThan(20);
+      expect(shown[card], card).not.toMatch(/study|linked/i);
+    }
   });
 
   test("the facilitator's research exports are available, with no notice", async ({ page }) => {

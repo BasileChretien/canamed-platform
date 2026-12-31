@@ -2393,6 +2393,7 @@ let joined = false;
 let isRoomAdmin = false;   // an admin is currently viewing a room
 let wired = false;         // room-view event listeners attached once
 let firstStageFire = true; // detect a late join (room already past stage 0)
+let _backInRoom = false;   // a reload: this browser was in this room already
 let roomStage = 0;         // the room's stage (admin-controlled)
 let viewStage = 0;         // the stage this participant is looking at (<= roomStage)
 let _lastRenderedViewStage = -1; // last stage we scrolled-to-top for (see renderStage)
@@ -4351,10 +4352,18 @@ function _mountTestRunner(which) {
 function renderPreTest() { return _renderTestCard("pre"); }
 function renderPostTest() { return _renderTestCard("post"); }
 
-/* A teaching session's test cards say nothing about the study, linkage or
-   grades (tests/teaching-mode.test.js). */
+/* The cards say nothing about the study in a teaching session
+   (tests/teaching-mode.test.js), nor to someone who refused research. */
 function testTextKey(key) {
-  return sessionPurpose === "teaching" ? key + "-teaching" : key;
+  return sessionPurpose === "teaching" || (myConsent && !myConsent.research) ? key + "-teaching" : key;
+}
+/* Before a card is shown, and on the node: a language change repaints it
+   from data-i18n. */
+function _setIntro(node, key) {
+  key = testTextKey(key);
+  if (!node || node.dataset.i18n === key) return;
+  node.dataset.i18n = key;
+  node.textContent = _tFmt(key);
 }
 
 /* A card shows while the participant's own record is still being read, and its
@@ -4392,13 +4401,7 @@ function _renderTestCard(which) {
     card.classList.add("hidden");
     return;
   }
-  /* Before the card is shown, and on the node: a language change repaints it
-     from data-i18n. */
-  const introNode = el(introId), introKey = testTextKey("test." + which + ".intro");
-  if (introNode && introNode.dataset.i18n !== introKey) {
-    introNode.dataset.i18n = introKey;
-    introNode.textContent = _tFmt(introKey);
-  }
+  _setIntro(el(introId), "test." + which + ".intro");
   _buttonsOffUntilBound(startBtnId, skipBtnId);
   card.classList.remove("hidden");
   const again = () => _renderTestCard(which);
@@ -4423,7 +4426,8 @@ function _renderTestCard(which) {
     const skipped = rec && rec.skipped === true;
     if (completed) {
       // already took it — hide intro/buttons, show a short "thanks" line
-      if (intro) intro.textContent = _tFmt("test.already-done");
+      if (intro) intro.textContent = _tFmt("test.already-done") + (typeof rec.score === "number"
+        ? " " + _tFmt("test.score-line", { n: rec.score, total: bank.length }) : "");
       startBtn.dataset.done = "1";
       startBtn.classList.add("hidden");
       skipBtn.classList.add("hidden");
@@ -4480,7 +4484,10 @@ function _renderTestCard(which) {
  * renders one scrollable form (a survey gives no per-item feedback, so the
  * one-question-at-a-time runner the tests use would only add friction). */
 function _surveyBank() {
-  return Array.isArray(window.SURVEY) ? window.SURVEY : [];
+  // an item about one case is asked only when that case was played
+  const played = i => !i.cases || sectionSlots().some(s => !s.sectionId ||
+    i.cases.some(c => s.sectionId.indexOf(c + "-") === 0));
+  return Array.isArray(window.SURVEY) ? window.SURVEY.filter(played) : [];
 }
 function _surveyRef() {
   // survey lives under the room subtree, keyed by clientId (per-tab), exactly
@@ -4667,7 +4674,7 @@ function _mountSurveyForm(preview) {
       body.innerHTML = "";
       const done = document.createElement("p");
       done.className = "survey-thanks";
-      done.textContent = _tFmt("survey.thanks");
+      done.textContent = _tFmt(testTextKey("survey.thanks"));
       body.appendChild(done);
     }).catch(() => { submit.disabled = false; });
   });
@@ -4708,6 +4715,7 @@ function renderSurvey() {
   if (!myRoom) { card.classList.add("hidden"); return; }
   // Post-test gate dropped 2026-06-16 (PI request): the questionnaire now always
   // shows for students at wrap-up, independent of the post-test.
+  _setIntro(el("survey-card-intro"), "survey.intro");
   _buttonsOffUntilBound("survey-start-btn", "survey-skip-btn");
   card.classList.remove("hidden");
   const slow = _sayIfNoAnswer("survey-start-btn", () => blocked());
@@ -5120,7 +5128,7 @@ function revealModARightCol() {
   // Debate + final answers now reveal on the ≥1-hypothesis phase gate
   // (2026-06-02), together with the Synthesis section — not on the synthesis
   // being revealed.
-  const gateOpen = (typeof phaseGateOpen === "function") && phaseGateOpen();
+  const gateOpen = answersOpen();
 
   const reveal = {
     decisions: histDone && examDone,
@@ -5296,6 +5304,7 @@ function enterRoom(roomName, asAdmin) {
   if (!asAdmin) ltiReportCompletion();
   roomStage = 0; viewStage = 0;
   firstStageFire = true;
+  _backInRoom = !!resumeData && resumeData.sessionNum === sessionNum && resumeData.room === roomName;
   /* S2b-1 — clear the per-slot store too. Clearing only the pointer would
      leave the previous room's reveals in sectionState, and the next room's
      first refreshActiveSlotState() would hand them straight back. */
@@ -5575,6 +5584,27 @@ function pointSectionRefs() {
     R ? R.answers : null;
 }
 
+/* My line in the list of people present, which the votes and the role draw
+   count. The server takes it out when this device loses the connection (a
+   locked phone), so it is put back when the list comes without it. A refused
+   line is not written again: each refusal would bring the same list back. */
+let presenceState = "";   // "" | "writing" | "missed" | "refused" | "left"
+function assertPresence() {
+  if (isRoomAdmin || presenceState === "refused" || presenceState === "left") return;
+  if (presenceState) { presenceState = "missed"; return; }
+  presenceState = "writing";
+  const at = refPresence;
+  const end = ok => {
+    if (at !== refPresence || presenceState === "left") return;
+    const again = ok && presenceState === "missed" && !presence[clientId];
+    presenceState = ok ? "" : "refused";
+    if (again) assertPresence();
+  };
+  // A role pick goes too, so that no stale claim lingers.
+  [at, refTyping, refRoleChoices].forEach(r => r.child(clientId).onDisconnect().remove());
+  at.child(clientId).set({ name: myName, at: serverNow() }).then(() => end(true), () => end(false));
+}
+
 function startRoom() {
   const base = sPath("rooms/" + myRoom);
   refStage = db.ref(base + "/stage");
@@ -5605,12 +5635,8 @@ function startRoom() {
   }
 
   if (!isRoomAdmin) {
-    const myPresence = refPresence.child(clientId);
-    myPresence.set({ name: myName, at: serverNow() });
-    myPresence.onDisconnect().remove();
-    refTyping.child(clientId).onDisconnect().remove();
-    // Drop my role pick when I disconnect so a stale claim doesn't linger.
-    refRoleChoices.child(clientId).onDisconnect().remove();
+    presenceState = "";
+    assertPresence();
   }
   // Render the room's live role picks on every change (admins observing a
   // room see them too). renderRoleChoices is a no-op if the picker DOM for
@@ -5643,7 +5669,7 @@ function startRoom() {
 
   refStage.on("value", snap => {
     const newStage = typeof snap.val() === "number" ? snap.val() : 0;
-    if (firstStageFire && !isRoomAdmin && newStage > 0) showLateBanner(newStage);
+    if (firstStageFire && !isRoomAdmin && newStage > 0 && !_backInRoom) showLateBanner(newStage);
     firstStageFire = false;
     if (isRoomAdmin) {
       roomStage = newStage; viewStage = newStage;
@@ -5659,6 +5685,7 @@ function startRoom() {
 
   refPresence.on("value", snap => {
     presence = snap.val() || {};
+    if (!presence[clientId]) assertPresence();
     renderPresence();
     renderDecisions();   // voter dots + the "X of Y voted" status depend on presence
   });
@@ -5820,6 +5847,7 @@ function startRoom() {
         if (isRoomAdmin || !claim || claim.room === myRoom) return;
         const room = claimedRoom(claim, roomCount);
         if (!room) { _notConfirmed(); return; }
+        presenceState = "left";
         try { refPresence.child(clientId).remove(); refTyping.child(clientId).remove(); } catch (_) {}
         if (refMyPool) refMyPool.child("room").set(room).catch(() => {});
         enterRoom(room, false);
@@ -7618,6 +7646,14 @@ function keyRevealed() {
 function phaseGateOpen() {
   return (typeof hypothesisCount === "function") && hypothesisCount() >= 1;
 }
+/* The answer boxes also open once the team has locked every vote of the case:
+   a team that had chosen its treatment could not find where to write it. The
+   awards keep to the gate above. */
+function answersOpen() {
+  const votes = (typeof DECISIONS !== "undefined" ? DECISIONS : []).filter(d => d.module === "A");
+  return phaseGateOpen() || (votes.length > 0 &&
+    votes.every(d => ((roomVotes[d.id] || {}).committed || {}).choice != null));
+}
 
 /* Test hooks — top-level `let` bindings (revealed, ITEM_IDS, CASE) are
  * script-scoped and can't be reached via `window.X = ...` assignments from E2E
@@ -8176,6 +8212,8 @@ function announceDecision(id) {
 function votablePresentCount() {
   return Object.keys(presence || {}).filter(cid => presence[cid]).length;
 }
+/* Someone may vote and then lose the connection: never "4 of 3 voted". */
+function votersCount(ballots) { return Math.max(votablePresentCount(), ballots); }
 
 /* render the team-decision cards for Module A and Module B */
 let lastDecisionBallotCount = 0;
@@ -8708,7 +8746,7 @@ function buildDecision(d, srSink) {
     }
   } else {
     // not locked yet: the status line + the lock-in button
-    const present = votablePresentCount();
+    const present = votersCount(totalBallots);
     const need = Math.min(2, Math.max(1, present));
     const canLock = totalBallots >= need;
     const foot = document.createElement("div");
@@ -8747,7 +8785,7 @@ function buildDecision(d, srSink) {
     if (committed != null) {
       srSink.push(_lbl + ": " + locked);
     } else {
-      const _present = votablePresentCount();
+      const _present = votersCount(totalBallots);
       srSink.push(_lbl + ": " +
         (_present ? totalBallots + " of " + _present + " voted" : totalBallots + " voted"));
     }
@@ -9011,7 +9049,7 @@ function updateModANextStep() {
 
   // Phase gate: the team works the case up freely, then commits ≥1 working
   // hypothesis — that unlocks the merged Debate & answers section.
-  const gateOpen = (typeof phaseGateOpen === "function") ? phaseGateOpen() : false;
+  const gateOpen = answersOpen();
 
   // State machine (highest-priority match wins).
   if (revealedCount === 0) {
@@ -9025,7 +9063,7 @@ function updateModANextStep() {
     _coachSetAction(actionsEl, null);
   } else if (modAAnswerEntries.length === 0) {
     textEl.textContent = _coachT("modA.coach.open-discussion",
-      "✓ Hypotheses in — open Debate & answers and answer the two questions together.");
+      "✓ Open Debate & answers and answer the two questions together.");
     _coachSetAction(actionsEl, null);
   } else if (!allBulletsCovered) {
     const remaining = 2 - bulletsCovered.size;
@@ -10585,6 +10623,7 @@ function initVisitorCheck() {
 }
 function leaveAndReload() {
   forgetVisitor(true);
+  presenceState = "left";
   try {
     if (refMyPool) refMyPool.remove();
     resetPoolRowState();

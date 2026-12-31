@@ -307,14 +307,44 @@
     }
     return null;
   }
+  /* A list a section replaces: the shipped lines are set aside, and put back
+     for a built-in roleplay later in the same session. True = put back. */
+  function _swapList(list, own) {
+    if (own) {
+      if (!list._shipped) list._shipped = Array.from(list.children);
+    } else if (list._shipped) {
+      list.replaceChildren(...list._shipped);
+      list._shipped = null;
+      return true;
+    }
+    return false;
+  }
+  function _translate(node) {
+    const I = (typeof window !== "undefined") && window.CanamedI18n;
+    if (I && typeof I.applyI18n === "function") I.applyI18n(node);
+  }
   function renderObserverChecklist() {
     const fw = observationFramework();
-    if (!fw) return;                 // built-in: leave the shipped SPIKES list
     const root = document.getElementById("observer-checklist");
     if (!root) return;
     const ul = root.querySelector("ul");
     if (!ul) return;
     const lang = (typeof _curLang === "function") ? _curLang() : "en";
+    /* The shipped title names SPIKES and the two note boxes give examples from
+       a bad-news talk: another framework has its own name, and no example. */
+    const own = !!fw && fw !== OBSERVATION_FRAMEWORKS.spikes;
+    _answerText(root.querySelector("summary [data-i18n], summary [data-shipped-i18n]"),
+      own ? ((typeof tc === "function") ? tc(fw.label, lang) : String(fw.label)) : null);
+    root.querySelectorAll("textarea").forEach(box => _answerText(box, own ? "" : null));
+    const back = _swapList(ul, !!fw);
+    if (!own) _translate(root);
+    if (!fw) {                       // built-in: the shipped SPIKES list
+      if (back) {
+        root.dataset.wired = "";
+        if (typeof initObserverChecklist === "function") initObserverChecklist();
+      }
+      return;
+    }
     ul.textContent = "";
     fw.steps.forEach(step => {
       const li = document.createElement("li");
@@ -427,11 +457,23 @@
      built-ins, so their hand-authored chips and i18n attributes survive. */
   function renderPhaseStepper() {
     const authored = roleplayPhases();
-    if (!authored) return;
     const stage = document.getElementById(MODULE_PROGRESS.B.stageId);
     const nav = stage && stage.querySelector(".phase-stepper");
     const list = nav && nav.querySelector(".phase-stepper-list");
     if (!list) return;
+    /* The shipped sentence gives the observer a task in "Phase 3". */
+    const ask = stage.querySelector(".role-picker-prompt");
+    _answerText(ask, authored ? "Pick your role for this roleplay." : null);
+    const back = _swapList(list, !!authored);
+    if (!authored) {
+      if (!back) return;
+      nav.setAttribute("data-steps", String(list.children.length));
+      if (ask) _translate(ask.parentNode);
+      _translate(list);
+      nav._wired = false;
+      if (typeof initModBPhaseNav === "function") initModBPhaseNav();
+      return;
+    }
     const lang = (typeof _curLang === "function") ? _curLang() : "en";
     nav.setAttribute("data-steps", String(authored.length));
     list.textContent = "";
@@ -623,6 +665,8 @@
   root.renderRoleplayPanels = renderRoleplayPanels;
   root.OBSERVATION_FRAMEWORKS = OBSERVATION_FRAMEWORKS;
   root.observationFramework = observationFramework;
+  root._swapList = _swapList;
+  root._translate = _translate;
   root.renderObserverChecklist = renderObserverChecklist;
   root.ROLEPLAY_CARDS = ROLEPLAY_CARDS;
   root.roleplayPhases = roleplayPhases;
@@ -647,6 +691,7 @@
     try { renderPblPanels(); } catch (e) {}
     try { renderPblView(); } catch (e) {}
     try { renderObserverChecklist(); } catch (e) {}
+    try { renderPhaseStepper(); } catch (e) {}
     try { renderRoleplayVignette(); } catch (e) {}
   } };
 })(typeof window !== "undefined" ? window : this);

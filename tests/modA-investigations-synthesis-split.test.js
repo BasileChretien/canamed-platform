@@ -53,8 +53,8 @@ test("phaseGateOpen() is the ≥1-hypothesis gate and drives the Debate", () => 
     "reveal() no longer carries the synthesis gate guard");
   // The discussion-prompt subsystem was removed in module-set M3a (dormant DOM);
   // revealModARightCol() now unlocks the Debate & answers tab on the gate.
-  assert.match(SCRIPT, /const gateOpen = \(typeof phaseGateOpen === "function"\) && phaseGateOpen\(\);/,
-    "revealModARightCol() unlocks the Debate & answers tab on phaseGateOpen()");
+  assert.match(SCRIPT, /const gateOpen = answersOpen\(\);/,
+    "revealModARightCol() unlocks the Debate & answers tab on answersOpen()");
 });
 
 test("the stage-4 take-home export carries the clinical-synthesis write-up", () => {

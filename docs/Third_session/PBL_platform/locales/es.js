@@ -143,7 +143,7 @@
   "stage.label.section": "Sección {n} — {title}",
   "stage.label.0": "Bienvenida",
   "stage.label.4": "Cierre",
-  "stage.welcome.title": "Bienvenido/a a la Sesión 3",
+  "stage.welcome.title": "Bienvenido/a a la sesión de hoy",
   "stage.welcome.intro": "Tema: Aprender unos de otros — una sesión de intercambio liderada por estudiantes. Todo el día de hoy se desarrolla desde esta plataforma. Avanzan juntos; un/a facilitador/a hace pasar su sala de un bloque al siguiente.",
   "stage.welcome.grade-note": "Su calificación y su situación académica no se ven afectadas por este taller. Los puntos que otorga la plataforma son únicamente para el aprendizaje durante la sesión — no contribuyen a su nota universitaria. Si está en desacuerdo con un punto o una penalización, dígaselo a su facilitador/a; la puntuación es revisable.",
   "room.call-facilitator": "Llamar a un/a facilitador/a",

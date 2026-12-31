@@ -1036,6 +1036,10 @@ const TTI_LIMIT_MS = onCI ? 6000 : 3000;
 //     setup): 158.41 KB. MARGIN ~0.59 KB.
 //   2026-12-30: CAP UNCHANGED (159). Screening awards follow the case's own list
 //     (shell v228): 158.41 KB, as before. MARGIN ~0.59 KB.
+//   2026-12-31: CAP UNCHANGED (159). The list of people present after a lost
+//     connection, answer boxes open once every vote is locked, texts for those
+//     who refused research (shell v230): 158.41 -> 158.81 KB. MARGIN ~0.19 KB;
+//     with #553 (v229) as well: 158.95 KB, ~0.05 KB.
 const FIRST_PARTY_BYTES_LIMIT_KB = 159;
 
 test.describe("Perf budget — splash", () => {

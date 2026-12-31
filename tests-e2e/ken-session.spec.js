@@ -12,7 +12,8 @@
  *   4. the treatment vote stays shut until a test is chosen AND a result that
  *      shows the infection is read (a normal blood count is not one),
  *      and a country's treatment is accepted as a safe answer;
- *   5. the two answer boxes ask about Ken, and a prescription line is saved
+ *   5. the two answer boxes open once both votes are locked, with no hypothesis
+ *      written; they ask about Ken, and a prescription line is saved
  *      under the database key it has always used;
  *   6. moving on to the back-pain case puts its own panels and questions back.
  */
@@ -178,13 +179,8 @@ test.describe("Ken's stomach pain — one case, four countries", () => {
     await tap(student.locator("#refA-btn-guidelines"));
     await expect(panel).toBeHidden();
 
-    // 5a. A hypothesis opens the answers (the shipped gate).
-    await student.evaluate(() => {
-      const d = document.getElementById("chart-hypotheses"); if (d) d.open = true;
-    });
-    await student.locator("#hypothesis-input").fill("Infection of the stomach");
-    await tap(student.locator("#hypothesis-add-btn"));
-    await expect(student.locator("#hypothesis-list li")).toHaveCount(1);
+    // 5a. No hypothesis: the answers wait for the votes.
+    await expect(student.locator("#rcol-tab-answers")).toBeHidden();
     await expect(student.locator("#modA-next-step-text")).not.toContainText(/across cultures/);
 
     // The session was built from sections: the back-pain case's screening steps are gone.
@@ -210,6 +206,7 @@ test.describe("Ken's stomach pain — one case, four countries", () => {
     await expect(decisions, "and the team is told which result opens the vote").toContainText(/Breath or stool test.*Gastroscopy/);
     await open("Gastroscopy");
     await expect(card(student, "dec_ken_treatment")).toHaveCount(1, { timeout: 10_000 });
+    await expect(student.locator("#rcol-tab-answers"), "one vote is still open").toBeHidden();
     await decide(student, "dec_ken_treatment", /^Japan: 7 days/);
     await expect(decisions.locator(".dec-result.good")).toHaveCount(2);
 
