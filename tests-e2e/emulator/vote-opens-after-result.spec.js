@@ -93,32 +93,34 @@ async function kensRoom(page, browser, label) {
   for (const s of [one, two]) await expect(s.page.locator("#app")).toBeVisible({ timeout: 20_000 });
   await advance(page);
   for (const s of [one, two]) await expect(s.page.locator("#modA-vignette-text")).toContainText("Ken Morel", { timeout: 20_000 });
+  for (const s of [one, two]) await expect(s.page.locator("#rcol-tab-decisions"), "the votes can be reached").toBeVisible({ timeout: 10_000 });
   return { code, one, two, room: "sessions/" + code.toLowerCase() + "/rooms/Room 1" };
 }
 
 const openedIn = async (room) => Object.keys((await dbReadAsOwner(room + "/sections/1/revealed")) || {}).sort();
+
+const card = (s, id) => s.locator(`[data-dec-lock$="${id}"]`);
+/* Both students choose, the first one locks the choice in. */
+async function voteAndLock(students, room, id, choice) {
+  for (const s of students) {
+    await s.locator(`.dec-opt[data-dec$="${id}"][data-opt="${choice}"]`).evaluate((b) => b.click());
+    await expect(s.locator(`.dec-opt[data-dec$="${id}"][data-opt="${choice}"]`)).toHaveAttribute("aria-pressed", "true", { timeout: 10_000 });
+  }
+  await expect(card(students[0], id)).toBeEnabled({ timeout: 10_000 });
+  await card(students[0], id).evaluate((b) => b.click());
+  await expect.poll(async () => {
+    const votes = (await dbReadAsOwner(room + "/votes")) || {};
+    const key = Object.keys(votes).find((k) => k.endsWith(id));
+    return key && votes[key].committed && votes[key].committed.choice;
+  }, { timeout: 10_000 }).toBe(choice);
+}
 
 test("Ken's treatment vote opens when the test result is opened", async ({ page, browser }) => {
   test.setTimeout(120_000);
   const { one, two, room } = await kensRoom(page, browser, "vote opens after result");
   const students = [one.page, two.page];
 
-  const card = (s, id) => s.locator(`[data-dec-lock$="${id}"]`);
-  const voteAndLock = async (id, choice) => {
-    for (const s of students) {
-      await s.locator(`.dec-opt[data-dec$="${id}"][data-opt="${choice}"]`).evaluate((b) => b.click());
-      await expect(s.locator(`.dec-opt[data-dec$="${id}"][data-opt="${choice}"]`)).toHaveAttribute("aria-pressed", "true", { timeout: 10_000 });
-    }
-    await expect(card(one.page, id)).toBeEnabled({ timeout: 10_000 });
-    await card(one.page, id).evaluate((b) => b.click());
-    await expect.poll(async () => {
-      const votes = (await dbReadAsOwner(room + "/votes")) || {};
-      const key = Object.keys(votes).find((k) => k.endsWith(id));
-      return key && votes[key].committed && votes[key].committed.choice;
-    }, { timeout: 10_000 }).toBe(choice);
-  };
-
-  await voteAndLock("dec_ken_test", 0);
+  await voteAndLock(students, room, "dec_ken_test", 0);
   for (const s of students) {
     await expect(s.locator("#decisions-A")).toContainText("Locked in", { timeout: 10_000 });
     await expect(card(s, "dec_ken_treatment"), "a chosen test is not yet a result").toHaveCount(0);
@@ -130,16 +132,24 @@ test("Ken's treatment vote opens when the test result is opened", async ({ page,
   await expect(card(one.page, "dec_ken_treatment"), "open for the student who opened the result").toHaveCount(1, { timeout: 10_000 });
   await expect(card(two.page, "dec_ken_treatment"), "open for a teammate").toHaveCount(1, { timeout: 10_000 });
   await expect.poll(async () => (await toastsOf(two.page)).some((t) => TREATMENT_NEWS.test(t.text)), { message: "the teammate is told" }).toBe(true);
-  // One toast on the page: the student who opened the result reads it first.
-  const news = async () => (await toastsOf(one.page)).find((t) => TREATMENT_NEWS.test(t.text));
-  await expect.poll(async () => !!(await news()), { timeout: 15_000, message: "and so is the student who opened it" }).toBe(true);
-  const result = (await toastsOf(one.page)).find((t) => t.text.includes("Gastroscopy with biopsies"));
-  expect(result, "the result was shown").toBeTruthy();
-  expect((await news()).at - result.at, "for its 8 seconds").toBeGreaterThan(7_500);
+  /* One toast on the page. The student who opened a result reads it for its 8
+     seconds: points and news wait, also when a second result is opened. */
+  const shown = async (what) => (await toastsOf(one.page)).find((t) => what.test(t.text));
+  const first = await shown(/Gastroscopy with biopsies/);
+  expect(first, "the result was shown").toBeTruthy();
+  await one.page.waitForFunction((at) => performance.now() - at > 5_000, first.at);
+  await one.page.evaluate(() => window.reveal("labs:2"));
+  await expect.poll(async () => !!(await shown(/Blood count/)), { message: "a second result" }).toBe(true);
+  const second = await shown(/Blood count/);
+  await expect.poll(async () => !!(await shown(TREATMENT_NEWS)), { timeout: 25_000, message: "they are told of the vote too" }).toBe(true);
+  const all = await toastsOf(one.page);
+  expect.soft(all.filter((t) => t.at > first.at && t.at < second.at), "nothing covers the first result").toEqual([]);
+  expect.soft(all.filter((t) => t.at > second.at && t.at < second.at + 7_500), "nor the second").toEqual([]);
+  expect.soft(all.some((t) => t.at > second.at && /Opened the investigations/.test(t.text)), "the points come after").toBe(true);
 
   // And the group can go on to its prescription.
   for (const s of students) await expect(s.locator("#rcol-tab-answers"), "one vote is still open").toBeHidden();
-  await voteAndLock("dec_ken_treatment", 1);
+  await voteAndLock(students, room, "dec_ken_treatment", 1);
   for (const s of students) await expect(s.locator("#rcol-tab-answers")).toBeVisible({ timeout: 10_000 });
   await one.ctx.close();
   await two.ctx.close();
@@ -159,6 +169,24 @@ test("a student who enters a room with open results is told of no new vote", asy
   await fillJoinForm(two.page, code, "Two", "Nagoya");
   await expect(two.page.locator("#app")).toBeVisible({ timeout: 20_000 });
   await two.page.waitForFunction(() => Object.keys(revealed).length === 2 || Object.keys(slotState(1).revealed || {}).length === 2, null, { timeout: 15_000 });
+  await two.page.waitForTimeout(2_000);   // the time for a late toast
+  expect((await toastsOf(two.page)).filter((t) => NEWS.test(t.text))).toEqual([]);
+  await one.ctx.close();
+  await two.ctx.close();
+});
+
+test("a student who comes back during Ken's case is told of no new vote", async ({ page, browser }) => {
+  test.setTimeout(120_000);
+  const { code, one, two, room } = await kensRoom(page, browser, "back during the case");
+  await voteAndLock([one.page, two.page], room, "dec_ken_test", 0);
+  await one.page.evaluate(() => window.reveal("labs:4"));
+  await expect.poll(() => openedIn(room), { timeout: 10_000 }).toEqual(["labs:4"]);
+
+  await fillJoinForm(two.page, code, "Two", "Nagoya");
+  await expect(two.page.locator("#modA-vignette-text")).toContainText("Ken Morel", { timeout: 20_000 });
+  await expect(card(two.page, "dec_ken_treatment"), "the second vote is open").toHaveCount(1, { timeout: 10_000 });
+  await expect(two.page.locator("#decisions-A"), "the first is locked in").toContainText("Locked in");
+  await expect(two.page.locator("#rcol-tab-decisions"), "and the votes can be reached").toBeVisible();
   await two.page.waitForTimeout(2_000);   // the time for a late toast
   expect((await toastsOf(two.page)).filter((t) => NEWS.test(t.text))).toEqual([]);
   await one.ctx.close();

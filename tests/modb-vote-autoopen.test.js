@@ -36,9 +36,10 @@ test("a newly-due vote auto-opens the decisions panel (tab switch + scroll)", ()
 
 test("auto-open is gated on the unlock transition, not every render", () => {
   const fn = renderDecisionsFn();
-  // the switch lives inside the allUnlockedNow transition loop
-  const loop = fn.slice(fn.indexOf("allUnlockedNow.forEach"));
-  assert.match(loop, /lastUnlockedDecisionIds\.has\(id\)/, "only fires for a NEWLY unlocked decision");
+  // the switch lives inside the justOpened transition loop
+  assert.ok(fn.includes("justOpened.forEach"));
+  const loop = fn.slice(fn.indexOf("justOpened.forEach"));
+  assert.match(fn, /if \(!was && lastGates\.size\) justOpened\.push\(/, "only fires for a NEWLY unlocked decision");
   assert.match(loop, /switchRcolTab\("decisions"\)/, "the auto-open must be inside the transition loop");
 });
 

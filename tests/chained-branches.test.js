@@ -88,7 +88,7 @@ test("renderDecisions() gates ALL modules and hides hideWhenLocked follow-ups", 
   assert.match(blk, /hideWhenLocked/,
     "a locked hideWhenLocked decision must render nothing (surprise fork)");
   // The unlock-transition nudge must be computed across both modules.
-  assert.match(blk, /allUnlockedNow/,
+  assert.match(blk, /justOpened/,
     "the unlock nudge must track a combined cross-module unlocked set");
 });
 

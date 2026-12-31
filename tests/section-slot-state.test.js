@@ -75,7 +75,7 @@ test("an opened result redraws the votes that wait for it", () => {
      vote-opens-after-result.spec.js; LOCAL mode cannot show the fault. */
   const i = SCRIPT.indexOf('R.revealed.on("value"');
   const fn = SCRIPT.slice(i, SCRIPT.indexOf("R.hypotheses.on(", i));
-  assert.match(fn, /\n\s*renderDecisions\(mine\);/);
+  assert.match(fn, /\n\s*renderDecisions\(\);/);
 });
 
 test("teardown clears the whole store, not just the pointer", () => {
