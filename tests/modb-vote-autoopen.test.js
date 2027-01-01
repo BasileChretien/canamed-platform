@@ -39,7 +39,7 @@ test("auto-open is gated on the unlock transition, not every render", () => {
   // the switch lives inside the justOpened transition loop
   assert.ok(fn.includes("justOpened.forEach"));
   const loop = fn.slice(fn.indexOf("justOpened.forEach"));
-  assert.match(fn, /if \(!was && lastGates\.size\) justOpened\.push\(/, "only fires for a NEWLY unlocked decision");
+  assert.match(fn, /if \(told \|\| \(!was && lastGates\.size\)\) justOpened\.push\(/, "only fires for a NEWLY unlocked decision");
   assert.match(loop, /switchRcolTab\("decisions"\)/, "the auto-open must be inside the transition loop");
 });
 

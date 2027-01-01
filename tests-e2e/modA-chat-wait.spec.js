@@ -519,8 +519,10 @@ test.describe("Module A chat — waiting for a reply", () => {
     await expect(chips, "no chip in a section the question was not asked in").toHaveCount(0);
     // …but the toast still names what the question earned in ITS section
     // (before: "+0 ✓ " and a blank label, looked up in this section's scoring).
+    // It comes after the finding the question opened, which keeps the toast for
+    // its 8 seconds (shell v232; the points used to wipe it off at once).
     const toastMsg = student.locator("#toast .toast-msg");
-    await expect(toastMsg).toContainText("+6");
+    await expect(toastMsg).toContainText("+6", { timeout: 15_000 });
     await expect(toastMsg).toContainText("Screened malignancy red flags");
 
     // Positive control on the asked section: a second scoring question

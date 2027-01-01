@@ -696,6 +696,104 @@
     reapplyPblStrings();
   }
 
+  /* ── The room's celebrations (moved from script.js, shell v232) ───────────────
+   * Confetti and the toasts for points, penalties and locked-in votes. Only a
+   * room shows them, and it works without them: the callers check they exist. */
+  /* a CSS-only confetti burst - brand-coloured pieces in three shapes, varied
+     size and arc. `big` = a fuller burst for the rare shared-goal moment. */
+  function burst(big) {
+    if (reducedMotion()) return;
+    const c = document.createElement("div");
+    c.className = "burst";
+    c.setAttribute("aria-hidden", "true");
+    const palette = ["#2e9fdf", "#e08a1e", "#1763a6", "#4f7d8c", "#1e8449", "#ffffff"];
+    const shapes = ["", "c-circle", "c-tri"];
+    const n = big ? 30 : 18;
+    for (let i = 0; i < n; i++) {
+      const p = document.createElement("i");
+      const shape = shapes[i % shapes.length];
+      p.className = "confetti" + (shape ? " " + shape : "");
+      const colour = palette[i % palette.length];
+      const size = (7 + Math.random() * 6).toFixed(0);
+      p.style.setProperty("--x", (Math.random() * 280 - 140).toFixed(0) + "px");
+      p.style.setProperty("--y", (90 + Math.random() * 110).toFixed(0) + "px");
+      p.style.setProperty("--r", (Math.random() * 760 - 380).toFixed(0) + "deg");
+      p.style.setProperty("--d", (Math.random() * 160).toFixed(0) + "ms");
+      p.style.setProperty("--cf", colour);
+      if (shape === "c-tri") p.style.borderBottomColor = colour;
+      else { p.style.background = colour; p.style.width = size + "px"; p.style.height = size + "px"; }
+      c.appendChild(p);
+    }
+    document.body.appendChild(c);
+    setTimeout(() => c.remove(), 1600);
+  }
+  /* one tiered celebration per score tick - proportional to what was earned, and
+     QUIET during Module B (a breaking-bad-news roleplay throws no confetti).
+     micro -> chip pop only; milestone -> confetti + chime; shared goal -> the
+     full burst. The score chip itself pops via renderScore(). */
+  function celebrateEvents(evs) {
+    const metas = evs.map(scoreEventMeta).filter(Boolean);
+    if (!metas.length) return;
+    const pts = metas.reduce((s, m) => s + m.points, 0);
+    const quiet = (moduleAtStage(roomStage) === "B") || metas.every(m => m.module === "B");
+    const hasMilestone = metas.some(m => m.tier === "milestone");
+    // has the cohort just crossed the shared goal? (rare, the biggest moment)
+    let sharedGoalHit = false;
+    try {
+      const goal = Math.max(1, roomCount) * 220;
+      const totalNow = roomNames(roomCount)
+        .reduce((s, r) => s + scoreTotal(allRooms[r] || {}), 0);
+      sharedGoalHit = (totalNow >= goal) && ((totalNow - pts) < goal);
+    } catch (e) { /* allRooms not ready - skip */ }
+
+    if (!quiet) {
+      if (sharedGoalHit) { burst(true); playCue("goal"); }
+      else if (hasMilestone) { burst(); playCue("milestone"); }
+      else { playCue("micro"); }
+    }
+    if (metas.length === 1) {
+      const m = metas[0];
+      toastInTurn(() => toast("+" + m.points + " — " + m.title, m.why || m.did || ""));
+    } else {
+      toastInTurn(() => toast("+" + pts + " — " + metas.length + " goals reached!",
+        metas.map(m => m.title).join("  ·  ")));
+    }
+  }
+
+  /* the mirror of celebrateEvents for a WRONG choice - no confetti, no sound,
+     just a calm "loss"-styled toast that always says WHY the points were lost,
+     so a mistake stays a teaching moment. */
+  function penaltyToast(evs) {
+    const metas = evs.map(penaltyMeta).filter(Boolean);
+    if (!metas.length) return;
+    const pts = metas.reduce((s, m) => s + m.points, 0);
+    if (metas.length === 1) {
+      const m = metas[0];
+      toast("−" + m.points + " — " + m.title, m.why || "", "loss");
+    } else {
+      toast("−" + pts + " — " + metas.length + " choices cost points",
+        metas.map(m => m.title).join("  ·  "), "loss");
+    }
+  }
+
+  /* announce a freshly locked-in decision: a normal toast + small celebration if
+     the team got it right, a calm "loss" toast (with the reason) if they did not.
+     The reason keeps the toast for its 8 seconds: points and news come after it.
+     Module B stays quiet by design - no burst, no sound. */
+  function announceDecision(id) {
+    const d = decisionMeta(id);
+    if (!d || !d.decision || !d.option) return;
+    const why = tc(d.option.why, _curLang());
+    if (d.correct) {
+      toastInTurn(() => toast("+" + d.decision.points + " — Team decision locked in", why), 8000);
+      if (d.decision.module !== "B" && roomStage !== 2) { burst(); playCue("milestone"); }
+    } else {
+      const pen = d.decision.penalty || 0;
+      toastInTurn(() => toast((pen ? "−" + pen + " — " : "") + "Not the safest answer — locked in",
+        why, "loss"), 8000);
+    }
+  }
+
   /* Publish under bare names, and re-run the renderers once — applyScenario()
      may have run before this chunk landed, in which case its guarded calls
      were no-ops and an authored section would have rendered nothing. */
@@ -740,6 +838,10 @@
   root._restoreShippedPanels = _restoreShippedPanels;
   root.reapplyPblStrings = reapplyPblStrings;
   root.renderPblView = renderPblView;
+  root.burst = burst;
+  root.celebrateEvents = celebrateEvents;
+  root.penaltyToast = penaltyToast;
+  root.announceDecision = announceDecision;
   root.CanamedSectionContent = { refresh: function () {
     try { renderRoleChips(); } catch (e) {}
     try { renderRoleplayPanels(); } catch (e) {}
