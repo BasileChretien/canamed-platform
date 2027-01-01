@@ -202,10 +202,11 @@ function downloadCertificatePdf() {
         // digits whatever this device's locale (pdfDate in student-pdf.js).
         date: serverNow(),
         partnership: "Université de Caen Normandie × Nagoya University",
-        // Competencies omitted on purpose: the builder has its own default
-        // set. (A caller may still pass competencies to override.) No `lang`
+        // Competencies omitted on purpose: the builder has its own set, cut to
+        // what was played (parts). (A caller may still pass competencies.) No `lang`
         // either: both PDFs are built in English whatever language is selected
         // (student-pdf.js says why).
+        parts: _sessionParts(),
         certId: id.certId,
         verifyUrl: id.verifyUrl
       };
@@ -269,6 +270,13 @@ function _bookletBlocks(node, blocks) {
   } else if (tag === "H4" || tag === "H5") {
     const t = node.textContent.replace(/\s+/g, " ").trim();
     if (t) blocks.push({ type: "sub", text: t });
+  } else if (tag === "DL") {
+    // a country's answers to the same questions: "question: answer"
+    Array.from(node.children).forEach(row => {
+      const lines = Array.from(row.querySelectorAll("dd")).map(_textWithLinks).filter(Boolean);
+      const dt = row.querySelector("dt");
+      if (lines.length) blocks.push({ type: "p", text: (dt ? dt.textContent.trim() + ": " : "") + lines.join(" ") });
+    });
   } else if (tag === "UL" || tag === "OL") {
     const items = Array.from(node.querySelectorAll(":scope > li"))
       .map(li => _textWithLinks(li)).filter(Boolean);
@@ -281,26 +289,62 @@ function _bookletBlocks(node, blocks) {
     Array.from(node.children).forEach(c => _bookletBlocks(c, blocks));
   }
 }
+/* The section a slot runs; {} when the session names none (the built-in case). */
+function _slotSection(slot) {
+  return (slot.sectionId && (window.CANAMED_SECTIONS || {})[slot.sectionId]) || {};
+}
+/* What this session ran, which decides what the two PDFs may say: a work-up, a
+   role-play, the breaking-bad-news one (SPIKES), the back-pain case. */
+function _sessionParts() {
+  const out = { workup: false, talk: false, badNews: false, backPain: false };
+  sectionSlots().forEach(slot => {
+    const sec = _slotSection(slot);
+    if (slot.type !== "roleplay") {
+      out.workup = true;
+      if (slot.type === "pbl" && (!slot.sectionId || sec.caseId === "chronic-pain")) out.backPain = true;
+      return;
+    }
+    out.talk = true;
+    const own = sec.roleplay;
+    if (!own || !own.framework || own.framework === "spikes") out.badNews = true;
+  });
+  return out;
+}
+/* Slot by slot, the reference panels each section showed: its own, or the
+   shipped ones for a section that has none. Not the panels now in the page: two
+   sections of one type share them, and the last one shown would stand for both.
+   The shipped work-up panels are about back pain, so only that case takes them. */
 function _collectBookletSections() {
-  // Only the stages this session actually runs: the stage-2 DOM still EXISTS in
-  // an A-only session (it is merely never shown), so a fixed selector would pull
-  // its unvisited template cards into the take-home.
-  const CARDS = [".history-card", ".guidelines-card", ".recap-card"];
-  const sel = moduleSet()
-    .map(id => "#stage-" + stageForModule(id))
-    .flatMap(stage => CARDS.map(c => stage + " " + c))
-    .join(", ");
-  if (!sel) return [];
+  const PANELS = ["history", "guidelines", "recap"];
+  const kept = window._shippedPanels || {};
+  const taken = {};
   const out = [];
-  document.querySelectorAll(sel).forEach(card => {
-    const sum = card.querySelector("summary");
-    const title = sum ? sum.textContent.replace(/\s+/g, " ").trim() : "";
-    const blocks = [];
-    Array.from(card.children).forEach(ch => {
-      if (ch.tagName === "SUMMARY") return;
-      _bookletBlocks(ch, blocks);
+  sectionSlots().forEach(slot => {
+    const talk = slot.type === "roleplay";
+    if (!talk && slot.type !== "pbl") return;
+    const sec = _slotSection(slot);
+    const own = talk ? sec.roleplay && sec.roleplay.panels : sec.content && sec.content.references;
+    if (!own && !talk && slot.sectionId && sec.caseId !== "chronic-pain") return;
+    const ref = talk ? "refB" : "refA";
+    PANELS.forEach(id => {
+      const blocks = [];
+      let nodes = [];
+      if (own) {
+        if (!own[id] || typeof _fillRoleplayPanel !== "function") return;
+        const box = document.createElement("div");
+        _fillRoleplayPanel(box, own[id]);
+        nodes = Array.from(box.children);
+      } else {
+        const node = document.getElementById(ref + "-panel-" + id);
+        if (!node || taken[node.id]) return;
+        taken[node.id] = true;
+        nodes = (kept[node.id] || Array.from(node.children)).filter(n => n.nodeType === 1);
+      }
+      nodes.forEach(n => _bookletBlocks(n, blocks));
+      const btn = document.getElementById(ref + "-btn-" + id);
+      const name = btn ? btn.textContent.replace(/\s+/g, " ").trim() : "";
+      if (blocks.length) out.push({ title: _slotLabel(slot.position) + (name ? ": " + name : ""), blocks: blocks });
     });
-    if (title || blocks.length) out.push({ title: title, blocks: blocks });
   });
   return out;
 }
@@ -325,7 +369,7 @@ function _bookletTeamData() {
   } catch (_) { /* leaderboard not ready */ }
   return {
     name: (typeof teamName === "string" && teamName) ? teamName : (myRoom || ""),
-    score: (typeof scoreTotal === "function" && roomScore) ? scoreTotal(roomScore) : 0,
+    score: (typeof scoreTotal === "function" && roomScore) ? scoreTotal({ score: roomScore }) : 0,
     wins: wins.slice(0, 8),
     cohort: cohort
   };
@@ -342,6 +386,7 @@ function downloadStudyBookletPdf() {
     sessionCode: sessionNum || "",
     date: serverNow(),   // printed by the builder, in English (pdfDate)
     partnership: "Université de Caen Normandie × Nagoya University",
+    parts: _sessionParts(),
     sections: _collectBookletSections(),
     team: _bookletTeamData()
   };

@@ -629,57 +629,6 @@
   }
 
   // ---------------------------------------------------------------
-  // bestRoomFor — assign a single (late-joining) participant to a room
-  // ---------------------------------------------------------------
-  // R3-C3 fix. Picks the room with the lowest cost (= sameUni * 100 +
-  // members * 10), but prefers any room still under the soft cap so a
-  // facilitator who balanced 4×5 at start time doesn't end up with one
-  // room of 8 after three late-joiners.
-  //
-  // Soft cap = ceil(assigned / roomCount) + 2 — a room is allowed to
-  // grow two members beyond the per-room target. If every room is at or
-  // beyond the cap (e.g. dozens of late-joiners), fall back to the
-  // original min-cost pick so the function never refuses to place a
-  // joiner.
-  //
-  // Pure: no DOM, no Firebase. assignedPool is an array of pool entries
-  // (each with .room and .university); roomCount is the integer number
-  // of rooms created at startSession() time. The function returns the
-  // target room name.
-  function bestRoomFor(person, assignedPool, roomCount, roomNamesList) {
-    const rc = Math.max(1, parseInt(roomCount, 10) || 1);
-    const names = Array.isArray(roomNamesList) && roomNamesList.length
-      ? roomNamesList.slice(0, rc)
-      : (function () {
-          const out = [];
-          for (let i = 1; i <= rc; i++) out.push("Room " + i);
-          return out;
-        })();
-    const rooms = {};
-    names.forEach(n => { rooms[n] = []; });
-    (Array.isArray(assignedPool) ? assignedPool : []).forEach(p => {
-      if (p && p.room && rooms[p.room]) rooms[p.room].push(p);
-    });
-    const assignedCount = (Array.isArray(assignedPool) ? assignedPool : [])
-      .filter(p => p && !!p.room).length;
-    const target = Math.ceil(assignedCount / rc);
-    const softCap = target + 2;
-    let best = names[0], bestCost = Infinity;
-    let bestUnderCap = null, bestUnderCapCost = Infinity;
-    const personUni = person && person.university;
-    names.forEach(n => {
-      const members = rooms[n];
-      const sameUni = members.filter(m => m.university === personUni).length;
-      const cost = sameUni * 100 + members.length * 10;
-      if (cost < bestCost) { bestCost = cost; best = n; }
-      if (members.length < softCap && cost < bestUnderCapCost) {
-        bestUnderCapCost = cost; bestUnderCap = n;
-      }
-    });
-    return bestUnderCap || best;
-  }
-
-  // ---------------------------------------------------------------
   // generateSessionCode / generateRecoveryCode / generateSessionPass
   // ---------------------------------------------------------------
   // One construction for all three: n characters from a 31-char alphabet
@@ -934,7 +883,6 @@
     applyTemplate: applyTemplate,
     pseudonymiseTree: pseudonymiseTree,
     pseudoCode: pseudoCode,
-    bestRoomFor: bestRoomFor,
     assignRooms: assignRooms,
     DEFAULT_ENG_RANK: DEFAULT_ENG_RANK,
     dedupeBallotsByStableId: dedupeBallotsByStableId,

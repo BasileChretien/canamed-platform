@@ -164,4 +164,19 @@ async function dbEraseAsOwner(paths) {
   if (!res.ok) throw new Error("dbEraseAsOwner → HTTP " + res.status);
 }
 
-module.exports = { test, expect, useEmulator, PROJECT, claimRoom, clientIdFor, dbReadAsOwner, dbEraseAsOwner };
+/* An update under somebody's own sign-in, through the rules: "ALLOWED" or
+ * "DENIED". Any other answer is a broken test, not a verdict. */
+async function dbUpdateAs(idToken, path, value) {
+  const res = await fetch("http://" + EMU_HOST + ":" + EMU_DB_PORT + "/" + path.split("/").map(encodeURIComponent).join("/") +
+    ".json?ns=" + DB_NAMESPACE + "&auth=" + encodeURIComponent(idToken), {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(value)
+  });
+  if (res.ok) return "ALLOWED";
+  const body = await res.text();
+  if (res.status === 401 && /permission denied/i.test(body)) return "DENIED";
+  throw new Error("dbUpdateAs(" + path + ") → HTTP " + res.status + " " + body);
+}
+
+module.exports = { test, expect, useEmulator, PROJECT, claimRoom, clientIdFor, dbReadAsOwner, dbEraseAsOwner, dbUpdateAs };

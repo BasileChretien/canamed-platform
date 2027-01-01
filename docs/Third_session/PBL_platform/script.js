@@ -1921,12 +1921,16 @@ function bestRoomFor(person, assignedPool, roomCount) {
   // hard absolute cap (defence-in-depth — keeps even pathological inputs
   // from creating a 12-person room).
   const ABSOLUTE_CAP = 8;
+  /* Groups are of four to six: until every room has four, the smallest one is
+     filled first, whatever its mix of universities. */
+  const least = Math.min(...names.map(n => rooms[n].length));
   let best = names[0], bestCost = Infinity;
   names.forEach(n => {
     const members = rooms[n];
     const sameUni = members.filter(m => m.university === person.university).length;
     const size = members.length;
     let cost = sameUni * 100 + size * 10;
+    if (least < 4 && size > least) cost += 10000;
     if (size >= ABSOLUTE_CAP || size >= cap) {
       // overflow penalty dwarfs every other term so the smallest under-cap
       // room is picked first; ties between over-cap rooms still resolve to
@@ -2129,6 +2133,14 @@ function runWithdrawalFlow(code, hintNode, deletion) {
       .catch(() => { say(splashHintErr, p + "err"); return false; });
   });
 }
+
+/* The same control on the pages after the waiting room: the settings panel (every
+   page of a room), the wrap-up and the "session ended" page. Its message goes in
+   the line that follows. */
+document.addEventListener("click", e => {
+  const b = e.target.closest && e.target.closest(".js-withdraw");
+  if (b) runWithdrawalFlow(sessionNum, b.parentNode.nextElementSibling);
+});
 
 function randomAdminMarker() {
   // 32 random bytes -> 64 lowercase hex, which satisfies the existing
@@ -2438,8 +2450,18 @@ function refreshActiveSlotState() {
   window.CANAMED_ACTIVE_SLOT = activeSlot;
   window.CANAMED_FIRST_PBL_SLOT = _legacySlotFor("pbl");
   if (activeSlot !== _lastAnnouncedSlot) {
+    const moved = _lastAnnouncedSlot !== null;
     _lastAnnouncedSlot = activeSlot;
     window.dispatchEvent(new CustomEvent("canamed:slotchange", { detail: { slot: activeSlot } }));
+    /* Two sections of one type share their answer boxes: empty them of the last
+       section's, an open edit too, and do not announce old answers as new. */
+    if (moved && slot) {
+      const key = answersKeyOf(slot);
+      document.querySelectorAll(".answers-list").forEach(list => { list._editing = false; });
+      lastAnswerCount[key] = Object.keys(st.answers || {}).length;
+      renderAnswers(key === "moduleB" ? key : "moduleA");
+      if (typeof renderBranchedFinal === "function") renderBranchedFinal();
+    }
   }
   /* Replay the slot's last-seen synced values. Without this the shared UI keeps
      the PREVIOUS slot's phase/role draw, because the listener that would have
@@ -3141,6 +3163,8 @@ function wireLanguageSwitcher() {
     // NOT steal focus back (the user is interacting elsewhere).
     const setOpen = (open, restoreFocus) => {
       settingsPanel.hidden = !open;
+      const wd = el("settings-withdraw");   // someone who has joined, in a research session
+      if (wd) wd.hidden = !joined || role !== "participant" || sessionPurpose !== "research";
       settingsBtn.setAttribute("aria-expanded", open ? "true" : "false");
       if (open) {
         const focusTarget = themeSel || closeBtn ||
@@ -3175,6 +3199,8 @@ function wireLanguageSwitcher() {
       // (the SVG icon + every child path) is treated as "inside" the
       // button. Same approach as the panel check on the next clause.
       if (settingsBtn.contains(e.target) || settingsPanel.contains(e.target)) return;
+      // the confirmation this panel opened: its answer is written in the panel
+      if (e.target.closest && e.target.closest("dialog")) return;
       setOpen(false, false);
     });
     document.addEventListener("keydown", (e) => {
@@ -3952,6 +3978,7 @@ function _joinParticipantWireUp() {
       return;
     }
     if (mine && mine.room && !myRoom) enterRoom(mine.room, false);
+    else if (MODE !== "shared" && mine && mine.room && mine.room !== myRoom && !isRoomAdmin) followMove(mine.room);
     else maybeSelfAssign();
   });
 }
@@ -4212,12 +4239,19 @@ function _mountTestRunner(which) {
     index: 0, score: 0, picked: null, answered: false
   };
 
+  /* Saved with the last answer, not with "See your results": some never press
+     it, and their test had no score. Asked again there if the save failed. */
+  function complete() {
+    if (state.saved) return;
+    state.saved = true;
+    _saveTestComplete(which, state.score).then(ok => { state.saved = ok; });
+  }
   function render() {
     body.innerHTML = "";
     const lang = _curLang();
     if (state.index >= bank.length) {
       // Final score panel
-      _saveTestComplete(which, state.score);
+      complete();
       // Combined wrap-up: finishing the POST-test unlocks the questionnaire
       // right below, so the two read as one end-of-session task.
       if (which === "post" && typeof renderSurvey === "function") renderSurvey();
@@ -4320,6 +4354,7 @@ function _mountTestRunner(which) {
         const correct = (q.options[state.picked] || {}).correct === true;
         if (correct) state.score += 1;
         _saveTestAnswer(which, q.id || ("q" + (state.index + 1)), state.picked);
+        if (state.index >= bank.length - 1) complete();
         render();
       });
       controls.appendChild(submitBtn);
@@ -4415,6 +4450,9 @@ function _renderTestCard(which) {
     const body = el(bodyId);
     const intro = el(introId);
     if (!startBtn || !skipBtn || !body) return;
+    // Questions on screen stay there: the last one's explanation, its score, and
+    // no second Start button, when the stage is drawn again.
+    if (_TEST_RUNTIME[which] && !body.classList.contains("hidden")) return;
     const completed = rec && typeof rec.completedAt === "number";
     const skipped = rec && rec.skipped === true;
     if (completed) {
@@ -4924,6 +4962,36 @@ function readRoomClaim() {
 function claimedRoom(claim, rc) {
   const r = claim && claim.room;
   return roomNames(rc).indexOf(r) >= 0 ? r : null;
+}
+/* Out of the room on screen and into another of this session. */
+function changeRoom(room, why) {
+  presenceState = "left";
+  try { refPresence.child(clientId).remove(); refTyping.child(clientId).remove(); } catch (_) {}
+  enterRoom(room, false);
+  if (refMyPool) refMyPool.child("room").set(room).catch(() => {});
+  toast(why.split("{room}").join(room));
+}
+/* A facilitator moved this student (moveStudent, script-admin.js). Not from
+   inside the listener: LOCAL mode calls it again at the first write of the move. */
+function followMove(room) {
+  Promise.resolve().then(() => {
+    if (room !== myRoom) changeRoom(room, tFallback("room.moved-by-facilitator", "Your facilitator moved you to {room}."));
+  });
+}
+/* The claim decides which room takes a student's writes: it is what the page
+   follows, not the list row, and so does every tab that shares the claim. Only
+   a claim that WAS this room and now names another is a move: one found
+   elsewhere on entering a room is startRoom's to explain. */
+let refClaim = null;
+function watchClaim(uid) {
+  if (refClaim || isRoomAdmin) return;
+  let was = null;
+  refClaim = db.ref(sPath("roomOf/" + uid));
+  refClaim.on("value", s => {
+    const from = was;
+    was = claimedRoom(s.val(), roomCount);
+    if (was && was !== myRoom && from === myRoom && !isRoomAdmin) followMove(was);
+  }, () => { refClaim = null; });
 }
 function maybeSelfAssign() {
   if (myRoom || selfAssigning || !started) return;
@@ -5545,23 +5613,31 @@ function unbindSectionRefs() {
    both keys to one bucket matters: the score engine drives DIFFERENT micro-
    bullets off aEntries and bEntries, so pointing both at the same map would
    award a roleplay's bullets for a PBL section's answers.
-   KNOWN LIMIT: two sections of the same type share this view, so the wrap-up
-   lists their answers together. Per-slot display needs the renderer scoped to a
-   slot — tracked, not done here. */
+   Two sections of the same type share this view: it feeds the points and the
+   wrap-up. What a section shows on screen is shownAnswers(). */
 /* Type → the answers key the readers use. NOT "module" + moduleId: that yields
    "modulebranched" for a branched section, which is neither a key of the
    aggregate nor what branchedAnswerBucket() reads — the final-diagnosis
    deliverable came back empty. Spelled out so the casing cannot drift. */
 const ANSWER_KEY_FOR_TYPE = { pbl: "moduleA", roleplay: "moduleB",
                               branched: "moduleBranched" };
+/* A STANDALONE branched session renders in the PBL view and its engine
+   reads "moduleA" (branchedAnswerBucket), so its slot aggregates there —
+   only a COMPOSED branched module uses the separate bucket. */
+function answersKeyOf(sl) {
+  return (sl.standalone && sl.type === "branched")
+    ? "moduleA" : (ANSWER_KEY_FOR_TYPE[sl.type] || "moduleA");
+}
+/* The answers of the section on screen; the whole session's for another type,
+   or on a page that is not a section. */
+function shownAnswers(key) {
+  const sl = slotAtStage(viewStage);
+  return (sl && answersKeyOf(sl) === key ? slotState(sl.position).answers : answers[key]) || {};
+}
 function refreshAnswerAggregates() {
   const agg = { moduleA: {}, moduleB: {}, moduleBranched: {} };
   sectionSlots().forEach(sl => {
-    /* A STANDALONE branched session renders in the PBL view and its engine
-       reads "moduleA" (branchedAnswerBucket), so its slot aggregates there —
-       only a COMPOSED branched module uses the separate bucket. */
-    const key = (sl.standalone && sl.type === "branched")
-      ? "moduleA" : (ANSWER_KEY_FOR_TYPE[sl.type] || "moduleA");
+    const key = answersKeyOf(sl);
     const bucket = slotState(sl.position).answers || {};
     Object.keys(bucket).forEach(k => { agg[key][k] = bucket[k]; });
   });
@@ -5723,6 +5799,7 @@ function startRoom() {
   refScore.on("value", snap => {
     roomScore = snap.val() || {};
     renderScore();
+    if (viewStage === lastStage()) renderTeamRecap();   // after a reload, the points come second
     // celebrate genuinely new auto-events, and explain genuinely new penalties;
     // the first snapshot on join is silent (no retro-fire of past state)
     const wasFirst = firstScoreFire;
@@ -5855,13 +5932,8 @@ function startRoom() {
         if (isRoomAdmin || !claim || claim.room === myRoom) return;
         const room = claimedRoom(claim, roomCount);
         if (!room) { _notConfirmed(); return; }
-        presenceState = "left";
-        try { refPresence.child(clientId).remove(); refTyping.child(clientId).remove(); } catch (_) {}
-        if (refMyPool) refMyPool.child("room").set(room).catch(() => {});
-        enterRoom(room, false);
-        toast(tFallback("room.moved-to-claim",
-          "You are in {room}: this browser already has your place there in this session.")
-          .split("{room}").join(room));
+        changeRoom(room, tFallback("room.moved-to-claim",
+          "You are in {room}: this browser already has your place there in this session."));
       };
       let _settle;   // every outcome settles it, and 10 s regardless (_afterClaim)
       roomClaimSettled = new Promise((r) => { _settle = r; setTimeout(r, 10000); });
@@ -5887,6 +5959,7 @@ function startRoom() {
           });
       };
       _claimRoomOf(true);
+      roomClaimSettled.then(() => watchClaim(uid));
     }
   } catch (e) { /* LOCAL mode or auth not ready — chat falls back to stub */ }
 
@@ -7568,7 +7641,7 @@ function _updateModABulletProgress() {
   const list = el("modA-bullet-progress");
   if (!list) return;
   const buckets = {};
-  entriesSorted(answers.moduleA || {}).forEach(e => {
+  entriesSorted(shownAnswers("moduleA")).forEach(e => {
     if (e.bulletKey) buckets[e.bulletKey] = (buckets[e.bulletKey] || 0) + 1;
   });
   list.querySelectorAll("li[data-bullet-key]").forEach(li => {
@@ -8985,8 +9058,7 @@ function updateModANextStep() {
 
   // Read observable state.
   const revealedCount = ITEM_IDS.filter(id => revealed[id]).length;
-  const modAAnswerEntries = Object.keys(answers.moduleA || {})
-    .map(k => answers.moduleA[k]).filter(Boolean);
+  const modAAnswerEntries = Object.values(shownAnswers("moduleA")).filter(Boolean);
   const bulletsCovered = new Set(
     modAAnswerEntries.map(e => e.bulletKey).filter(Boolean)
   );
@@ -9059,8 +9131,7 @@ function updateModBNextStep() {
     rolePicked = localStorage.getItem("canamed_modB_role");
   } catch (e) { /* private mode — treat as not picked */ }
 
-  const modBAnswerEntries = Object.keys(answers.moduleB || {})
-    .map(k => answers.moduleB[k]).filter(Boolean);
+  const modBAnswerEntries = Object.values(shownAnswers("moduleB")).filter(Boolean);
   const bulletsCovered = new Set(
     modBAnswerEntries.map(e => e.bulletKey).filter(Boolean)
   );
@@ -9914,8 +9985,7 @@ function renderPresence() {
 function renderAnswerHints(moduleKey) {
   const hintEl = el(moduleKey === "moduleA" ? "answersA-hint" : "answersB-hint");
   if (!hintEl) return;
-  const entries = Object.keys(answers[moduleKey] || {})
-    .map(k => answers[moduleKey][k]).filter(Boolean);
+  const entries = Object.values(shownAnswers(moduleKey)).filter(Boolean);
   const unis = {};
   entries.forEach(e => {
     if (e.university && String(e.text || "").trim().length >= 12) unis[e.university] = true;
@@ -9957,7 +10027,7 @@ function renderAnswers(moduleKey) {
   if (moduleKey === "moduleB" && typeof updateModBNextStep === "function") updateModBNextStep();
   // tab badge for the Module A "Group answers" tab in the right column
   if (moduleKey === "moduleA") {
-    const n = Object.keys(answers.moduleA || {}).length;
+    const n = Object.keys(shownAnswers("moduleA")).length;
     setTabBadge("tab-badge-answers", n || "");
     if (n > (lastAnswerCount.moduleA || 0)) nudgeRcolTab("answers");
     lastAnswerCount.moduleA = n;
@@ -9974,7 +10044,7 @@ function renderAnswers(moduleKey) {
   const buckets = {};
   validBullets.forEach(k => { buckets[k] = []; });
   buckets._unsorted = [];
-  entriesSorted(answers[moduleKey]).forEach(entry => {
+  entriesSorted(shownAnswers(moduleKey)).forEach(entry => {
     const key = entry.bulletKey;
     if (key && validBullets.indexOf(key) !== -1) buckets[key].push(entry);
     else buckets._unsorted.push(entry);
@@ -10006,7 +10076,7 @@ function renderAnswers(moduleKey) {
   const flatList = el("answers-list-" + moduleKey);
   if (flatList && !flatList._editing) {
     flatList.innerHTML = "";
-    entriesSorted(answers[moduleKey]).forEach(entry => {
+    entriesSorted(shownAnswers(moduleKey)).forEach(entry => {
       flatList.appendChild(buildAnswerLi(moduleKey, entry));
     });
   }

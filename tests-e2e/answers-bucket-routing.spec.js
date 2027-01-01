@@ -359,20 +359,18 @@ test.describe("answers bucket routing — a section's work lands in its own slot
 
     await page.locator("#advance-all-btn").click();
     await expect(stu.locator("#stage-indicator")).toContainText("Stage 3", { timeout: 20_000 });
-    /* ⚠ PINNED, NOT ENDORSED — the on-screen list is still the TYPE aggregate.
-       refreshAnswerAggregates() merges every `pbl` slot into `answers.moduleA`
-       (the score engine drives its Module-A bullets off that aggregate), and
-       renderAnswers() reads the same map, so on section 2's board the student
-       ALSO sees section 1's answer. That is the "KNOWN LIMIT" recorded above
-       refreshAnswerAggregates in script.js — per-slot DISPLAY needs the renderer
-       scoped to a slot, which is tracked separately and deliberately not
-       attempted here (it moves the scoring input). Asserted so the limit is
-       visible in a test rather than only in a comment: if the renderer is ever
-       scoped, this line fails and the decision gets made on purpose. The
-       DURABLE artefacts — the DB, the take-home, the archive — do keep them
-       apart, which is what the assertions below prove. */
-    await expect(stu.locator("#answers-list-moduleA-diagnosis")).toContainText(A_TEXT);
+    /* The two sections share one board, and each shows its own answers (shell
+       v233). Before that, section 2 opened with section 1's answer in its box. */
+    const list = stu.locator("#answers-list-moduleA-diagnosis");
+    await expect(list.locator("li")).toHaveCount(0);
     await writeModuleAAnswer(stu, "post-hepatic obstruction", C_TEXT);
+    await expect(list).not.toContainText(A_TEXT);
+    // Back to section 1: its own answer again, and not section 2's.
+    await stu.evaluate(() => { /** @type {any} */ (window).eval("viewStage = 1; renderStage()"); });
+    await expect(list).toContainText(A_TEXT);
+    await expect(list).not.toContainText(C_TEXT);
+    await stu.evaluate(() => { /** @type {any} */ (window).eval("viewStage = 2; renderStage()"); });
+    await expect(list).toContainText(C_TEXT);
 
     const snap = await roomSnapshot(stu);
     const slotTexts = (slot) =>

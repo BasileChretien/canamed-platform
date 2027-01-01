@@ -322,7 +322,7 @@ test("M4d: the textarea ids follow the bucket (else addAnswer silently no-ops)",
     "no hardcoded moduleA input id may remain");
   assert.match(BR, /"answer-input-" \+ branchedAnswerBucket\(\) \+ "-"/,
     "ids must be built from the same bucket the write uses");
-  assert.match(BR, /answers\[branchedAnswerBucket\(\)\]/,
+  assert.match(BR, /shownAnswers\(branchedAnswerBucket\(\)\)/,
     "the read-back must use the same bucket too");
 });
 

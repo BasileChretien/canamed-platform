@@ -432,6 +432,7 @@
       // group-answer edit / delete error alerts (network failures)
       "room.err.membership": "We could not confirm your place in this room. Your work may not save — please reload, and tell your facilitator if it continues.",
       "room.moved-to-claim": "You are in {room}: this browser already has your place there in this session.",
+      "room.moved-by-facilitator": "Your facilitator moved you to {room}.",
       "room.answer.err.edit-failed": "Your edit could not be saved — check your connection. Your text: ",
       "room.answer.err.delete-failed": "That point could not be deleted — check your connection and try again.",
       // language hint + placeholder shown above each answers box
@@ -955,7 +956,7 @@
   // v10s cover DISJOINT locale changes: a browser holding main's v10 would
   // never refetch and would miss the picker's strings entirely. The union
   // therefore needs a number neither side has used.
-  const LOCALE_VERSION = "v44";  // the questionnaire for those who refused research
+  const LOCALE_VERSION = "v45";  // moved to another room by the facilitator
   const _localeLoads = {}; // lang -> Promise<table>; de-dupes concurrent loads
 
   function dispatchLangChange(lang) {
