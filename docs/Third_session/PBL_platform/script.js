@@ -1762,35 +1762,8 @@ function canamedConfirm(opts) {
 }
 window.canamedConfirm = canamedConfirm;
 
-/* ===================== FUN: confetti, count-up, toast ===================== */
-/* a CSS-only confetti burst - brand-coloured pieces in three shapes, varied
-   size and arc. `big` = a fuller burst for the rare shared-goal moment. */
-function burst(big) {
-  if (reducedMotion()) return;
-  const c = document.createElement("div");
-  c.className = "burst";
-  c.setAttribute("aria-hidden", "true");
-  const palette = ["#2e9fdf", "#e08a1e", "#1763a6", "#4f7d8c", "#1e8449", "#ffffff"];
-  const shapes = ["", "c-circle", "c-tri"];
-  const n = big ? 30 : 18;
-  for (let i = 0; i < n; i++) {
-    const p = document.createElement("i");
-    const shape = shapes[i % shapes.length];
-    p.className = "confetti" + (shape ? " " + shape : "");
-    const colour = palette[i % palette.length];
-    const size = (7 + Math.random() * 6).toFixed(0);
-    p.style.setProperty("--x", (Math.random() * 280 - 140).toFixed(0) + "px");
-    p.style.setProperty("--y", (90 + Math.random() * 110).toFixed(0) + "px");
-    p.style.setProperty("--r", (Math.random() * 760 - 380).toFixed(0) + "deg");
-    p.style.setProperty("--d", (Math.random() * 160).toFixed(0) + "ms");
-    p.style.setProperty("--cf", colour);
-    if (shape === "c-tri") p.style.borderBottomColor = colour;
-    else { p.style.background = colour; p.style.width = size + "px"; p.style.height = size + "px"; }
-    c.appendChild(p);
-  }
-  document.body.appendChild(c);
-  setTimeout(() => c.remove(), 1600);
-}
+/* ===================== FUN: sound, count-up, toast ===================== */
+/* (confetti and the celebrations: section-content.js, with the room) */
 /* a tiny WebAudio celebration cue - no asset needed, CSP-safe. Off by default
    (a projected room should not suddenly chime); toggled from the header. */
 let soundOn = false;
@@ -1866,17 +1839,20 @@ function toast(msg, sub, kind, lang, ms) {
   // longer dwell for the two-line formative toast - second-language readers
   toastTimer = setTimeout(() => t.classList.remove("show"), ms || (sub ? 8000 : 3600));
 }
-/* A result this student has just opened keeps the toast for its 8 seconds.
-   Points and the news of a vote wait for that, then follow one another. */
-let toastBusyUntil = 0;
-function toastInTurn(show, waited) {
+/* One toast for the page, so messages take turns. A result this student has just
+   opened (resultUntil) and the reason of a locked-in vote (`hold`) keep it for
+   their 8 seconds; what waited behind them follows, 4 seconds each. Only the
+   answer to the student's own click (a tie, "Facilitator called") comes at once:
+   a button that seems dead for 8 seconds gets clicked again. */
+let toastBusyUntil = 0, resultUntil = 0;
+function toastInTurn(show, hold, waited) {
   const room = myRoom, wait = toastBusyUntil - performance.now();
   if (wait > 0) {
-    setTimeout(() => { if (myRoom === room) toastInTurn(show, true); }, wait);
+    setTimeout(() => { if (myRoom === room) toastInTurn(show, hold, true); }, wait);
     return;
   }
   show();
-  if (waited) toastBusyUntil = performance.now() + 4000;
+  if (hold || waited) toastBusyUntil = performance.now() + (hold || 4000);
 }
 function sharedAvailable() {
   return !!(window.CANAMED_FIREBASE && typeof firebase !== "undefined" &&
@@ -5333,7 +5309,7 @@ function enterRoom(roomName, asAdmin) {
   answers = { moduleA: {}, moduleB: {}, moduleBranched: {} }; callForHelp = null;
   roomScore = {}; teamName = ""; celebratedEvents = {}; penalisedEvents = {};
   roomVotes = {}; committedDecisions = {}; firstVoteFire = true;
-  lastGates.clear();
+  lastGates.clear(); seenShut.clear();
   firstScoreFire = true; wrapCelebrated = false;
   modBPhase = 0;
   // reset in-platform test runtime — a re-join is a fresh attempt UI-side
@@ -5764,6 +5740,7 @@ function startRoom() {
       if (!wasFirst) freshPen.push(ev);
     });
     firstScoreFire = false;
+    if (typeof celebrateEvents !== "function") return;   // section-content.js did not load
     if (fresh.length) celebrateEvents(fresh);
     if (freshPen.length) toastInTurn(() => penaltyToast(freshPen));
   });
@@ -5784,7 +5761,7 @@ function startRoom() {
         committedDecisions[d.id] = true;
         celebratedEvents["decision_" + d.id] = true;   // suppress the score toast
         penalisedEvents["decpen_" + d.id] = true;      // suppress the penalty toast
-        if (!wasFirst) announceDecision(d.id);
+        if (!wasFirst && typeof announceDecision === "function") announceDecision(d.id);
       });
     }
     renderDecisions();
@@ -6765,8 +6742,8 @@ function renderStage() {
   // a celebration when the room reaches the wrap-up (once)
   if (!wrapCelebrated && roomStage === lastStage() && viewStage === lastStage()) {
     wrapCelebrated = true;
-    burst();
-    toast("Great work today — thank you for taking part!");
+    if (typeof burst === "function") burst();
+    toastInTurn(() => toast("Great work today — thank you for taking part!"));
   }
   // Sim 2026-05-19 (Camille, first-timer): 3-step Module A walkthrough
   // the first time a participant lands on stage 1. Skip-able via the
@@ -7410,7 +7387,7 @@ function reveal(id) {
     const q = (typeof tc === "function") ? tc(item.q, lang) : item.q;
     const a = (typeof tc === "function") ? tc(item.a, lang) : item.a;
     toast("✓ " + q, a);
-    toastBusyUntil = performance.now() + 8000;
+    resultUntil = toastBusyUntil = performance.now() + 8000;
   }
 
   const entry = { by: myName, at: serverNow() };
@@ -7970,55 +7947,6 @@ function checkScoreEvents() {
   }
 }
 
-/* one tiered celebration per score tick - proportional to what was earned, and
-   QUIET during Module B (a breaking-bad-news roleplay throws no confetti).
-   micro -> chip pop only; milestone -> confetti + chime; shared goal -> the
-   full burst. The score chip itself pops via renderScore(). */
-function celebrateEvents(evs) {
-  const metas = evs.map(scoreEventMeta).filter(Boolean);
-  if (!metas.length) return;
-  const pts = metas.reduce((s, m) => s + m.points, 0);
-  const quiet = (moduleAtStage(roomStage) === "B") || metas.every(m => m.module === "B");
-  const hasMilestone = metas.some(m => m.tier === "milestone");
-  // has the cohort just crossed the shared goal? (rare, the biggest moment)
-  let sharedGoalHit = false;
-  try {
-    const goal = Math.max(1, roomCount) * 220;
-    const totalNow = roomNames(roomCount)
-      .reduce((s, r) => s + scoreTotal(allRooms[r] || {}), 0);
-    sharedGoalHit = (totalNow >= goal) && ((totalNow - pts) < goal);
-  } catch (e) { /* allRooms not ready - skip */ }
-
-  if (!quiet) {
-    if (sharedGoalHit) { burst(true); playCue("goal"); }
-    else if (hasMilestone) { burst(); playCue("milestone"); }
-    else { playCue("micro"); }
-  }
-  if (metas.length === 1) {
-    const m = metas[0];
-    toastInTurn(() => toast("+" + m.points + " — " + m.title, m.why || m.did || ""));
-  } else {
-    toastInTurn(() => toast("+" + pts + " — " + metas.length + " goals reached!",
-      metas.map(m => m.title).join("  ·  ")));
-  }
-}
-
-/* the mirror of celebrateEvents for a WRONG choice - no confetti, no sound,
-   just a calm "loss"-styled toast that always says WHY the points were lost,
-   so a mistake stays a teaching moment. */
-function penaltyToast(evs) {
-  const metas = evs.map(penaltyMeta).filter(Boolean);
-  if (!metas.length) return;
-  const pts = metas.reduce((s, m) => s + m.points, 0);
-  if (metas.length === 1) {
-    const m = metas[0];
-    toast("−" + m.points + " — " + m.title, m.why || "", "loss");
-  } else {
-    toast("−" + pts + " — " + metas.length + " choices cost points",
-      metas.map(m => m.title).join("  ·  "), "loss");
-  }
-}
-
 /* the room's own score chip in the stage row */
 function renderScore() {
   const chip = el("room-score-chip");
@@ -8230,23 +8158,6 @@ function commitDecision(decisionId) {
   }).catch(e => console.error("Commit failed", e));
 }
 
-/* announce a freshly locked-in decision: a normal toast + small celebration if
-   the team got it right, a calm "loss" toast (with the reason) if they did not.
-   Module B stays quiet by design - no burst, no sound. */
-function announceDecision(id) {
-  const d = decisionMeta(id);
-  if (!d || !d.decision || !d.option) return;
-  const why = tc(d.option.why, _curLang());
-  if (d.correct) {
-    toast("+" + d.decision.points + " — Team decision locked in", why);
-    if (d.decision.module !== "B" && roomStage !== 2) { burst(); playCue("milestone"); }
-  } else {
-    const pen = d.decision.penalty || 0;
-    toast((pen ? "−" + pen + " — " : "") + "Not the safest answer — locked in",
-      why, "loss");
-  }
-}
-
 /* how many people in the room can vote (present participants; admins observe) */
 function votablePresentCount() {
   return Object.keys(presence || {}).filter(cid => presence[cid]).length;
@@ -8383,10 +8294,12 @@ function decisionUnlockHint(unmet) {
   return parts.join(" · ");
 }
 
-/* The decisions drawn last: id -> open or not. One that was shut and opens is
- * announced ("🗳️ A new decision opened"); one that was not there (a new section)
- * only brings its panel up. */
+/* The decisions drawn last: id -> open or not. One that was not there (another
+ * section) and is open only brings its panel up. One this student has SEEN shut
+ * is announced ("🗳️ A new decision opened"), also when it opened while they
+ * looked at another section. */
 let lastGates = new Map();
+const seenShut = new Set();
 
 
 /* ── Live-vote a11y (2026-06-01) ───────────────────────────────────────────
@@ -8512,10 +8425,12 @@ function renderDecisions() {
       // including Module B chained branches (unlockWhen.afterDecision).
       const gate = decisionUnlocked(d);
       const was = lastGates.get(d.id);
+      gates.set(d.id, gate.unlocked);
       // Until the room's votes are loaded, "shut" may only mean "not known yet".
-      gates.set(d.id, gate.unlocked || (firstVoteFire ? null : false));
+      if (!gate.unlocked && !firstVoteFire) seenShut.add(d.id);
       if (gate.unlocked) {
-        if (!was && lastGates.size) justOpened.push({ d, told: was === false });
+        const told = seenShut.delete(d.id);
+        if (told || (!was && lastGates.size)) justOpened.push({ d, told });
         box.appendChild(buildDecision(d, srLines[mod]));
       } else if (d.hideWhenLocked) {
         // Chained-branch follow-ups stay invisible until they open, so the
@@ -8565,7 +8480,7 @@ function renderDecisions() {
     }
     try {
       const box = el("decisions-" + (d.module || "A"));
-      if (box && !typing && performance.now() > toastBusyUntil) {
+      if (box && !typing && performance.now() > resultUntil) {
         box.scrollIntoView({ behavior: reducedMotion() ? "auto" : "smooth", block: "nearest" });
       }
     } catch (_) { /* scrollIntoView unsupported / detached — non-fatal */ }

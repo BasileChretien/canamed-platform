@@ -1044,6 +1044,9 @@ const TTI_LIMIT_MS = onCI ? 6000 : 3000;
 //     The role chips' renderer moved to section-content.js (lazy).
 //   2027-01-01: CAP UNCHANGED (159). A vote that waits for a result opens with
 //     it (shell v231): 158.76 -> 158.95 KB. MARGIN ~0.05 KB.
+//   2027-01-01: CAP UNCHANGED (159). Messages take turns; confetti and the
+//     celebration toasts moved to section-content.js (lazy, shell v232):
+//     158.95 -> 158.13 KB. MARGIN ~0.87 KB.
 const FIRST_PARTY_BYTES_LIMIT_KB = 159;
 
 test.describe("Perf budget — splash", () => {

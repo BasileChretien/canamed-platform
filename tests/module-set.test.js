@@ -501,7 +501,7 @@ test("M0: stageLabel resolves the module trio through the registry, not stage li
 test("M0: objectives + celebration derive the module from the registry", () => {
   assert.match(SCRIPT, /const mod = moduleAtStage\(viewStage\) \|\| "A";/,
     "renderObjectives must not use (viewStage === 2) ? 'B' : 'A'");
-  assert.match(SCRIPT, /moduleAtStage\(roomStage\) === "B"/,
+  assert.match(SECTION_CONTENT, /moduleAtStage\(roomStage\) === "B"/,
     "celebrateEvents must not test roomStage === 2 directly");
 });
 
