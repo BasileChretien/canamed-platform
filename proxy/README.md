@@ -255,6 +255,29 @@ curl -s -X POST -H 'Content-Type: application/json' -d '{"data":{}}' \
    **Do this before every session.** Nothing monitors the model, and a dead
    backend looks like a working patient.
 
+## Cold starts
+
+Measured 2027-01-02. After 25 minutes alone, an empty `OPTIONS` request was
+answered in 18.3 s and the next in 2.5 s. Once awake, a question takes about 1.5 s,
+and about 4 s when it is the first that a copy answers.
+Scaleway closes a function after **15 minutes** without a request, and its extra
+copies after **30 seconds**; one copy handles **one request at a time**, so rooms
+that ask together need several.
+
+The pages keep it awake (shell v234): the facilitator's sends one empty `OPTIONS`
+per room (six at most) every 20 s while the session is open, for six hours at
+most; a student's sends one when the notice above the chat is accepted. They carry
+no body and no sign-in, and never reach the database or the model. A session of
+2 h 30 with six rooms is about 2,700 requests, of the 1,000,000 free each month.
+On the live site, after 18 to 19 minutes alone, the first question of a session took
+4.1 s with these calls and 15.7 s without.
+
+Two settings of the function should shorten what is left, by Scaleway's own advice
+(not tried yet): **sandbox v2**, and more **memory**, which also sets the processor
+(256 MB comes with 140 mVCPU, 2048 MB with 1120). Memory counts against the free
+400,000 GB-s a month: at 2048 MB, 1,000 questions of 2 s use about 4,000. Do not
+leave the minimum scale at 1: an idle copy is billed.
+
 ## Legal follow-ups
 
 Drafts for these are in `docs/Third_session/PBL_platform/legal/`:

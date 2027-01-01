@@ -90,6 +90,11 @@ test("a facilitator moves a student: the claim follows, and the student's work l
   // The same request shape is answered: each may write their own list row.
   expect(await write(ana, `${base}/pool/${ana.cid}`, { room: room.ana })).toBe("ALLOWED");
 
+  // He had already taken a role in his first room.
+  await ben.read("refRoleChoices.child(clientId).set({ role: 'observer', name: 'Ben', at: serverNow() })");
+  const roleIn = (r) => dbReadAsOwner(`${base}/rooms/${r}/roleChoices/${ben.cid}`);
+  expect((await roleIn(room.ben) || {}).role).toBe("observer");
+
   // The facilitator, by the dashboard.
   const from = page.locator("#dashboard .dash-room").filter({ hasText: "Ben" });
   await from.locator(".move-btn").click();
@@ -105,6 +110,7 @@ test("a facilitator moves a student: the claim follows, and the student's work l
     { timeout: 15_000 }).toEqual([ana.cid, ben.cid].sort());
   await expect.poll(async () => (await dbReadAsOwner(`${base}/rooms/${room.ben}/presence`)) || null,
     { message: "no longer counted in the old room", timeout: 15_000 }).toBeNull();
+  await expect.poll(() => roleIn(room.ben), { message: "nor shown there with a role", timeout: 15_000 }).toBeNull();
 
   // His work is accepted there, and his classmate sees it.
   await page.locator("#dashboard .dash-room").filter({ hasText: "Ben" })

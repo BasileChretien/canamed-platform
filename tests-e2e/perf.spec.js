@@ -1051,6 +1051,10 @@ const TTI_LIMIT_MS = onCI ? 6000 : 3000;
 //     withdrawal from every page, answers per section, a test complete at its
 //     last answer (shell v233): 158.13 -> 158.40 KB. MARGIN ~0.60 KB. An unused
 //     copy of bestRoomFor() left lib.js.
+//   2027-01-02: CAP UNCHANGED (159). A section's answers redrawn on the way back
+//     to it, a moved student's role taken out of the old room (shell v234):
+//     158.40 -> 158.44 KB. MARGIN ~0.56 KB. The calls that keep the patient's
+//     relay awake are in lazy files.
 const FIRST_PARTY_BYTES_LIMIT_KB = 159;
 
 test.describe("Perf budget — splash", () => {

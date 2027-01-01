@@ -183,6 +183,10 @@
     }
   }
 
+  function _hasConsent() {
+    try { return localStorage.getItem("canamedModALLMConsent") === "1"; }
+    catch (_) { return false; }
+  }
   function _mountChatUI(host) {
     if (host.querySelector("#modA-chat-panel")) return host.querySelector("#modA-chat-panel");
 
@@ -233,10 +237,6 @@
     // Gate input behind one-time consent (H5 from the 2026-05-28 review).
     // Re-shown until acknowledged this session; persisted in localStorage so
     // repeat-joiners don't see it again.
-    function _hasConsent() {
-      try { return localStorage.getItem("canamedModALLMConsent") === "1"; }
-      catch (_) { return false; }
-    }
     function _setConsent() {
       try { localStorage.setItem("canamedModALLMConsent", "1"); } catch (_) { /* private mode */ }
     }
@@ -1206,6 +1206,17 @@
           return Promise.reject(e);
         }
       });
+
+      /* The first question of a page waited for the connection, and sometimes
+       * for the relay itself to start (see wakePatient in script-admin.js).
+       * So open both while the question is being typed. Nothing is in the call,
+       * and none goes out before the notice above the chat is accepted. */
+      function _wakeRelay() {
+        if (!_hasConsent()) return;
+        fetch(proxyUrl, { method: "OPTIONS" }).catch(function () { /* the question will say so */ });
+      }
+      _wakeRelay();
+      if (consentBtnEl) consentBtnEl.addEventListener("click", _wakeRelay);
 
       function _proxyCall(body) {
         var user = fb.auth().currentUser;

@@ -371,6 +371,13 @@ test.describe("answers bucket routing — a section's work lands in its own slot
     await expect(list).not.toContainText(C_TEXT);
     await stu.evaluate(() => { /** @type {any} */ (window).eval("viewStage = 2; renderStage()"); });
     await expect(list).toContainText(C_TEXT);
+    /* On to the wrap-up, where a teammate's answer redraws the boxes with both
+       sections' answers, and back: section 2 shows its own alone. */
+    await stu.evaluate(() => { /** @type {any} */ (window).eval("viewStage = 3; renderStage(); renderAnswers('moduleA')"); });
+    await expect(list, "both are in the box at that moment").toContainText(A_TEXT);
+    await stu.evaluate(() => { /** @type {any} */ (window).eval("viewStage = 2; renderStage()"); });
+    await expect(list).toContainText(C_TEXT);
+    await expect(list).not.toContainText(A_TEXT);
 
     const snap = await roomSnapshot(stu);
     const slotTexts = (slot) =>

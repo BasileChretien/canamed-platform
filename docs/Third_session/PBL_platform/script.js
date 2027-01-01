@@ -2456,11 +2456,8 @@ function refreshActiveSlotState() {
     /* Two sections of one type share their answer boxes: empty them of the last
        section's, an open edit too, and do not announce old answers as new. */
     if (moved && slot) {
-      const key = answersKeyOf(slot);
       document.querySelectorAll(".answers-list").forEach(list => { list._editing = false; });
-      lastAnswerCount[key] = Object.keys(st.answers || {}).length;
-      renderAnswers(key === "moduleB" ? key : "moduleA");
-      if (typeof renderBranchedFinal === "function") renderBranchedFinal();
+      redrawSlotAnswers(slot);
     }
   }
   /* Replay the slot's last-seen synced values. Without this the shared UI keeps
@@ -2476,6 +2473,13 @@ function refreshActiveSlotState() {
   if (typeof _st.roleAssign !== "undefined" && typeof handleRoleAssign === "function") {
     try { handleRoleAssign(_st.roleAssign); } catch (e) {}
   }
+}
+/* Draw this section's answers, without announcing them as new. */
+function redrawSlotAnswers(slot) {
+  const key = answersKeyOf(slot);
+  lastAnswerCount[key] = Object.keys(shownAnswers(key)).length;
+  renderAnswers(key === "moduleB" ? key : "moduleA");
+  if (typeof renderBranchedFinal === "function") renderBranchedFinal();
 }
 /* ── S3c — the active slot's section supplies the content ─────────────────────
  * With sections picked from different clinical cases, "the case" is no longer a
@@ -4966,7 +4970,9 @@ function claimedRoom(claim, rc) {
 /* Out of the room on screen and into another of this session. */
 function changeRoom(room, why) {
   presenceState = "left";
-  try { refPresence.child(clientId).remove(); refTyping.child(clientId).remove(); } catch (_) {}
+  try {
+    refPresence.child(clientId).remove(); refTyping.child(clientId).remove(); refRoleChoices.child(clientId).remove();
+  } catch (_) {}
   enterRoom(room, false);
   if (refMyPool) refMyPool.child("room").set(room).catch(() => {});
   toast(why.split("{room}").join(room));
@@ -6744,6 +6750,10 @@ function renderStage() {
   // change so re-renders that leave viewStage put (e.g. the room rolling
   // forward while a student is reviewing an earlier stage) never yank the page.
   if (viewStage !== _lastRenderedViewStage) {
+    /* Off the sections the answer boxes hold the whole session's answers. Coming
+       back to the SAME section announces no new slot, so redraw them here. */
+    const here = slotAtStage(viewStage);
+    if (here && _lastRenderedViewStage >= 0) redrawSlotAnswers(here);
     _lastRenderedViewStage = viewStage;
     try { window.scrollTo({ top: 0, behavior: reducedMotion() ? "auto" : "smooth" }); }
     catch (_) { try { window.scrollTo(0, 0); } catch (__) {} }
