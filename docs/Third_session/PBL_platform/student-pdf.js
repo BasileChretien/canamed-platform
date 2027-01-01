@@ -77,11 +77,13 @@
     en: {
       certKicker: "CERTIFICATE OF ATTENDANCE",
       certCertifies: "This certifies that",
-      certDid: function (label, dateStr) {
+      certDid: function (label, dateStr, parts) {
+        var did = [];
+        if (parts.workup) did.push("structured clinical reasoning");
+        if (parts.talk) did.push(parts.badNews ? "a breaking-bad-news roleplay" : "a roleplay of a clinical conversation");
         return "attended the CaNaMED Franco-Japanese medical-education workshop"
           + (label ? " — " + label : "")
-          + " on " + dateStr + ", taking part in structured clinical reasoning and a "
-          + "breaking-bad-news roleplay, and practising:";
+          + " on " + dateStr + (did.length ? ", taking part in " + did.join(" and ") : "") + ", and practising:";
       },
       certLang: "Language of instruction: English",
       certDisclaimer: "This is an extra-curricular activity. It does not award any academic credit (ECTS or other) at Université de Caen Normandie or Nagoya University, and is not part of either university's official curriculum.",
@@ -90,13 +92,14 @@
       certSession: "Session ",
       certVerifyOnline: "Verify online — scan the QR",
       sigTitle: "On behalf of the CaNaMED team",
+      // each with the part of the session that practises it (none: every session)
       competencies: [
-        "Information gathering & shared decision-making",
-        "Hypothesis-driven clinical reasoning",
-        "Responsible, evidence-based prescribing",
-        "Empathic response & acknowledging emotion (SPIKES)",
-        "Breaking bad news with a clear plan",
-        "Respecting patient autonomy across cultures"
+        ["Information gathering & shared decision-making"],
+        ["Hypothesis-driven clinical reasoning", "workup"],
+        ["Responsible, evidence-based prescribing", "workup"],
+        ["Empathic response & acknowledging emotion (SPIKES)", "badNews"],
+        ["Breaking bad news with a clear plan", "badNews"],
+        ["Respecting patient autonomy across cultures"]
       ],
       bookletTitle: "Session study booklet",
       bookletBlurb: "Keep this to revise from — the historical background, the guideline standards, and a quick recap of each module.",
@@ -143,22 +146,32 @@
   // reference cards, so they are the same authorities the students already saw.
   var REFERENCES = [
     ["Baile WF et al. SPIKES — a six-step protocol for delivering bad news. The Oncologist, 2000.",
-     "https://doi.org/10.1634/theoncologist.5-4-302"],
+     "https://doi.org/10.1634/theoncologist.5-4-302", "badNews"],
     ["Foster NE et al. Prevention and treatment of low back pain. The Lancet, 2018.",
-     "https://doi.org/10.1016/S0140-6736(18)30489-6"],
+     "https://doi.org/10.1016/S0140-6736(18)30489-6", "backPain"],
     ["Chronic low back pain — non-opioid management. Pain and Therapy, 2018.",
-     "https://doi.org/10.1007/s40122-018-0097-6"],
+     "https://doi.org/10.1007/s40122-018-0097-6", "backPain"],
     ["CDC Clinical Practice Guideline for Prescribing Opioids for Pain, 2022.",
-     "https://www.cdc.gov/mmwr/volumes/71/rr/rr7103a1.htm"],
+     "https://www.cdc.gov/mmwr/volumes/71/rr/rr7103a1.htm", "backPain"],
     ["HAS — Prise en charge du patient présentant une lombalgie commune.",
-     "https://www.has-sante.fr/jcms/c_2961499/fr/prise-en-charge-du-patient-presentant-une-lombalgie-commune"],
+     "https://www.has-sante.fr/jcms/c_2961499/fr/prise-en-charge-du-patient-presentant-une-lombalgie-commune", "backPain"],
     ["Loi Kouchner (2002) — droits des malades et information du patient (France).",
-     "https://www.legifrance.gouv.fr/loda/id/JORFTEXT000000227015"],
+     "https://www.legifrance.gouv.fr/loda/id/JORFTEXT000000227015", "badNews"],
     ["HAS — Annoncer une mauvaise nouvelle.",
-     "https://www.has-sante.fr/jcms/c_698028/fr/annoncer-une-mauvaise-nouvelle"]
+     "https://www.has-sante.fr/jcms/c_698028/fr/annoncer-une-mauvaise-nouvelle", "badNews"]
   ];
 
   function _L() { return STR.en; }
+
+  /* What the session ran (_sessionParts in takehome.js). A caller that does not
+     say gets the built-in session, which runs everything. */
+  function _parts(data) {
+    return data.parts || { workup: true, talk: true, badNews: true, backPain: true };
+  }
+  function _competencies(L, parts) {
+    return L.competencies.filter(function (c) { return !c[1] || parts[c[1]]; })
+      .map(function (c) { return c[0]; });
+  }
 
   /* ---- Text the embedded font cannot draw ---------------------------------
    * pdfmake does not drop a character Roboto lacks: it draws the font's
@@ -581,14 +594,14 @@
     var L = _L(data);
     // Competencies: caller override wins, else the default set.
     var comps = (Array.isArray(data.competencies) && data.competencies.length)
-      ? data.competencies.filter(Boolean) : L.competencies;
+      ? data.competencies.filter(Boolean) : _competencies(L, _parts(data));
     var sigUrl = _str(data.signatureDataUrl, SIGNATURE_DATAURL);
     var sigName = _str(data.signatureName, "Dr. Basile Chrétien");
     var sigTitle = _str(data.signatureTitle, L.sigTitle);
     var certId = _str(data.certId, "");   // verification id (optional; QR + text when present)
     var verifyUrl = _str(data.verifyUrl, ""); // public verify URL — QR encodes this when set, else the bare id
 
-    var did = L.certDid(sessionLabel, dateStr);
+    var did = L.certDid(sessionLabel, dateStr, _parts(data));
 
     // Signature mark: the scanned signature if supplied, else a blank ruled line.
     var sigMark = sigUrl
@@ -752,6 +765,7 @@
     var sessionCode = _str(data.sessionCode, "—");
     var sections = Array.isArray(data.sections) ? data.sections : [];
     var team = data.team || {};
+    var parts = _parts(data);
     var content = [];
     function push() { for (var i = 0; i < arguments.length; i++) {
       var a = arguments[i];
@@ -777,7 +791,7 @@
     // Learning objectives
     push(_sectionHeading(L.objectivesTitle));
     push({ text: L.objectivesIntro, style: "para" });
-    push({ ul: L.competencies.map(function (c) { return { text: _deEmoji(c) }; }), style: "list" });
+    push({ ul: _competencies(L, parts).map(function (c) { return { text: _deEmoji(c) }; }), style: "list" });
 
     // Reference sections (from the live session cards). Each starts a fresh page
     // so the TOC stands alone and sections don't run together.
@@ -787,23 +801,31 @@
     });
 
     // Key framework — SPIKES (two-column step table)
+    if (parts.badNews) {
     push(_sectionHeading(L.frameworkTitle));
     push({ text: L.frameworkIntro, style: "para" });
     push({ table: { widths: ["auto", "*"], body: L.spikes.map(function (s) {
       return [ { text: s[0] + " — " + s[1], style: "spikeStep" }, { text: s[2], style: "spikeBody" } ];
     }) }, layout: "lightHorizontalLines", margin: [0, 4, 0, 0] });
+    }
 
-    // Glossary
+    // Glossary: the back-pain case's terms
+    if (parts.backPain) {
     push(_sectionHeading(L.glossaryTitle));
     push({ text: L.glossaryIntro, style: "para" });
     push({ table: { widths: [150, "*"], body: L.glossary.map(function (g) {
       return [ { text: g[0], style: "glossTerm" }, { text: g[1], style: "glossDef" } ];
     }) }, layout: "lightHorizontalLines", margin: [0, 4, 0, 0] });
+    }
 
-    // References & further reading — DOIs / URLs rendered clickable.
-    push(_sectionHeading(L.referencesTitle));
-    push({ text: L.referencesIntro, style: "para" });
-    push({ ul: REFERENCES.map(function (r) { return { text: linkify(r[0] + " " + r[1]) }; }), style: "refList" });
+    // References & further reading — DOIs / URLs rendered clickable. Another
+    // case gives its own sources in its reference panels, above.
+    var refs = REFERENCES.filter(function (r) { return parts[r[2]]; });
+    if (refs.length) {
+      push(_sectionHeading(L.referencesTitle));
+      push({ text: L.referencesIntro, style: "para" });
+      push({ ul: refs.map(function (r) { return { text: linkify(r[0] + " " + r[1]) }; }), style: "refList" });
+    }
 
     // Your team
     push(_sectionHeading(L.yourTeam));

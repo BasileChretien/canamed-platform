@@ -725,6 +725,10 @@ test("a participant whose claim names another room can still call the facilitato
 
   /* ── the claim moves to the other room; the participant stays on theirs ── */
   const cid = await leaver.page.evaluate(() => clientId);
+  /* A page of this shell follows its claim (watchClaim; move-student.spec.js).
+     The older shell this state stands for does not: stop the watch. */
+  await expect.poll(() => leaver.page.evaluate("!!refClaim"), { timeout: 15_000 }).toBe(true);
+  await leaver.page.evaluate("refClaim.off()");
   expect(await page.evaluate(async ([p, v]) => {
     try { await firebase.database().ref(p).set(v); return "ALLOWED"; }
     catch (e) { return String(e && (e.code || e.message)); }

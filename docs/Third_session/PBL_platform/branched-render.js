@@ -95,7 +95,7 @@
    * deliverable never pollutes a concurrently-running Module A (M4d). Entries
    * render beneath each field from the synced answers. DOM-built, textContent only.
    *
-   * Reads/calls globals from the shared script scope: tc, el, answers, addAnswer.
+   * Reads/calls globals from the shared script scope: tc, el, shownAnswers, addAnswer.
    */
   var DEFAULT_FINAL_FIELDS = [
     { key: "finalDx", label: { en: "Final diagnosis" },
@@ -105,8 +105,7 @@
   ];
 
   function _finalEntries(bulletKey) {
-    var all = (typeof answers !== "undefined" && answers &&
-               answers[branchedAnswerBucket()]) || {};
+    var all = shownAnswers(branchedAnswerBucket());
     return Object.keys(all)
       .map(function (k) { return all[k]; })
       .filter(function (e) { return e && e.bulletKey === bulletKey && e.text; });

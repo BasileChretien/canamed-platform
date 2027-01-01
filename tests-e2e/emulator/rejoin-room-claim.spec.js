@@ -372,12 +372,16 @@ test("a refused score write is not celebrated; an accepted one still is", async 
   /* Produce a refusal the product can reach without a route of its own: the
      facilitator rewrites Ben's claim to Room 1 (the claim rule's facilitator
      branch), while Ben stays on Room 2. From here the rules refuse Ben's
-     room writes in Room 2. */
+     room writes in Room 2. Since shell v233 a page follows its claim
+     (move-student.spec.js), so Ben's stops watching it first. */
+  await expect.poll(() => ben.page.evaluate("!!refClaim"), { timeout: 15_000 }).toBe(true);
+  await ben.page.evaluate("refClaim.off()");
   const rewrite = await page.evaluate(async ([p, cid]) => {
     try { await firebase.database().ref(p).set({ room: "Room 1", cid }); return "ALLOWED"; }
     catch (e) { return String(e && (e.code || e.message)); }
   }, [`${base}/roomOf/${ben.uid}`, ben.cid]);
   expect(rewrite).toBe("ALLOWED");
+  await expect(ben.page.locator("#room-name")).toHaveText("Room 2");
 
   /* The teammate's hypothesis opens the answers tab for the room. */
   await addHypothesis(mate.page, "mate hypothesis");

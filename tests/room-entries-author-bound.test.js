@@ -416,7 +416,7 @@ test("the facilitator's id: every way a tab becomes a facilitator binds its clie
     "the dashboard is started outside _enterAdminAppLazy()");
   assert.match(code(bodyOf(SCRIPT, "_enterAdminAppLazy")), /enterAdminApp\(\); startAdmin\(\);/);
   assert.deepStrictEqual(client.match(/\benterRoom\([^)]*\)/g),
-    ["enterRoom(mine.room, false)", "enterRoom(roomName, asAdmin)", "enterRoom(room, false)", "enterRoom(roomName, true)"],
+    ["enterRoom(mine.room, false)", "enterRoom(room, false)", "enterRoom(roomName, asAdmin)", "enterRoom(roomName, true)"],
     "a room is entered from somewhere new: as a facilitator?");
   assert.match(code(bodyOf(ADMIN, "openRoomAsAdmin")), /enterRoom\(roomName, true\)/,
     "a room is entered as a facilitator from outside the dashboard");
