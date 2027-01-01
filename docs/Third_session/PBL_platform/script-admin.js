@@ -1498,8 +1498,33 @@ function renderSessionSignal(dash) {
   dash.appendChild(wrap);
 }
 
+/* A redraw replaces every button, and a press whose button is replaced before it
+   is let go does nothing. So a redraw waits for the press to end: at the click,
+   or just after the finger lifts when none comes. Never more than 3 s, in case
+   the end is never reported. */
+let dashPress = null;
+function dashPressEnds() {
+  if (!dashPress) return;
+  const late = dashPress.late;
+  clearTimeout(dashPress.timer);
+  dashPress = null;
+  if (late) setTimeout(renderDashboard, 0);
+}
+function watchDashPress(dash) {
+  if (dash.dataset.pressWired) return;
+  dash.dataset.pressWired = "1";
+  dash.addEventListener("pointerdown", () => {
+    dashPressEnds();
+    dashPress = { late: false, timer: setTimeout(dashPressEnds, 3000) };
+  });
+  dash.addEventListener("click", dashPressEnds, true);
+  document.addEventListener("pointercancel", dashPressEnds);
+  document.addEventListener("pointerup", () => setTimeout(dashPressEnds, 100));
+}
 function renderDashboard() {
   const dash = el("dashboard");
+  watchDashPress(dash);
+  if (dashPress) { dashPress.late = true; return; }
   dash.innerHTML = "";
   // toggle the filter wrap visibility based on roomCount; wire its
   // listeners once the input is in the DOM (which it always is — it
@@ -1689,11 +1714,21 @@ function renderDashboard() {
       pointsPanelOpen = (pointsPanelOpen === r) ? null : r;
       renderDashboard();
     });
+    const moveBtn = document.createElement("button");
+    moveBtn.className = "move-btn";
+    moveBtn.textContent = "Move a student";
+    moveBtn.setAttribute("aria-expanded", String(movePanel.room === r));
+    moveBtn.addEventListener("click", () => {
+      movePanel = { room: movePanel.room === r ? null : r, cid: null };
+      renderDashboard();
+    });
     ctrl.appendChild(view); ctrl.appendChild(back); ctrl.appendChild(fwd);
     ctrl.appendChild(ptsBtn);
+    if (roomCount > 1) ctrl.appendChild(moveBtn);
 
     row.appendChild(info); row.appendChild(ctrl);
     if (pointsPanelOpen === r) row.appendChild(buildPointsPanel(r, sManualRaw));
+    if (roomCount > 1 && movePanel.room === r) row.appendChild(buildMovePanel(r));
     dash.appendChild(row);
   });
   // when a filter is active and nothing matched, show a polite empty-
@@ -1706,6 +1741,72 @@ function renderDashboard() {
       : "No rooms match this filter.";
     dash.appendChild(empty);
   }
+}
+
+/* Move a student to another room: press the name, then the room. Buttons, not a
+   drop-down list: the dashboard is rebuilt at every change in a room, which
+   would close an open list. */
+let movePanel = { room: null, cid: null };
+/* Where the card shows them: the room they are present in, or else their row's. */
+function roomOfStudent(cid) {
+  return roomNames(roomCount).find(r => ((allRooms[r] || {}).presence || {})[cid]) || (pool[cid] || {}).room || null;
+}
+function buildMovePanel(room) {
+  const panel = document.createElement("div");
+  panel.className = "dash-points-panel dash-move-panel";
+  const say = text => {
+    const p = document.createElement("p");
+    p.className = "hint"; p.textContent = text;
+    panel.appendChild(p);
+  };
+  const button = (label, pressed, onClick) => {
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "pts-tag"; b.textContent = label;
+    if (pressed != null) b.setAttribute("aria-pressed", String(pressed));
+    b.addEventListener("click", onClick);
+    panel.appendChild(b);
+  };
+  const inRoom = r => Object.keys(pool).filter(cid => pool[cid] && roomOfStudent(cid) === r);
+  const here = inRoom(room);
+  if (!here.length) { say("No student is placed in this room."); return panel; }
+  say("Who moves? Best before the work starts: what they have already written, and a test already taken, stay with this room.");
+  here.forEach(cid => button(pool[cid].name, movePanel.cid === cid, () => {
+    movePanel = { room: room, cid: cid };
+    renderDashboard();
+  }));
+  if (here.indexOf(movePanel.cid) < 0) return panel;
+  say("To which room?");
+  roomNames(roomCount).filter(r => r !== room).forEach(r =>
+    button(r + " (" + inRoom(r).length + ")", null, () => {
+      const cid = movePanel.cid;
+      movePanel = { room: null, cid: null };
+      moveStudent(cid, r);
+      renderDashboard();
+    }));
+  return panel;
+}
+/* The claim (roomOf/<account>) decides which room takes a student's writes, and
+   only a facilitator may change one: it moves with the list row, in one write,
+   or nothing moves. The student's page follows (followMove, script.js). */
+function moveStudent(cid, room) {
+  const row = pool[cid] || {};
+  const name = row.name || "The student";
+  const from = roomOfStudent(cid);
+  return db.ref(sPath("clientMapping/" + cid)).once("value").then(s => {
+    const uid = s.val();
+    if (!uid && MODE === "shared") throw new Error("no account for this row");
+    const updates = {};
+    updates["pool/" + cid + "/room"] = room;
+    if (uid) updates["roomOf/" + uid] = { room: room, cid: cid };
+    return db.ref(sPath("")).update(updates);
+  }).then(() => {
+    logAdminAction("student.move", { from: from, to: room });
+    toast(name + " is now in " + room + ".");
+    renderDashboard();
+  }).catch(e => {
+    console.error("Move failed", e);
+    toast(name + " could not be moved. Check your connection and try again.");
+  });
 }
 
 /* the facilitator's +points panel - fixed reason tags, capped manual total */

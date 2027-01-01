@@ -1047,6 +1047,10 @@ const TTI_LIMIT_MS = onCI ? 6000 : 3000;
 //   2027-01-01: CAP UNCHANGED (159). Messages take turns; confetti and the
 //     celebration toasts moved to section-content.js (lazy, shell v232):
 //     158.95 -> 158.13 KB. MARGIN ~0.87 KB.
+//   2027-01-01: CAP UNCHANGED (159). A page that follows its room claim,
+//     withdrawal from every page, answers per section, a test complete at its
+//     last answer (shell v233): 158.13 -> 158.40 KB. MARGIN ~0.60 KB. An unused
+//     copy of bestRoomFor() left lib.js.
 const FIRST_PARTY_BYTES_LIMIT_KB = 159;
 
 test.describe("Perf budget — splash", () => {

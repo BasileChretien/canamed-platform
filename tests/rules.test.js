@@ -1366,7 +1366,7 @@ test("rules: every per-room gate resolves through roomOf, not a per-room marker"
 test("rules: the client claims roomOf with {room, cid}, matching what the rule reads", () => {
   const script = fs.readFileSync(
     path.join(__dirname, "..", "docs", "Third_session", "PBL_platform", "script.js"), "utf8");
-  const i = script.indexOf('sPath("roomOf/" + uid)');
+  const i = script.indexOf('sPath("roomOf/" + uid)', script.indexOf("const _claimRoomOf"));
   assert.ok(i > -1, "the room-entry claim must target roomOf");
   const claim = script.slice(i, i + 320);
   assert.match(claim, /room: myRoom, cid: clientId/,

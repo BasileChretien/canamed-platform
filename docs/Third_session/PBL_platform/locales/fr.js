@@ -327,6 +327,7 @@
   "room.call.throttle-again": "Veuillez patienter {seconds}s avant d'appeler à nouveau un·e encadrant·e.",
   "room.call.sent": "Encadrant·e appelé·e ✓",
   "room.err.membership": "Nous n'avons pas pu confirmer votre place dans ce groupe. Votre travail risque de ne pas être enregistré — rechargez la page et prévenez votre encadrant si cela persiste.",
+  "room.moved-by-facilitator": "L'animateur·rice vous a placé·e dans {room}.",
   "room.moved-to-claim": "Vous êtes dans {room} : ce navigateur y a déjà votre place pour cette session.",
   "room.answer.err.edit-failed": "Votre modification n'a pas pu être enregistrée — vérifiez votre connexion. Votre texte : ",
   "room.answer.err.delete-failed": "Ce point n'a pas pu être supprimé — vérifiez votre connexion et réessayez.",

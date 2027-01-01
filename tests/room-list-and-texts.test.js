@@ -128,7 +128,7 @@ test("a write from the room before does not speak for the next room", async () =
 });
 
 test("the paths that take the line out on purpose say so first", () => {
-  for (const [name, removal] of [["leaveAndReload", "refPresence.child(clientId).remove()"], ["startRoom", "refPresence.child(clientId).remove()"]]) {
+  for (const [name, removal] of [["leaveAndReload", "refPresence.child(clientId).remove()"], ["changeRoom", "refPresence.child(clientId).remove()"]]) {
     const body = fn(name);
     const at = body.indexOf(removal);
     assert.ok(at > -1, name + " removes it");
