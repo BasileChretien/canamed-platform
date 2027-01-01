@@ -443,7 +443,10 @@
     var SC = window.modAQuestionScoring;
     var byId = lookup || ((SC && typeof SC.familyById === "function")
       ? SC.familyById : function () { return null; });
-    var doToast = (typeof window.toast === "function") ? window.toast : null;
+    // In turn (script.js): a result or the reason of a vote may be on screen.
+    var doToast = (typeof window.toast === "function") && function (msg, sub, kind) {
+      window.toastInTurn(function () { window.toast(msg, sub, kind); });
+    };
     (res.score.award || []).forEach(function (id) {
       var fam = byId(id);
       var pts = (fam && fam.points) || 0;

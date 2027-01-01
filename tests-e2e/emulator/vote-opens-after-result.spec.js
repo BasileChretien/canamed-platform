@@ -273,3 +273,32 @@ test("a vote that opened while a student looked at another case is announced on 
   await one.ctx.close();
   await two.ctx.close();
 });
+
+test("votes locked in the first case are not announced again to a student who goes back to it", async ({ page, browser }) => {
+  test.setTimeout(150_000);
+  const { code, one, two, room } = await kensRoom(page, browser, "old votes stay quiet", 2);
+  const LOCKED = /locked in/i;
+  const at = (s, slot) => expect(s.locator(`.dec-opt[data-dec="s${slot}_dec_ken_test"]`).first()).toBeAttached({ timeout: 20_000 });
+  await voteAndLock([one.page, two.page], room, "s1_dec_ken_test", 0);
+  await advance(page);
+  await at(one.page, 2);
+
+  await fillJoinForm(two.page, code, "Two", "Nagoya");
+  await at(two.page, 2);
+  await two.page.locator("#prev-btn").click();
+  await at(two.page, 1);
+  await expect(two.page.locator("#decisions-A")).toContainText("Locked in", { timeout: 10_000 });
+  // Any ballot in the room, here in the second case, draws the votes again.
+  await one.page.locator('.dec-opt[data-dec="s2_dec_ken_test"][data-opt="0"]').evaluate((b) => b.click());
+  await two.page.waitForFunction(() => Object.keys((roomVotes.s2_dec_ken_test || {}).ballots || {}).length === 1, null, { timeout: 15_000 });
+  await two.page.waitForTimeout(1_000);
+  expect((await toastsOf(two.page)).filter((t) => LOCKED.test(t.text)), "an old vote is not news").toEqual([]);
+
+  // A vote locked in now still is.
+  await two.page.locator("#next-btn").click();
+  await at(two.page, 2);
+  await voteAndLock([two.page, one.page], room, "s2_dec_ken_test", 0);
+  await toastLike(two.page, LOCKED);
+  await one.ctx.close();
+  await two.ctx.close();
+});

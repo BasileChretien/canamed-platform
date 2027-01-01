@@ -87,3 +87,19 @@ test("the room's celebrations may be missing: every call from script.js checks f
     assert.ok(before.slice(-400).includes("typeof " + n), n + " is checked before the call");
   }
 });
+
+test("points and penalties of a chat question wait for their turn too", () => {
+  const src = read("modA-llm-init.js");
+  const from = src.indexOf("  function _showScoreFeedback(");
+  const fn = src.slice(from, src.indexOf("\n  }\n", from) + 5);
+  const run = (win) => new Function("window", "_scoreLabel", "_renderScoreChip", "_t",
+    fn + "return _showScoreFeedback;")(win, () => "label", () => {}, (_k, en) => en);
+  const said = [], waiting = [];
+  const turn = { score: { award: ["a"], penalty: ["p"] } };
+  const family = () => ({ points: 3 });
+  const toast = (msg) => said.push(msg);
+  run({ toast, toastInTurn: (show) => waiting.push(show) })(turn, null, family);
+  assert.deepStrictEqual(said, [], "nothing covers what is on screen");
+  waiting.forEach((show) => show());
+  assert.deepStrictEqual(said, ["+3 ✓ label", "−3 — label"]);
+});

@@ -1841,9 +1841,10 @@ function toast(msg, sub, kind, lang, ms) {
 }
 /* One toast for the page, so messages take turns. A result this student has just
    opened (resultUntil) and the reason of a locked-in vote (`hold`) keep it for
-   their 8 seconds; what waited behind them follows, 4 seconds each. Only the
-   answer to the student's own click (a tie, "Facilitator called") comes at once:
-   a button that seems dead for 8 seconds gets clicked again. */
+   their 8 seconds; what waited behind them follows, 4 seconds each. At once come
+   the answers to the student's own click (a result, a tie, "Facilitator called":
+   a button that seems dead for 8 seconds gets clicked again) and the messages
+   about their place in the room. A reason covered by a result stays in its card. */
 let toastBusyUntil = 0, resultUntil = 0;
 function toastInTurn(show, hold, waited) {
   const room = myRoom, wait = toastBusyUntil - performance.now();
@@ -5753,17 +5754,18 @@ function startRoom() {
     roomVotes = snap.val() || {};
     const wasFirst = firstVoteFire;
     firstVoteFire = false;
-    if (typeof DECISIONS !== "undefined") {
-      DECISIONS.forEach(d => {
-        const v = roomVotes[d.id] || {};
-        const committed = !!(v.committed && typeof v.committed.choice === "number");
-        if (!committed || committedDecisions[d.id]) return;
-        committedDecisions[d.id] = true;
-        celebratedEvents["decision_" + d.id] = true;   // suppress the score toast
-        penalisedEvents["decpen_" + d.id] = true;      // suppress the penalty toast
-        if (!wasFirst && typeof announceDecision === "function") announceDecision(d.id);
-      });
-    }
+    // Every vote of the room, not only the section on screen (DECISIONS): one
+    // locked in elsewhere is marked as seen and not announced. It used to be
+    // announced, old, once the student went to that section.
+    Object.keys(roomVotes).forEach(id => {
+      const v = roomVotes[id] || {};
+      const committed = !!(v.committed && typeof v.committed.choice === "number");
+      if (!committed || committedDecisions[id]) return;
+      committedDecisions[id] = true;
+      celebratedEvents["decision_" + id] = true;   // suppress the score toast
+      penalisedEvents["decpen_" + id] = true;      // suppress the penalty toast
+      if (!wasFirst && typeof announceDecision === "function") announceDecision(id);
+    });
     renderDecisions();
     checkScoreEvents();
   });
