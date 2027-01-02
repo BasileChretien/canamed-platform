@@ -2456,11 +2456,8 @@ function refreshActiveSlotState() {
     /* Two sections of one type share their answer boxes: empty them of the last
        section's, an open edit too, and do not announce old answers as new. */
     if (moved && slot) {
-      const key = answersKeyOf(slot);
       document.querySelectorAll(".answers-list").forEach(list => { list._editing = false; });
-      lastAnswerCount[key] = Object.keys(st.answers || {}).length;
-      renderAnswers(key === "moduleB" ? key : "moduleA");
-      if (typeof renderBranchedFinal === "function") renderBranchedFinal();
+      redrawSlotAnswers(slot);
     }
   }
   /* Replay the slot's last-seen synced values. Without this the shared UI keeps
@@ -2476,6 +2473,13 @@ function refreshActiveSlotState() {
   if (typeof _st.roleAssign !== "undefined" && typeof handleRoleAssign === "function") {
     try { handleRoleAssign(_st.roleAssign); } catch (e) {}
   }
+}
+/* Draw this section's answers, without announcing them as new. */
+function redrawSlotAnswers(slot) {
+  const key = answersKeyOf(slot);
+  lastAnswerCount[key] = Object.keys(shownAnswers(key)).length;
+  renderAnswers(key === "moduleB" ? key : "moduleA");
+  if (typeof renderBranchedFinal === "function") renderBranchedFinal();
 }
 /* ── S3c — the active slot's section supplies the content ─────────────────────
  * With sections picked from different clinical cases, "the case" is no longer a
@@ -4966,7 +4970,9 @@ function claimedRoom(claim, rc) {
 /* Out of the room on screen and into another of this session. */
 function changeRoom(room, why) {
   presenceState = "left";
-  try { refPresence.child(clientId).remove(); refTyping.child(clientId).remove(); } catch (_) {}
+  try {
+    refPresence.child(clientId).remove(); refTyping.child(clientId).remove(); refRoleChoices.child(clientId).remove();
+  } catch (_) {}
   enterRoom(room, false);
   if (refMyPool) refMyPool.child("room").set(room).catch(() => {});
   toast(why.split("{room}").join(room));
@@ -5379,6 +5385,7 @@ function enterRoom(roomName, asAdmin) {
   roomScore = {}; teamName = ""; celebratedEvents = {}; penalisedEvents = {};
   roomVotes = {}; committedDecisions = {}; firstVoteFire = true;
   lastGates.clear(); seenShut.clear();
+  Object.values(openReplies).forEach(form => form.remove()); openReplies = {};
   firstScoreFire = true; wrapCelebrated = false;
   modBPhase = 0;
   // reset in-platform test runtime — a re-join is a fresh attempt UI-side
@@ -6744,6 +6751,10 @@ function renderStage() {
   // change so re-renders that leave viewStage put (e.g. the room rolling
   // forward while a student is reviewing an earlier stage) never yank the page.
   if (viewStage !== _lastRenderedViewStage) {
+    /* Off the sections the answer boxes hold the whole session's answers. Coming
+       back to the SAME section announces no new slot, so redraw them here. */
+    const here = slotAtStage(viewStage);
+    if (here && _lastRenderedViewStage >= 0) redrawSlotAnswers(here);
     _lastRenderedViewStage = viewStage;
     try { window.scrollTo({ top: 0, behavior: reducedMotion() ? "auto" : "smooth" }); }
     catch (_) { try { window.scrollTo(0, 0); } catch (__) {} }
@@ -10057,10 +10068,7 @@ function renderAnswers(moduleKey) {
     if (!list) return;
     if (list._editing) { list._pendingRender = true; return; }
     list._pendingRender = false;
-    list.innerHTML = "";
-    buckets[bulletKey].forEach(entry => {
-      list.appendChild(buildAnswerLi(moduleKey, entry));
-    });
+    _fillAnswerList(list, moduleKey, buckets[bulletKey]);
     // toggle visibility of the unsorted wrapper card based on whether
     // there's anything to show. Real bullets always stay visible (so
     // students see their empty inputs).
@@ -10082,12 +10090,43 @@ function renderAnswers(moduleKey) {
   }
 }
 
+/* Replies being written ("agree" / "disagree"), by answer: a redraw keeps them. */
+let openReplies = {};
+/* A row whose answer is unchanged, or that holds an open reply, stays in the
+   page. Rebuilt, it lost a press on its buttons when the redraw came before the
+   release; an open reply lost its text, and taking it out even for an instant
+   would close a phone's keyboard and cut a Japanese word being composed. */
+const _answerRowKey = entry => JSON.stringify([clientId, entry]);
+function _fillAnswerList(list, moduleKey, entries) {
+  /* An edit still open ends first. Its box redraws this list when it loses the
+     focus, and inside the removal below that is an error in Chromium. */
+  const edit = list.querySelector(".answer-edit");
+  if (edit) edit.blur();
+  const want = {};
+  entries.forEach(e => { want[e.id] = _answerRowKey(e); });
+  Array.from(list.children).forEach(li => {
+    const id = li.dataset.entryId;
+    const same = openReplies[id] || (li._row === want[id] && !li.querySelector(".answer-edit"));
+    if (!want[id] || !same) li.remove();
+  });
+  let kept = list.firstElementChild;
+  entries.forEach(entry => {
+    if (kept && kept.dataset.entryId === entry.id) {
+      kept.querySelector(".answer-text").textContent = entry.text;
+      _renderRepliesForEntry(entry.id, kept.querySelector(".answer-replies"));
+      kept = kept.nextElementSibling;
+    } else list.insertBefore(buildAnswerLi(moduleKey, entry), kept);
+  });
+  while (kept) { const next = kept.nextElementSibling; kept.remove(); kept = next; }
+}
+
 /* Build a single answer <li>. Extracted from the original renderAnswers
  * so it's reusable across the per-bullet lists and the legacy flat list. */
 function buildAnswerLi(moduleKey, entry) {
   const li = document.createElement("li");
   li.className = "answer-entry";
   li.dataset.entryId = entry.id || "";
+  li._row = _answerRowKey(entry);
   const dot = document.createElement("span");
   dot.className = "dot"; dot.style.background = colorFor(entry.by);
   const who = document.createElement("span");
@@ -10135,6 +10174,7 @@ function buildAnswerLi(moduleKey, entry) {
   repliesWrap.dataset.repliesFor = entry.id || "";
   li.appendChild(repliesWrap);
   _renderRepliesForEntry(entry.id, repliesWrap);
+  if (openReplies[entry.id]) li.appendChild(openReplies[entry.id]);
   return li;
 }
 
@@ -10193,9 +10233,14 @@ function openCounterBullet(entry, li, stance) {
   form.appendChild(send);
   form.appendChild(cancel);
   li.appendChild(form);
+  openReplies[entry.id] = form;
+  const close = () => {
+    if (openReplies[entry.id] === form) delete openReplies[entry.id];
+    form.remove();
+  };
   _setCounterFormStance(form, stance);   // sets placeholder/aria + send label + dataset
   setTimeout(() => { try { ta.focus(); } catch (e) {} }, 30);
-  cancel.addEventListener("click", () => form.remove());
+  cancel.addEventListener("click", close);
   send.addEventListener("click", () => {
     const text = (ta.value || "").trim();
     if (!text || !refAnswerReplies) return;
@@ -10206,7 +10251,7 @@ function openCounterBullet(entry, li, stance) {
       cid:  clientId,
       at:   serverNow(),
       stance: form.dataset.stance === "support" ? "support" : "disagree"
-    }).then(() => { form.remove(); })
+    }).then(close)
       .catch(() => { send.disabled = false; });
   });
 }
@@ -10291,12 +10336,13 @@ function editAnswer(moduleKey, entry, li) {
   input.className = "answer-edit";
   input.value = entry.text;
   input.maxLength = 500;
+  // its own section's, even if the room moves on
+  const ref = refAnswers[moduleKey] && refAnswers[moduleKey].child(entry.id);
   let done = false;
   const save = () => {
     if (done) return;
     done = true;
     const v = input.value.trim();
-    const ref = refAnswers[moduleKey].child(entry.id);
     ref.once("value").then(snap => {
       const cur = snap.val();
       if (cur == null) { renderAnswers(moduleKey); return; }   // deleted meanwhile

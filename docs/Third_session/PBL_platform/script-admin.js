@@ -515,7 +515,26 @@ function consentRefused() {
     });
   }).catch(() => {});
 }
+/* The AI patient's relay is closed by its host after 15 minutes without a
+   request, and took 18 s to come back: the first question of a session waited
+   for it. One copy answers one question at a time, and the extra copies close
+   after 30 s. So while a session is open this page calls it, once per room, with
+   nothing in the call. The chat's rate limits and the model are not touched. */
+const PATIENT_WAKE_HOURS = 6;      // then a page someone forgot to close stops
+let patientWakeTimer = null;
+function wakePatient(opened) {
+  const relay = window.CANAMED_LLM_PROXY;
+  if (MODE !== "shared" || !relay || !relay.url || window.CANAMED_SESSION_CLOSED ||
+      Date.now() - opened > PATIENT_WAKE_HOURS * 3600000) return;
+  for (let i = started ? Math.min(roomCount, 6) : 1; i > 0; i--) {
+    fetch(relay.url, { method: "OPTIONS" }).catch(() => { /* a real question will say so */ });
+  }
+}
 function startAdmin() {
+  const opened = Date.now();
+  wakePatient(opened);
+  clearInterval(patientWakeTimer);
+  patientWakeTimer = setInterval(() => wakePatient(opened), 20000);
   // Reset the sticky-presence view (otherwise an admin re-entering the
   // dashboard after switching sessions would see students from the
   // previous session as "gone").
@@ -1519,7 +1538,10 @@ function watchDashPress(dash) {
   });
   dash.addEventListener("click", dashPressEnds, true);
   document.addEventListener("pointercancel", dashPressEnds);
-  document.addEventListener("pointerup", () => setTimeout(dashPressEnds, 100));
+  document.addEventListener("pointerup", () => {
+    const mine = dashPress;       // not the next press, which may have begun by then
+    setTimeout(() => { if (dashPress === mine) dashPressEnds(); }, 100);
+  });
 }
 function renderDashboard() {
   const dash = el("dashboard");

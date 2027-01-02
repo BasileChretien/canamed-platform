@@ -11,6 +11,10 @@
  * These RUN the client's own functions, extracted from the source. The screens
  * are tests-e2e/session-end-and-rooms.spec.js; the move against the real rules
  * is tests-e2e/emulator/move-student.spec.js.
+ *
+ * Shell v234 adds what the review of those changes left: a second press on the
+ * dashboard, role-plays without bad news, sessions that name no section, and a
+ * moved student's role.
  */
 "use strict";
 
@@ -129,6 +133,49 @@ test("a student is listed where the room card shows them, whatever their list ro
   assert.strictEqual(where({}), "Room 1", "a closed laptop: the row");
 });
 
+/* The dashboard under two quick presses, on a clock the test turns. */
+function pressing() {
+  let now = 0, id = 0;
+  const timers = new Map(), on = {};
+  const listen = (type, fn) => { (on[type] = on[type] || []).push(fn); };
+  const g = { redraws: 0 };
+  const api = load(ADMIN, ["dashPressEnds", "watchDashPress"], {
+    dashPress: null,
+    renderDashboard: () => { g.redraws++; },
+    document: { addEventListener: listen },
+    setTimeout: (fn, ms) => { timers.set(++id, { at: now + ms, fn }); return id; },
+    clearTimeout: (t) => timers.delete(t),
+  }, "{ watchDashPress, pressed: () => !!dashPress, late: () => { dashPress.late = true; } }");
+  api.watchDashPress({ dataset: {}, addEventListener: listen });
+  return Object.assign(g, {
+    fire: (type) => (on[type] || []).forEach((fn) => fn()),
+    pressed: api.pressed, late: api.late,
+    wait(ms) {
+      const until = now + ms;
+      for (;;) {
+        const next = [...timers].filter(([, t]) => t.at <= until).sort((a, b) => a[1].at - b[1].at)[0];
+        if (!next) break;
+        timers.delete(next[0]); now = next[1].at; next[1].fn();
+      }
+      now = until;
+    },
+  });
+}
+
+test("the end of one press on the dashboard does not end the next one", () => {
+  const d = pressing();
+  d.fire("pointerdown"); d.fire("pointerup"); d.fire("click");
+  d.wait(50);
+  d.fire("pointerdown");
+  d.wait(120);
+  assert.ok(d.pressed(), "still held: a redraw now would replace the button under the finger");
+  d.late(); d.fire("pointerup");
+  d.wait(99);
+  assert.strictEqual(d.redraws, 0);
+  d.wait(5);
+  assert.strictEqual(d.redraws, 1, "the redraw it put off still comes");
+});
+
 /* The student's page: what it does as its claim changes. */
 function watch(start) {
   const g = { myRoom: start, isRoomAdmin: false, moves: [] };
@@ -213,8 +260,8 @@ const SECTIONS = {
   "ken-pbl": { type: "pbl", caseId: "ken", content: { references: { guidelines: { label: "G" } } } },
   "own-talk": { type: "roleplay", caseId: "x", roleplay: { framework: "calgary-cambridge", panels: {} }, content: {} },
 };
-const partsOf = (ids) => load(TAKEHOME, ["_slotSection", "_sessionParts"], {
-  window: { CANAMED_SECTIONS: SECTIONS },
+const partsOf = (ids, win) => load(TAKEHOME, ["_slotSection", "_sessionParts"], {
+  window: Object.assign({ CANAMED_SECTIONS: SECTIONS }, win),
   sectionSlots: () => ids.map((id, i) => ({
     position: i + 1, sectionId: id, type: id ? SECTIONS[id].type : "pbl" })),
 }, "_sessionParts")();
@@ -228,6 +275,60 @@ test("what was played decides what the two PDFs say", () => {
     { workup: false, talk: true, badNews: false, backPain: false });
   assert.deepStrictEqual(partsOf([null]),
     { workup: true, talk: false, badNews: false, backPain: true }, "a session without a pick runs the built-in case");
+});
+
+/* The library as the site builds it. */
+const REAL = (() => {
+  const win = {};
+  // eslint-disable-next-line no-new-func
+  new Function("window", "self", read("case-content.js")).call(win, win, win);
+  return require(path.join(DIR, "section-registry.js")).buildSectionRegistry(win.CANAMED_SCENARIOS);
+})();
+
+test("only the role-plays about bad news are called that", () => {
+  const badNews = {};
+  Object.keys(REAL).filter((id) => REAL[id].type === "roleplay").forEach((id) => {
+    badNews[id] = load(TAKEHOME, ["_slotSection", "_sessionParts"], {
+      window: { CANAMED_SECTIONS: REAL },
+      sectionSlots: () => [{ position: 1, sectionId: id, type: "roleplay" }],
+    }, "_sessionParts")().badNews;
+  });
+  assert.deepStrictEqual(badNews,
+    { "chronic-pain-roleplay": true, "jaundice-roleplay": true, "sore-throat-roleplay": false });
+});
+
+test("an older session that names a case, not its sections, is described as that case", () => {
+  const D = { CANAMED_DEFAULT_SCENARIO_ID: "chronic-pain-opioids" };
+  const none = { workup: true, talk: false, badNews: false, backPain: false };
+  assert.strictEqual(partsOf([null], { ...D, CURRENT_SCENARIO_ID: "chronic-pain-opioids" }).backPain, true);
+  assert.deepStrictEqual(partsOf([null], { ...D, CURRENT_SCENARIO_ID: "respiratory-stewardship" }), none);
+  assert.deepStrictEqual(partsOf([null], { ...D, CURRENT_SCENARIO_ID: "" }), none, "an authored case without an id");
+});
+
+/* What the booklet takes from the reference panels of a session without a pick. */
+function bookletOf(type, win) {
+  const node = (t) => ({ nodeType: 1, text: t });
+  const shipped = { children: [node("SHIPPED")] };
+  return load(TAKEHOME, ["_slotSection", "_collectBookletSections"], {
+    window: Object.assign({ CANAMED_DEFAULT_SCENARIO_ID: "chronic-pain-opioids" }, win),
+    sectionSlots: () => [{ position: 1, type }],
+    document: {
+      getElementById: (id) => (/-panel-history$/.test(id) ? Object.assign({ id }, shipped) : null),
+      createElement: () => ({ children: [] }),
+    },
+    _fillRoleplayPanel: (box, panel) => { box.children.push(node(panel.body)); },
+    _bookletBlocks: (n, blocks) => blocks.push(n.text),
+    _slotLabel: () => "Section 1",
+  }, "_collectBookletSections")().flatMap((s) => s.blocks);
+}
+
+test("the booklet of an authored case prints its own panels, and no other case's", () => {
+  const own = { CURRENT_SCENARIO_ID: "x", CURRENT_SECTION_ROLEPLAY: { panels: { history: { body: "AUTHORED" } } } };
+  assert.deepStrictEqual(bookletOf("roleplay", own), ["AUTHORED"]);
+  assert.deepStrictEqual(bookletOf("pbl", own), [], "the shipped work-up panels are about back pain");
+  const builtIn = { CURRENT_SCENARIO_ID: "chronic-pain-opioids", CURRENT_SECTION_ROLEPLAY: null };
+  assert.deepStrictEqual(bookletOf("pbl", builtIn), ["SHIPPED"]);
+  assert.deepStrictEqual(bookletOf("roleplay", builtIn), ["SHIPPED"]);
 });
 
 const KEN = { workup: true, talk: false, badNews: false, backPain: false };

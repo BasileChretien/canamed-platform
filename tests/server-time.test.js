@@ -316,6 +316,9 @@ const DEVICE_CLOCK_ALLOWED = {
       why: "'Opened 2 h ago' for that list: a localStorage date against the clock that wrote it" }
   ],
   "script-admin.js": [
+    { has: "Date.now() - opened > PATIENT_WAKE_HOURS * 3600000) return;", n: 1,
+      why: "how long this dashboard has been open: a duration, never stored" },
+    { has: "const opened = Date.now();", n: 1, why: "the other end of that duration" },
     { has: "window.serverNow = function () { return Date.now(); };", n: 1,
       why: "the old-shell fallback (section 5)" },
     { has: "firebase.database.ServerValue.TIMESTAMP) || Date.now();", n: 1,

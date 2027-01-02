@@ -371,6 +371,13 @@ test.describe("answers bucket routing — a section's work lands in its own slot
     await expect(list).not.toContainText(C_TEXT);
     await stu.evaluate(() => { /** @type {any} */ (window).eval("viewStage = 2; renderStage()"); });
     await expect(list).toContainText(C_TEXT);
+    /* On to the wrap-up, where a teammate's answer redraws the boxes with both
+       sections' answers, and back: section 2 shows its own alone. */
+    await stu.evaluate(() => { /** @type {any} */ (window).eval("viewStage = 3; renderStage(); renderAnswers('moduleA')"); });
+    await expect(list, "both are in the box at that moment").toContainText(A_TEXT);
+    await stu.evaluate(() => { /** @type {any} */ (window).eval("viewStage = 2; renderStage()"); });
+    await expect(list).toContainText(C_TEXT);
+    await expect(list).not.toContainText(A_TEXT);
 
     const snap = await roomSnapshot(stu);
     const slotTexts = (slot) =>
@@ -396,5 +403,132 @@ test.describe("answers bucket routing — a section's work lands in its own slot
     expect(group.slice(h1, h2)).not.toContain(C_TEXT);
     expect(group.slice(h2)).toContain(C_TEXT);
     expect(group.slice(h2)).not.toContain(A_TEXT);
+  });
+
+  /* A student on section 1 of two of the same type, with an answer written. */
+  async function onSectionOne(page, context) {
+    const code = await createSession(page, ["chronic-pain-pbl", "jaundice-pbl"]);
+    const stu = await joinStudent(context, code);
+    await startSession(page, stu);
+    await page.locator("#advance-all-btn").click();
+    await expect(stu.locator("#stage-indicator")).toContainText("Stage 2", { timeout: 20_000 });
+    await writeModuleAAnswer(stu, "mechanical low back pain", A_TEXT);
+    const run = (js) => stu.evaluate((s) => { /** @type {any} */ (window).eval(s); }, js);
+    const mate = (text) => run(`refAnswers.moduleA.push({ text: ${JSON.stringify(text)}, by: "Mate",
+      cid: "mate-1", at: Date.now(), university: "Nagoya", bulletKey: "diagnosis" })`);
+    const list = stu.locator("#answers-list-moduleA-diagnosis");
+    return { stu, run, mate, list, box: list.locator(".counter-bullet-form textarea") };
+  }
+
+  test("a reply being written survives other stages and a teammate's answer", async ({ page, context }) => {
+    test.setTimeout(240_000);
+    /* The "agree / disagree" form sits inside the answer's row, and every redraw
+       of the list built new rows: the text was lost (review of shell v234). */
+    const { stu, run, mate, list, box } = await onSectionOne(page, context);
+
+    await mate("Rest in bed for a week");
+    /* Pressed, redrawn, released: the press counts. */
+    const disagree = list.locator("li", { hasText: "Rest in bed" }).locator(".entry-disagree");
+    await disagree.scrollIntoViewIfNeeded();
+    await disagree.hover();
+    await stu.mouse.down();
+    await run("renderAnswers('moduleA')");
+    await stu.mouse.up();
+    await expect(box).toBeVisible({ timeout: 10_000 });
+    await box.fill("Keep moving, because");
+    await expect(box).toBeFocused();
+
+    await mate("Imaging is not needed today");
+    await expect(list).toContainText("Imaging is not needed today");
+    await expect(box).toHaveValue("Keep moving, because");
+    /* The box is the same one and was never taken out of the page: that would
+       close the phone's keyboard and cut a Japanese word being composed. */
+    await expect(box).toBeFocused();
+    await expect(list.locator(":scope > li")).toHaveCount(3);
+    await expect(list.locator(":scope > li .answer-text")).toHaveText(
+      [A_TEXT, "Rest in bed for a week", "Imaging is not needed today"]);
+
+    await run("viewStage = 0; renderStage(); viewStage = 1; renderStage()");
+    await expect(box, "after Welcome and back").toHaveValue("Keep moving, because");
+    await run("viewStage = 3; renderStage(); viewStage = 1; renderStage()");
+    await expect(box, "after the wrap-up and back").toHaveValue("Keep moving, because");
+
+    await page.locator("#advance-all-btn").click();
+    await expect(stu.locator("#stage-indicator")).toContainText("Stage 3", { timeout: 20_000 });
+    await expect(list.locator("li")).toHaveCount(0);
+    await writeModuleAAnswer(stu, "post-hepatic obstruction", C_TEXT);
+    await run("viewStage = 1; renderStage()");
+    await expect(box, "after the other section and back").toHaveValue("Keep moving, because");
+
+    // Sent: the form closes, stays closed, and the reply is under the answer.
+    await list.locator(".counter-send").click();
+    await expect(list.locator(".counter-bullet-form")).toHaveCount(0);
+    await expect(list.locator(".answer-reply")).toContainText("Keep moving, because");
+  });
+
+  test("a changed answer is redrawn, and a closed or left reply does not come back", async ({ page, context }) => {
+    test.setTimeout(240_000);
+    const { stu, run, mate, list, box } = await onSectionOne(page, context);
+    await mate("Imaging is not needed today");
+    // An answer changed by its author is redrawn, and an edit that is given up closes.
+    await run(`refAnswers.moduleA.once("value").then((s) => Object.entries(s.val()).forEach(([k, v]) => {
+      if (/Imaging/.test(v.text)) refAnswers.moduleA.child(k).child("text").set("Imaging is not needed yet"); }))`);
+    await expect(list).toContainText("Imaging is not needed yet");
+    await list.locator("li", { hasText: A_TEXT }).locator(".entry-act").first().click();
+    await list.locator(".answer-edit").press("Escape");
+    await expect(list.locator(".answer-edit")).toHaveCount(0);
+    await expect(list).toContainText(A_TEXT);
+    // Cancelled: a later redraw does not bring it back.
+    await list.locator("li", { hasText: "Imaging" }).locator(".entry-agree").click();
+    await box.fill("never mind");
+    await list.locator(".counter-bullet-form .ghost-btn").click();
+    await run("renderAnswers('moduleA')");
+    await expect(list.locator(".counter-bullet-form")).toHaveCount(0);
+
+    /* Section 2 has an answer too, and the student comes into the room again:
+       section 1's answers alone, and no form of the last visit. */
+    await run(`refSection[2].answers.push({ text: ${JSON.stringify(C_TEXT)}, by: "Mate", cid: "mate-1",
+      at: Date.now(), university: "Nagoya", bulletKey: "diagnosis" })`);
+    await list.locator("li", { hasText: "Imaging" }).locator(".entry-agree").click();
+    await box.fill("left behind");
+    await run("enterRoom(myRoom, false)");
+    await expect(list).toContainText(A_TEXT);
+    await expect(stu.locator("#stage-indicator")).toContainText("Stage 2", { timeout: 20_000 });
+    await expect(list).not.toContainText(C_TEXT);
+    await expect(list.locator(".counter-bullet-form")).toHaveCount(0);
+  });
+
+  test("the room moves on while an answer's edit, or a second reply, is open", async ({ page, context }) => {
+    test.setTimeout(240_000);
+    const { stu, run, mate, list, box } = await onSectionOne(page, context);
+    const errors = [];
+    stu.on("pageerror", (e) => errors.push(e.message));
+
+    /* A reply sent on a slow line and cancelled meanwhile: when it is saved at
+       last, it must not let go of the next one on the same answer. */
+    await mate("Rest in bed for a week");
+    const row = list.locator("li", { hasText: "Rest in bed" });
+    await run("window.__refs = refAnswerReplies; refAnswerReplies = { child: () => ({ push: () => new Promise((r) => { window.__saved = r; }) }) }");
+    await row.locator(".entry-disagree").click();
+    await box.fill("first");
+    await row.locator(".counter-send").click();
+    await row.locator(".counter-bullet-form .ghost-btn").click();
+    await row.locator(".entry-agree").click();
+    await box.fill("second");
+    await run("__saved(); refAnswerReplies = __refs");
+
+    /* Taking the focused edit box out of the page ends the edit, which redraws
+       the list from inside the redraw. */
+    await list.locator("li", { hasText: A_TEXT }).locator(".entry-act").first().click();
+    await expect(list.locator(".answer-edit")).toBeFocused();
+    await list.locator(".answer-edit").fill("mechanical, no red flags: reworded");
+    await page.locator("#advance-all-btn").click();
+    await expect(stu.locator("#stage-indicator")).toContainText("Stage 3", { timeout: 20_000 });
+    await expect(list.locator("li")).toHaveCount(0);
+    await run("viewStage = 1; renderStage()");
+    await expect(list.locator(":scope > li .answer-text"), "the edit is saved, in its own section")
+      .toHaveText(["mechanical, no red flags: reworded", "Rest in bed for a week"]);
+    await expect(box).toHaveValue("second");
+    expect(errors).toEqual([]);
   });
 });
