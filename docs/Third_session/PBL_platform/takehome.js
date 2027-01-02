@@ -289,9 +289,16 @@ function _bookletBlocks(node, blocks) {
     Array.from(node.children).forEach(c => _bookletBlocks(c, blocks));
   }
 }
-/* The section a slot runs; {} when the session names none (the built-in case). */
+/* The section a slot runs. An older session names none: it runs the one case
+   applyScenario() put in place, the back-pain one unless it chose another. */
 function _slotSection(slot) {
-  return (slot.sectionId && (window.CANAMED_SECTIONS || {})[slot.sectionId]) || {};
+  if (slot.sectionId) return (window.CANAMED_SECTIONS || {})[slot.sectionId] || {};
+  const id = window.CURRENT_SCENARIO_ID;
+  return {
+    caseId: id === window.CANAMED_DEFAULT_SCENARIO_ID ? "chronic-pain"
+      : id === "respiratory-stewardship" ? "sore-throat" : id,
+    roleplay: window.CURRENT_SECTION_ROLEPLAY
+  };
 }
 /* What this session ran, which decides what the two PDFs may say: a work-up, a
    role-play, the breaking-bad-news one (SPIKES), the back-pain case. */
@@ -301,12 +308,14 @@ function _sessionParts() {
     const sec = _slotSection(slot);
     if (slot.type !== "roleplay") {
       out.workup = true;
-      if (slot.type === "pbl" && (!slot.sectionId || sec.caseId === "chronic-pain")) out.backPain = true;
+      if (slot.type === "pbl" && sec.caseId === "chronic-pain") out.backPain = true;
       return;
     }
     out.talk = true;
-    const own = sec.roleplay;
-    if (!own || !own.framework || own.framework === "spikes") out.badNews = true;
+    /* The sore-throat role-play has no block of its own, and is about a request
+       for antibiotics. */
+    const own = sec.roleplay || {};
+    if (sec.caseId !== "sore-throat" && (!own.framework || own.framework === "spikes")) out.badNews = true;
   });
   return out;
 }
@@ -324,7 +333,7 @@ function _collectBookletSections() {
     if (!talk && slot.type !== "pbl") return;
     const sec = _slotSection(slot);
     const own = talk ? sec.roleplay && sec.roleplay.panels : sec.content && sec.content.references;
-    if (!own && !talk && slot.sectionId && sec.caseId !== "chronic-pain") return;
+    if (!own && !talk && sec.caseId !== "chronic-pain") return;
     const ref = talk ? "refB" : "refA";
     PANELS.forEach(id => {
       const blocks = [];

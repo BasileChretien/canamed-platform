@@ -99,6 +99,11 @@ through OpenRouter (US) now, and OVHcloud retires Llama-3.3-70B on 2027-02-10.
   12 months). After that every call is refused and rooms get the stub.
 - The usage budget is 1,000,000 tokens a month, about 500 questions. Raise it
   before a month with a large session.
+- **The first answer no longer waits for the relay to start (shell v234).** Scaleway
+  closes it after 15 minutes without a request; the next one took 18 s. The
+  facilitator's page now calls it with an empty request every 20 s while a
+  session is open. `Verify:` leave it alone for 20 minutes, open a session, wait
+  a minute, ask one question: about 4 s (16 to 21 s before). See "Cold starts" in `proxy/README.md`.
 - Remaining once PIS v15 is published: delete the `HF_*` settings and revoke the
   Hugging Face token.
 
