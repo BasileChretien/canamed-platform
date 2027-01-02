@@ -2767,14 +2767,12 @@ let db = null;
 let auth = null;
 let currentUser = null;
 let currentProfile = null;
-/* authReady resolves the moment auth.currentUser exists (anonymous OR
-   identified). joinParticipant / joinAdmin / any DB-write path awaits
-   this so writes happen with an auth token attached. */
-let authReady = null;
-let _authReadyResolve = null;
-/* While we are mid-anonymous-sign-in, hold a single in-flight promise so
-   concurrent callers don't kick off duplicate signInAnonymously() calls. */
+/* What ensureSignedIn() hands to everybody who asks while nobody is signed in
+   yet: one promise, so that concurrent callers don't make one anonymous user
+   each. At page load it is the wait for the stored session (see dbInit()). */
 let _anonSignInPromise = null;
+/* Ends that first wait. Null once the SDK has reported who is signed in. */
+let _authKnown = null;
 let refPool = null, refMyPool = null, refStarted = null, refRoomCount = null,
     refTeams = null, refQuiz = null, refPreQuiz = null;
 let refStage = null, refRevealed = null, refPresence = null, refTyping = null,
@@ -3033,17 +3031,25 @@ function dbInit() {
         // onAuthStateChanged, etc.) so the SDK routes to localhost.
         _maybeWireAuthEmulator(auth);
         auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(() => {});
-        // create the authReady promise BEFORE wiring the listener so the
-        // first auth-state change can resolve it
-        authReady = new Promise(resolve => { _authReadyResolve = resolve; });
+        // The SDK has not read its stored session back yet, so currentUser is
+        // null even for somebody who is signed in, and asking for an anonymous
+        // user now would REPLACE their account. Everybody who asks waits for
+        // the first report; handleAuthStateChange() then signs in
+        // anonymously if it is that nobody is there.
+        _anonSignInPromise = new Promise(resolve => { _authKnown = resolve; });
         auth.onAuthStateChanged(handleAuthStateChange);
-        // kick off anonymous sign-in if no current user. ensureSignedIn()
-        // is idempotent — calling it again from joinParticipant is safe.
-        ensureSignedIn();
         // Complete a redirect-based sign-in when the user returns from the
         // provider (the popup-blocked fallback in signInWithProvider). On
         // success handleAuthStateChange drives the UI; surface real errors.
         auth.getRedirectResult().catch(e => {
+          // A stored session that cannot be read is never reported: go on
+          // without it, or whoever waits for a sign-in would wait for ever. A
+          // browser without redirects refuses BEFORE the session is read, and
+          // tells nothing about it: the report is still to come.
+          const code = e && e.code;
+          if (_authKnown && code !== "auth/operation-not-supported-in-this-environment") {
+            handleAuthStateChange(auth.currentUser);
+          }
           if (e && (e.code === "auth/credential-already-in-use" ||
                     e.code === "auth/email-already-in-use") && e.credential) {
             // anon link clashed with an existing account — sign in with that
@@ -12695,9 +12701,8 @@ function ensureSignedIn() {
     .catch(err => {
       _anonSignInPromise = null;
       console.warn("Anonymous sign-in failed; DB writes may be denied", err);
-      // authReady resolves with null so the UI does not hang; DB writes then
-      // fail visibly. Tell the operator if anonymous auth is simply not enabled.
-      if (_authReadyResolve) { _authReadyResolve(null); _authReadyResolve = null; }
+      // null, so the UI does not hang; DB writes then fail visibly. Tell the
+      // operator if anonymous auth is simply not enabled.
       if (err && err.code === "auth/operation-not-allowed") {
         const banner = el("connection-badge");
         if (banner) {
@@ -12723,17 +12728,13 @@ function handleAuthStateChange(user) {
     stableId = currentUser.uid;
     try { localStorage.setItem(STABLE_ID_KEY, stableId); } catch (e) {}
   }
-  // Any user, anonymous included, lets the pending DB writes proceed.
-  if (currentUser && _authReadyResolve) {
-    _authReadyResolve(currentUser);
-    _authReadyResolve = null;
-  }
-  // Nobody any more (token revoked, signed out in another tab): sign in
-  // anonymously again at once, so the DB rules keep accepting writes.
-  if (!currentUser && auth) {
-    authReady = new Promise(resolve => { _authReadyResolve = resolve; });
-    ensureSignedIn();
-  }
+  // The first report: whoever waited gets this user, or an anonymous one.
+  const known = _authKnown;
+  if (known) _authKnown = _anonSignInPromise = null;
+  // Nobody, or nobody any more (token revoked, signed out in another tab):
+  // sign in anonymously at once, so the DB rules keep accepting writes.
+  const signedIn = currentUser || (auth && ensureSignedIn());
+  if (known) known(signedIn);
   if (currentUser) {
     // An anonymous visitor has no profile and is never sent to profile setup.
     if (currentUser.isAnonymous) {
@@ -12768,10 +12769,10 @@ function handleAuthStateChange(user) {
         splashShowView("profile-setup");
         return;
       }
-      // On the front page, back to "enter a session". In a session nothing
-      // moves: this can run in the middle of a workshop.
-      const splash = el("splash");
-      if (splash && !splash.classList.contains("hidden")) {
+      // Done with signing in: back to "enter a session". Any other view stays,
+      // and keeps its focus: every load of the page reports a stored account,
+      // when its owner may be creating a session or typing a code already.
+      if (["account", "profile-setup"].some(v => (el("splash-view-" + v) || {}).hidden === false)) {
         splashShowView("enter");
       }
       // auto-fill the lobby join form too, if it is on screen

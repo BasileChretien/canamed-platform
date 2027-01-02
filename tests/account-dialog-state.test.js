@@ -470,7 +470,7 @@ function makeWorld(opts) {
     } },
     auth: o.backend ? auth : null,
     currentUser: null, currentProfile: null,
-    authReady: null, _authReadyResolve: null, _anonSignInPromise: null,
+    _authKnown: null, _anonSignInPromise: null,
     stableId: "s0", STABLE_ID_KEY: "canamed_stable_id",
     /* The clock a saved profile is dated with; lib.js's own, as on the page. */
     serverNow: lib.serverNow,
@@ -834,6 +834,24 @@ inBothStates("B: a view other than profile setup is left where it is when the ac
   await w.vanish();
   assert.ok(w.sandbox.currentUser.isAnonymous, "premise: an anonymous user arrived");
   assert.deepStrictEqual(w.views(), ["create"]);
+});
+
+inBothStates("B: a stored account reported after the page has moved on leaves the page where it is", async (makeWorld) => {
+  /* A stored account survives a reload, so every load of the front page reports
+     one about a second in, when its owner may be in the create form or typing a
+     session code. Only the sign-in view has nothing left to show by then. */
+  for (const [view, after] of [["create", "create"], ["my-sessions", "my-sessions"], ["enter", "enter"], ["account", "enter"]]) {
+    const w = makeWorld({ globals: { renderMySessions() {}, ensureSectionPicker() {} } });
+    w.sandbox.splashShowView(view);
+    let moved = 0;
+    const show = w.sandbox.splashShowView;
+    w.sandbox.splashShowView = (name) => { moved++; return show(name); };
+    await w.signIn(ALICE, ALICE_PROFILE);
+    assert.deepStrictEqual(w.signedIn(), { row: true, chip: true, name: "Alice" }, "premise: the profile was read");
+    assert.deepStrictEqual(w.views(), [after], "from " + view);
+    // A view shown again takes the focus out of the field being typed in.
+    assert.strictEqual(moved, view === after ? 0 : 1, "from " + view);
+  }
 });
 
 test("B: a profile is never saved for an anonymous visitor, from either form", async () => {

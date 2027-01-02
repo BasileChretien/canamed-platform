@@ -1056,6 +1056,8 @@ const TTI_LIMIT_MS = onCI ? 6000 : 3000;
 //     answers that keeps its unchanged rows and a reply being written (shell
 //     v234): 158.40 -> 158.79 KB. MARGIN ~0.21 KB. The calls that keep the
 //     patient's relay awake are in lazy files.
+//   2027-01-03: CAP UNCHANGED (159). The sign-in at load waits for the stored
+//     session (shell v235): 158.79 -> 158.81 KB. MARGIN ~0.19 KB.
 const FIRST_PARTY_BYTES_LIMIT_KB = 159;
 
 test.describe("Perf budget — splash", () => {
