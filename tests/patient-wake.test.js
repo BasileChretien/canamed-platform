@@ -27,6 +27,13 @@ function fnSource(src, name, indent) {
   return src.slice(at, src.indexOf("\n" + indent + "}", at) + indent.length + 2);
 }
 
+/* The student page's call: `_wakeRelay = function () { … };` */
+function wakeSource() {
+  const m = /_wakeRelay = (function \(\) \{[\s\S]*?\n      \});/.exec(INIT);
+  assert.ok(m, "_wakeRelay must be set");
+  return m[1];
+}
+
 /* One beat of the facilitator's page. */
 function beat({ mode = "shared", proxy = { url: URL_ }, closed = false, started = true, roomCount = 3, openFor = 0 } = {}) {
   const calls = [];
@@ -71,7 +78,7 @@ test("a student's page calls only once the chat's notice is accepted", () => {
     const calls = [];
     // eslint-disable-next-line no-new-func
     const wake = new Function("localStorage", "fetch", "proxyUrl",
-      fnSource(INIT, "_hasConsent", "  ") + "\n" + fnSource(INIT, "_wakeRelay", "      ") + "\nreturn _wakeRelay;")(
+      fnSource(INIT, "_hasConsent", "  ") + "\nreturn " + wakeSource() + ";")(
       { getItem: () => (accepted ? "1" : null) },
       (...a) => { calls.push(a); return Promise.reject(new Error("offline")); }, URL_);
     wake();
@@ -80,4 +87,15 @@ test("a student's page calls only once the chat's notice is accepted", () => {
   assert.deepStrictEqual(run(false), []);
   assert.deepStrictEqual(run(true), [[URL_, { method: "OPTIONS" }]]);
   assert.match(INIT, /_wakeRelay\(\);\s*if \(consentBtnEl\) consentBtnEl\.addEventListener\("click", _wakeRelay\);/);
+});
+
+test("leaving a room takes back every listener put on the accept button", () => {
+  /* The chat panel outlives the room: a listener left on it made a student moved
+     twice send one call per room with a single click. */
+  const body = fnSource(INIT, "init", "  ");
+  const destroy = fnSource(INIT, "destroy", "    ");
+  const added = [...body.matchAll(/consentBtnEl\.addEventListener\("click", (\w+)\)/g)].map((m) => m[1]);
+  assert.deepStrictEqual(added, ["_onConsentClick", "_wakeRelay"]);
+  added.forEach((name) =>
+    assert.ok(destroy.includes(`consentBtnEl.removeEventListener("click", ${name})`), name + " is left behind"));
 });

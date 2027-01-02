@@ -266,8 +266,12 @@ that ask together need several.
 
 The pages keep it awake (shell v234): the facilitator's sends one empty `OPTIONS`
 per room (six at most) every 20 s while the session is open, for six hours at
-most; a student's sends one when the notice above the chat is accepted. They carry
-no body and no sign-in, and never reach the database or the model. A session of
+most; a student's sends one when the notice above the chat is accepted, and one at
+each room entry once it has been accepted in that browser (on a shared computer,
+perhaps by an earlier student). They carry no body and no sign-in, and never reach
+the database or the model. A browser may slow the timer of a tab hidden for more
+than five minutes to about one a minute: the relay stays awake, its extra copies
+may not (not measured). A session of
 2 h 30 with six rooms is about 2,700 requests, of the 1,000,000 free each month.
 On the live site, after 18 to 19 minutes alone, the first question of a session took
 4.1 s with these calls and 15.7 s without.

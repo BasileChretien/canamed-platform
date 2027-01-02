@@ -5385,6 +5385,7 @@ function enterRoom(roomName, asAdmin) {
   roomScore = {}; teamName = ""; celebratedEvents = {}; penalisedEvents = {};
   roomVotes = {}; committedDecisions = {}; firstVoteFire = true;
   lastGates.clear(); seenShut.clear();
+  Object.values(openReplies).forEach(form => form.remove()); openReplies = {};
   firstScoreFire = true; wrapCelebrated = false;
   modBPhase = 0;
   // reset in-platform test runtime — a re-join is a fresh attempt UI-side
@@ -10067,10 +10068,7 @@ function renderAnswers(moduleKey) {
     if (!list) return;
     if (list._editing) { list._pendingRender = true; return; }
     list._pendingRender = false;
-    list.innerHTML = "";
-    buckets[bulletKey].forEach(entry => {
-      list.appendChild(buildAnswerLi(moduleKey, entry));
-    });
+    _fillAnswerList(list, moduleKey, buckets[bulletKey]);
     // toggle visibility of the unsorted wrapper card based on whether
     // there's anything to show. Real bullets always stay visible (so
     // students see their empty inputs).
@@ -10092,12 +10090,39 @@ function renderAnswers(moduleKey) {
   }
 }
 
+/* Replies being written ("agree" / "disagree"), by answer: a redraw keeps them. */
+let openReplies = {};
+/* A row whose answer is unchanged, or that holds an open reply, stays in the
+   page. Rebuilt, it lost a press on its buttons when the redraw came before the
+   release; an open reply lost its text, and taking it out even for an instant
+   would close a phone's keyboard and cut a Japanese word being composed. */
+const _answerRowKey = entry => JSON.stringify([clientId, entry]);
+function _fillAnswerList(list, moduleKey, entries) {
+  const want = {};
+  entries.forEach(e => { want[e.id] = _answerRowKey(e); });
+  Array.from(list.children).forEach(li => {
+    const id = li.dataset.entryId;
+    const same = openReplies[id] || (li._row === want[id] && !li.querySelector(".answer-edit"));
+    if (!want[id] || !same) li.remove();
+  });
+  let kept = list.firstElementChild;
+  entries.forEach(entry => {
+    if (kept && kept.dataset.entryId === entry.id) {
+      kept.querySelector(".answer-text").textContent = entry.text;
+      _renderRepliesForEntry(entry.id, kept.querySelector(".answer-replies"));
+      kept = kept.nextElementSibling;
+    } else list.insertBefore(buildAnswerLi(moduleKey, entry), kept);
+  });
+  while (kept) { const next = kept.nextElementSibling; kept.remove(); kept = next; }
+}
+
 /* Build a single answer <li>. Extracted from the original renderAnswers
  * so it's reusable across the per-bullet lists and the legacy flat list. */
 function buildAnswerLi(moduleKey, entry) {
   const li = document.createElement("li");
   li.className = "answer-entry";
   li.dataset.entryId = entry.id || "";
+  li._row = _answerRowKey(entry);
   const dot = document.createElement("span");
   dot.className = "dot"; dot.style.background = colorFor(entry.by);
   const who = document.createElement("span");
@@ -10145,6 +10170,7 @@ function buildAnswerLi(moduleKey, entry) {
   repliesWrap.dataset.repliesFor = entry.id || "";
   li.appendChild(repliesWrap);
   _renderRepliesForEntry(entry.id, repliesWrap);
+  if (openReplies[entry.id]) li.appendChild(openReplies[entry.id]);
   return li;
 }
 
@@ -10203,9 +10229,11 @@ function openCounterBullet(entry, li, stance) {
   form.appendChild(send);
   form.appendChild(cancel);
   li.appendChild(form);
+  openReplies[entry.id] = form;
+  const close = () => { delete openReplies[entry.id]; form.remove(); };
   _setCounterFormStance(form, stance);   // sets placeholder/aria + send label + dataset
   setTimeout(() => { try { ta.focus(); } catch (e) {} }, 30);
-  cancel.addEventListener("click", () => form.remove());
+  cancel.addEventListener("click", close);
   send.addEventListener("click", () => {
     const text = (ta.value || "").trim();
     if (!text || !refAnswerReplies) return;
@@ -10216,7 +10244,7 @@ function openCounterBullet(entry, li, stance) {
       cid:  clientId,
       at:   serverNow(),
       stance: form.dataset.stance === "support" ? "support" : "disagree"
-    }).then(() => { form.remove(); })
+    }).then(close)
       .catch(() => { send.disabled = false; });
   });
 }
