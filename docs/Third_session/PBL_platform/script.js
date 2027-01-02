@@ -10336,7 +10336,8 @@ function editAnswer(moduleKey, entry, li) {
   input.className = "answer-edit";
   input.value = entry.text;
   input.maxLength = 500;
-  const ref = refAnswers[moduleKey].child(entry.id);   // its own section's, even if the room moves on
+  // its own section's, even if the room moves on
+  const ref = refAnswers[moduleKey] && refAnswers[moduleKey].child(entry.id);
   let done = false;
   const save = () => {
     if (done) return;
