@@ -497,4 +497,38 @@ test.describe("answers bucket routing — a section's work lands in its own slot
     await expect(list).not.toContainText(C_TEXT);
     await expect(list.locator(".counter-bullet-form")).toHaveCount(0);
   });
+
+  test("the room moves on while an answer's edit, or a second reply, is open", async ({ page, context }) => {
+    test.setTimeout(240_000);
+    const { stu, run, mate, list, box } = await onSectionOne(page, context);
+    const errors = [];
+    stu.on("pageerror", (e) => errors.push(e.message));
+
+    /* A reply sent on a slow line and cancelled meanwhile: when it is saved at
+       last, it must not let go of the next one on the same answer. */
+    await mate("Rest in bed for a week");
+    const row = list.locator("li", { hasText: "Rest in bed" });
+    await run("window.__refs = refAnswerReplies; refAnswerReplies = { child: () => ({ push: () => new Promise((r) => { window.__saved = r; }) }) }");
+    await row.locator(".entry-disagree").click();
+    await box.fill("first");
+    await row.locator(".counter-send").click();
+    await row.locator(".counter-bullet-form .ghost-btn").click();
+    await row.locator(".entry-agree").click();
+    await box.fill("second");
+    await run("__saved(); refAnswerReplies = __refs");
+
+    /* Taking the focused edit box out of the page ends the edit, which redraws
+       the list from inside the redraw. */
+    await list.locator("li", { hasText: A_TEXT }).locator(".entry-act").first().click();
+    await expect(list.locator(".answer-edit")).toBeFocused();
+    await list.locator(".answer-edit").fill("mechanical, no red flags: reworded");
+    await page.locator("#advance-all-btn").click();
+    await expect(stu.locator("#stage-indicator")).toContainText("Stage 3", { timeout: 20_000 });
+    await expect(list.locator("li")).toHaveCount(0);
+    await run("viewStage = 1; renderStage()");
+    await expect(list.locator(":scope > li .answer-text"), "the edit is saved, in its own section")
+      .toHaveText(["mechanical, no red flags: reworded", "Rest in bed for a week"]);
+    await expect(box).toHaveValue("second");
+    expect(errors).toEqual([]);
+  });
 });

@@ -10098,6 +10098,10 @@ let openReplies = {};
    would close a phone's keyboard and cut a Japanese word being composed. */
 const _answerRowKey = entry => JSON.stringify([clientId, entry]);
 function _fillAnswerList(list, moduleKey, entries) {
+  /* An edit still open ends first. Its box redraws this list when it loses the
+     focus, and inside the removal below that is an error in Chromium. */
+  const edit = list.querySelector(".answer-edit");
+  if (edit) edit.blur();
   const want = {};
   entries.forEach(e => { want[e.id] = _answerRowKey(e); });
   Array.from(list.children).forEach(li => {
@@ -10230,7 +10234,10 @@ function openCounterBullet(entry, li, stance) {
   form.appendChild(cancel);
   li.appendChild(form);
   openReplies[entry.id] = form;
-  const close = () => { delete openReplies[entry.id]; form.remove(); };
+  const close = () => {
+    if (openReplies[entry.id] === form) delete openReplies[entry.id];
+    form.remove();
+  };
   _setCounterFormStance(form, stance);   // sets placeholder/aria + send label + dataset
   setTimeout(() => { try { ta.focus(); } catch (e) {} }, 30);
   cancel.addEventListener("click", close);
@@ -10329,12 +10336,12 @@ function editAnswer(moduleKey, entry, li) {
   input.className = "answer-edit";
   input.value = entry.text;
   input.maxLength = 500;
+  const ref = refAnswers[moduleKey].child(entry.id);   // its own section's, even if the room moves on
   let done = false;
   const save = () => {
     if (done) return;
     done = true;
     const v = input.value.trim();
-    const ref = refAnswers[moduleKey].child(entry.id);
     ref.once("value").then(snap => {
       const cur = snap.val();
       if (cur == null) { renderAnswers(moduleKey); return; }   // deleted meanwhile

@@ -1054,7 +1054,7 @@ const TTI_LIMIT_MS = onCI ? 6000 : 3000;
 //   2027-01-02: CAP UNCHANGED (159). A section's answers redrawn on the way back
 //     to it, a moved student's role taken out of the old room, and a list of
 //     answers that keeps its unchanged rows and a reply being written (shell
-//     v234): 158.40 -> 158.76 KB. MARGIN ~0.24 KB. The calls that keep the
+//     v234): 158.40 -> 158.79 KB. MARGIN ~0.21 KB. The calls that keep the
 //     patient's relay awake are in lazy files.
 const FIRST_PARTY_BYTES_LIMIT_KB = 159;
 
